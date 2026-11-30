@@ -6,6 +6,22 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Dependency batch (Nov 30): `notify` 8.2.2 → 9.0.0 (workspace manifest, both
+  lockfiles; the watcher API we use is unchanged), `zip` 9.8.1 → 9.8.2,
+  `sha2` 0.11.1 → 0.11.2, `walkdir` 2.5.0 → 2.5.1, `rust-embed` 8.13 → 8.14,
+  desktop `zstd` 0.14.4 → 0.14.5 and `sysinfo` 0.40.3 → 0.40.4; web
+  `@tanstack/react-query` 5.108.4, `lucide-react` 1.81.0, `@playwright/test`
+  1.65.1, `vitest`/`@vitest/coverage-v8` 5.1.2; GitHub Pages actions
+  (`configure-pages` 6, `upload-pages-artifact` 5, `deploy-pages` 5) and the
+  Docker web builder on `node:26-trixie-slim`.
+
+### Fixed
+
+- Restored the `no-control-regex` justification on `safe-url.ts` so `pnpm lint`
+  stays at zero errors (matching C0 controls is the intent).
+
 ## [0.5.3] - 2026-11-25
 
 ### Added
