@@ -14,7 +14,7 @@
     "brand:assets": "node cabinet-assets.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.5",
     "sharp": "^0.35.5"
   }
