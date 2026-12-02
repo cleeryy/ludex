@@ -922,6 +922,11 @@ pub(crate) async fn cache_artwork(state: &AppState, metadata: &ProviderMetadata)
 /// Caches the best cover from `primary` and `fallbacks`, preferring portrait
 /// (or square) artwork over landscape banners whenever a portrait candidate is
 /// available.
+///
+/// Returns `None` when every downloadable candidate is landscape: covers are
+/// rendered in a 2:3 portrait slot, so a wide banner would only show up
+/// cropped. Callers fall back to the generated plate instead. Landscape
+/// artwork is still eligible for the wide background slot; see [`cache_first`].
 async fn cache_cover(
     media_dir: &Path,
     primary: Option<&str>,
@@ -929,21 +934,17 @@ async fn cache_cover(
     allow_private: bool,
 ) -> Option<String> {
     let fallbacks = fallbacks.iter().map(String::as_str);
-    let mut landscape_fallback: Option<String> = None;
     for url in primary.into_iter().chain(fallbacks) {
         let Some(name) = cache_optional(media_dir, Some(url), allow_private).await else {
             continue;
         };
         match crate::media::cached_image_dimensions(media_dir, &name).await {
-            Some((width, height)) if width > height => {
-                if landscape_fallback.is_none() {
-                    landscape_fallback = Some(name);
-                }
-            }
+            // Landscape: keep looking for a portrait (or square) candidate.
+            Some((width, height)) if width > height => {}
             _ => return Some(name),
         }
     }
-    landscape_fallback
+    None
 }
 
 async fn cache_first(
@@ -1342,14 +1343,13 @@ pub(crate) async fn steam_details_at(
     let cover_url = Some(format!(
         "{STEAM_ASSET_BASE}/{app_id}/library_600x900_2x.jpg"
     ));
-    let mut cover_fallback_urls = vec![
+    // Portrait capsules only: the header image is landscape and belongs to the
+    // background fallbacks, where it replaces a missing hero banner.
+    let cover_fallback_urls = vec![
         format!("{STEAM_ASSET_BASE}/{app_id}/library_600x900.jpg"),
         format!("{STEAM_CLOUDFLARE_ASSET_BASE}/{app_id}/library_600x900_2x.jpg"),
         format!("{STEAM_CLOUDFLARE_ASSET_BASE}/{app_id}/library_600x900.jpg"),
     ];
-    if let Some(header_url) = &header {
-        cover_fallback_urls.push(header_url.clone());
-    }
     let background_url = Some(format!("{STEAM_ASSET_BASE}/{app_id}/library_hero_2x.jpg"));
     let mut background_fallback_urls = vec![
         format!("{STEAM_ASSET_BASE}/{app_id}/library_hero.jpg"),
@@ -2256,12 +2256,7 @@ mod tests {
         assert_eq!(metadata.cover_url.as_deref(), Some(expected_cover.as_str()));
         assert_eq!(
             metadata.cover_fallback_urls,
-            vec![
-                expected_sd,
-                expected_cf_2x,
-                expected_cf_sd,
-                "https://cdn.test/header.jpg".to_string()
-            ]
+            vec![expected_sd, expected_cf_2x, expected_cf_sd]
         );
         assert_eq!(
             metadata.background_url.as_deref(),
@@ -2314,17 +2309,10 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn cache_cover_prefers_portrait_over_landscape_candidate() {
+    /// Serves minimal PNG headers whose dimensions come from the request path
+    /// (`GET /600x900`). Other paths answer 404.
+    async fn spawn_png_server() -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        fn make_png(width: u32, height: u32) -> Vec<u8> {
-            let mut png = vec![0_u8; 24];
-            png[0..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
-            png[16..20].copy_from_slice(&width.to_be_bytes());
-            png[20..24].copy_from_slice(&height.to_be_bytes());
-            png
-        }
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -2339,29 +2327,89 @@ mod tests {
                     let mut buf = [0_u8; 1024];
                     let n = socket.read(&mut buf).await.unwrap_or(0);
                     let req = String::from_utf8_lossy(&buf[..n]);
-                    let body = if req.starts_with("GET /landscape.png") {
-                        make_png(460, 215)
-                    } else {
-                        make_png(600, 900)
+                    let dims = req
+                        .strip_prefix("GET /")
+                        .and_then(|rest| rest.split_whitespace().next())
+                        .and_then(|path| path.split_once('x'))
+                        .and_then(|(width, height)| {
+                            Some((width.parse::<u32>().ok()?, height.parse::<u32>().ok()?))
+                        });
+                    let (header, body) = match dims {
+                        Some((width, height)) => {
+                            let mut png = vec![0_u8; 24];
+                            png[0..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+                            png[16..20].copy_from_slice(&width.to_be_bytes());
+                            png[20..24].copy_from_slice(&height.to_be_bytes());
+                            (
+                                format!(
+                                    "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                                    png.len()
+                                ),
+                                png,
+                            )
+                        }
+                        None => (
+                            "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                                .to_string(),
+                            Vec::new(),
+                        ),
                     };
-                    let header = format!(
-                        "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-                        body.len()
-                    );
                     let _ = socket.write_all(header.as_bytes()).await;
                     let _ = socket.write_all(&body).await;
                     let _ = socket.shutdown().await;
                 });
             }
         });
+        format!("http://{address}")
+    }
 
+    #[tokio::test]
+    async fn cache_cover_prefers_portrait_over_landscape_candidate() {
+        let base = spawn_png_server().await;
         let temp = tempfile::tempdir().expect("tempdir");
-        let landscape = format!("http://{address}/landscape.png");
-        let portrait = format!("http://{address}/portrait.png");
+        let landscape = format!("{base}/460x215");
+        let portrait = format!("{base}/600x900");
         let chosen = cache_cover(temp.path(), Some(&landscape), &[portrait], true)
             .await
             .expect("chosen cover");
         let dims = crate::media::cached_image_dimensions(temp.path(), &chosen).await;
         assert_eq!(dims, Some((600, 900)));
+    }
+
+    #[tokio::test]
+    async fn cache_cover_returns_none_when_every_candidate_is_landscape() {
+        let base = spawn_png_server().await;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let banner = format!("{base}/460x215");
+        let header = format!("{base}/1920x620");
+        let chosen = cache_cover(temp.path(), Some(&banner), &[header], true).await;
+        assert_eq!(chosen, None);
+    }
+
+    #[tokio::test]
+    async fn cache_cover_takes_portrait_after_several_landscape_candidates() {
+        let base = spawn_png_server().await;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let banner = format!("{base}/460x215");
+        let hero = format!("{base}/1920x620");
+        let portrait = format!("{base}/600x900");
+        let chosen = cache_cover(temp.path(), None, &[banner, hero, portrait], true)
+            .await
+            .expect("chosen cover");
+        let dims = crate::media::cached_image_dimensions(temp.path(), &chosen).await;
+        assert_eq!(dims, Some((600, 900)));
+    }
+
+    #[tokio::test]
+    async fn cache_cover_accepts_square_candidate() {
+        let base = spawn_png_server().await;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let banner = format!("{base}/460x215");
+        let square = format!("{base}/600x600");
+        let chosen = cache_cover(temp.path(), Some(&banner), &[square], true)
+            .await
+            .expect("chosen cover");
+        let dims = crate::media::cached_image_dimensions(temp.path(), &chosen).await;
+        assert_eq!(dims, Some((600, 600)));
     }
 }
