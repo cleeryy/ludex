@@ -1,7 +1,7 @@
 {
-  "appVersion": "0.4.17",
-  "commit": "f4da701",
-  "generatedAt": "2026-11-16T16:53:56.470Z",
+  "appVersion": "0.5.3",
+  "commit": "da65c2f",
+  "generatedAt": "2026-12-02T16:10:21.088Z",
   "generator": "e2e/screenshots.mjs",
   "notes": [
     "Captured from the web build compiled with VITE_USE_MOCKS=true (demo adapter, no server).",
@@ -25,7 +25,7 @@
         "layout": "shelf"
       },
       "locale": "en-US",
-      "bytes": 83679,
+      "bytes": 213786,
       "alt": "Console Stage: the selected game on a warm charcoal stage, one rail of five and a half covers, and the Search · Library · Downloads · Settings · Power band"
     },
     {
@@ -41,7 +41,7 @@
         "layout": "grid"
       },
       "locale": "en-US",
-      "bytes": 95122,
+      "bytes": 141180,
       "alt": "Console Wall: the same library as a grid of covers under shelf chips, with the stage header keeping the primary action in reach"
     },
     {
@@ -54,7 +54,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 109821,
+      "bytes": 118467,
       "alt": "Downloads queue: one active download with a real progress bar and speed, remaining jobs queued with positions"
     },
     {
@@ -67,7 +67,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 123536,
+      "bytes": 169954,
       "alt": "Game page for HITMAN 3: cover, rating, size, versions, playtime, download and progress"
     },
     {
@@ -80,7 +80,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 204575,
+      "bytes": 283044,
       "alt": "Library grid in the dark Midnight theme: 20 demo games with covers, filters and a 73% install badge"
     },
     {
@@ -93,7 +93,7 @@
       "theme": "light",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 160886,
+      "bytes": 182223,
       "alt": "The same library grid in the light theme, with warm paper surfaces"
     },
     {
@@ -106,7 +106,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 64185,
+      "bytes": 193503,
       "alt": "Admin games manager: a dense table with availability, versions, size, installs and VirusTotal verdicts"
     },
     {
@@ -119,7 +119,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 51151,
+      "bytes": 147945,
       "alt": "Admin ingest: the download queue that adds archives to the library from a URL"
     },
     {
@@ -132,7 +132,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 97803,
+      "bytes": 155036,
       "alt": "Integrations: VirusTotal key status, daily quota and the periodic re-check policy"
     },
     {
@@ -145,7 +145,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 211541,
+      "bytes": 219467,
       "alt": "Home: continue playing hero, installs on this device and recently played shelf"
     },
     {
@@ -158,7 +158,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 54964,
+      "bytes": 159143,
       "alt": "Settings: account, appearance, downloads, saves, streaming and integrations in one place"
     },
     {
@@ -171,7 +171,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 108889,
+      "bytes": 100988,
       "alt": "Phone layout of the downloads queue with progress and queue positions"
     },
     {
@@ -184,7 +184,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 92066,
+      "bytes": 99628,
       "alt": "Phone layout of a game page: poster, metadata, install button and sections"
     },
     {
@@ -197,7 +197,7 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 94373,
+      "bytes": 110971,
       "alt": "Phone layout of the home screen: continue playing, installs and the bottom tab bar"
     },
     {
@@ -210,13 +210,13 @@
       "theme": "dark",
       "consoleRoom": null,
       "locale": "en-US",
-      "bytes": 96815,
+      "bytes": 98592,
       "alt": "Phone layout of the library: two-column cover grid with filters"
     }
   ],
-  "totalBytes": 1649406,
+  "totalBytes": 2393927,
   "previous": {
-    "commit": "e5f47ae",
-    "generatedAt": "2026-11-16T16:11:04.558Z"
+    "commit": "f4da701",
+    "generatedAt": "2026-11-16T16:53:56.470Z"
   }
 }

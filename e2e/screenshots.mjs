@@ -318,7 +318,17 @@ async function resolveGameRoute(page, title) {
   await page.waitForFunction(() => document.querySelector("h1")?.textContent?.trim() === "Library", null, {
     timeout: 30_000,
   });
-  await page.waitForSelector('a[href*="/game/"]', { timeout: 30_000 });
+  // The first matching link can be a hidden rail entry on small viewports;
+  // wait for one that actually has a layout box.
+  await page.waitForFunction(
+    () =>
+      Array.from(document.querySelectorAll('a[href*="/game/"]')).some((link) => {
+        const rect = link.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      }),
+    null,
+    { timeout: 30_000 },
+  );
   const href = await page.evaluate((wanted) => {
     const needle = wanted.toLowerCase();
     for (const link of Array.from(document.querySelectorAll('a[href*="/game/"]'))) {

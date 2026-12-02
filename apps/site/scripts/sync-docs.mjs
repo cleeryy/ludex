@@ -105,28 +105,28 @@ const SECTIONS = [
 const EXTRA_ASSETS = [
   ["docs/assets/social-preview.png", "og.png"],
   [
-    "docs/assets/screenshots/design-333/library-speranza-desktop.png",
-    "images/screenshots/design-333/library-speranza-desktop.png",
+    "docs/assets/screenshots/readme/library-dark.png",
+    "images/screenshots/readme/library-dark.png",
   ],
   [
     "docs/assets/screenshots/mobile/library.jpg",
     "images/screenshots/mobile/library.jpg",
   ],
   [
-    "docs/assets/screenshots/design-333/home-speranza-desktop.png",
-    "images/screenshots/design-333/home-speranza-desktop.png",
+    "docs/assets/screenshots/docs/home-dark.png",
+    "images/screenshots/docs/home-dark.png",
   ],
   [
     "docs/assets/screenshots/mobile/home.jpg",
     "images/screenshots/mobile/home.jpg",
   ],
   [
-    "docs/assets/screenshots/design-333/downloads-speranza-desktop.png",
-    "images/screenshots/design-333/downloads-speranza-desktop.png",
+    "docs/assets/screenshots/readme/downloads.png",
+    "images/screenshots/readme/downloads.png",
   ],
   [
-    "docs/assets/screenshots/console/wall-1080.png",
-    "images/screenshots/console/wall-1080.png",
+    "docs/assets/screenshots/readme/console-stage.png",
+    "images/screenshots/readme/console-stage.png",
   ],
 ];
 

@@ -28,12 +28,12 @@ All captures were rendered from the `VITE_USE_MOCKS=true` production build in he
 
 | Frame | Route | Theme | Viewport | Size |
 | --- | --- | --- | --- | --- |
-| [home-speranza-desktop.png](../assets/screenshots/design-333/home-speranza-desktop.png) | `/` | `speranza` (dark) | 1920×1080 | 256.2 KB |
-| [library-speranza-desktop.png](../assets/screenshots/design-333/library-speranza-desktop.png) | `/library` | `speranza` (dark) | 1920×1080 | 302.5 KB |
-| [library-bauhaus-desktop.png](../assets/screenshots/design-333/library-bauhaus-desktop.png) | `/library` | `bauhaus` (light) | 1920×1080 | 160.0 KB |
-| [downloads-speranza-desktop.png](../assets/screenshots/design-333/downloads-speranza-desktop.png) | `/downloads` | `speranza` (dark) | 1920×1080 | 158.0 KB |
-| [admin-health-speranza-desktop.png](../assets/screenshots/design-333/admin-health-speranza-desktop.png) | `/admin/health` | `speranza` (dark) | 1920×1080 | 52.1 KB |
-| [admin-users-speranza-desktop.png](../assets/screenshots/design-333/admin-users-speranza-desktop.png) | `/admin/users` | `speranza` (dark) | 1920×1080 | 110.5 KB |
-| [public-download-speranza-desktop.png](../assets/screenshots/design-333/public-download-speranza-desktop.png) | `/download` | `speranza` (dark) | 1920×1080 | 49.5 KB |
-| [library-speranza-mobile.png](../assets/screenshots/design-333/library-speranza-mobile.png) | `/library` | `speranza` (dark) | 390×844 @2x | 57.3 KB |
-| [library-bauhaus-mobile.png](../assets/screenshots/design-333/library-bauhaus-mobile.png) | `/library` | `bauhaus` (light) | 390×844 @2x | 62.6 KB |
+| [home-speranza-desktop.png](../assets/screenshots/design-333/home-speranza-desktop.png) | `/` | `speranza` (dark) | 1920×1080 | 208.9 KB |
+| [library-speranza-desktop.png](../assets/screenshots/design-333/library-speranza-desktop.png) | `/library` | `speranza` (dark) | 1920×1080 | 257.8 KB |
+| [library-bauhaus-desktop.png](../assets/screenshots/design-333/library-bauhaus-desktop.png) | `/library` | `bauhaus` (light) | 1920×1080 | 181.0 KB |
+| [downloads-speranza-desktop.png](../assets/screenshots/design-333/downloads-speranza-desktop.png) | `/downloads` | `speranza` (dark) | 1920×1080 | 142.7 KB |
+| [admin-health-speranza-desktop.png](../assets/screenshots/design-333/admin-health-speranza-desktop.png) | `/admin/health` | `speranza` (dark) | 1920×1080 | 134.3 KB |
+| [admin-users-speranza-desktop.png](../assets/screenshots/design-333/admin-users-speranza-desktop.png) | `/admin/users` | `speranza` (dark) | 1920×1080 | 113.5 KB |
+| [public-download-speranza-desktop.png](../assets/screenshots/design-333/public-download-speranza-desktop.png) | `/download` | `speranza` (dark) | 1920×1080 | 55.0 KB |
+| [library-speranza-mobile.png](../assets/screenshots/design-333/library-speranza-mobile.png) | `/library` | `speranza` (dark) | 390×844 @2x | 58.1 KB |
+| [library-bauhaus-mobile.png](../assets/screenshots/design-333/library-bauhaus-mobile.png) | `/library` | `bauhaus` (light) | 390×844 @2x | 64.0 KB |

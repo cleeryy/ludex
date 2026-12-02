@@ -78,14 +78,14 @@ export function Surfaces() {
                         <Plate
                           shot={SHOTS.homeDark}
                           index="PLATE 02"
-                          context="BROWSER / 1440"
+                          context="BROWSER / DESKTOP"
                           className="w-full"
                         />
                       </div>
                       <div className="w-[118px] shrink-0 sm:w-[142px]">
                         <Plate
                           shot={SHOTS.libraryPhone}
-                          index="PLATE 03"
+                          index="03"
                           context="PHONE"
                           compact
                         />
@@ -111,7 +111,7 @@ export function Surfaces() {
                 ) : null}
 
                 {index === 2 ? (
-                  <Plate shot={SHOTS.consoleWall} index="PLATE 05" context="TV / 1080P" />
+                  <Plate shot={SHOTS.consoleStage} index="PLATE 05" context="TV / STAGE / 1080P" />
                 ) : null}
               </div>
             </article>

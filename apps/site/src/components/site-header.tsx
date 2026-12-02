@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { MobileMenu } from "@/components/mobile-menu";
 import { Wordmark } from "@/components/wordmark";
-import { GITHUB_URL, LUDEX_VERSION } from "@/lib/site";
+import { GITHUB_URL } from "@/lib/site";
 
 const LINKS = [
   { label: "Install", href: "/#install" },
@@ -57,9 +57,6 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden items-center gap-5 lg:flex">
-          <span className="label-mono hidden text-ink-3 xl:inline">
-            v{LUDEX_VERSION}
-          </span>
           <Link href="/#download" className="btn btn--primary btn--sm">
             Download
           </Link>

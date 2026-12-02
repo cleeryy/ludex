@@ -1,5 +1,7 @@
 {
-  "generatedAt": "2026-11-23T23:56:45.945Z",
+  "appVersion": "0.5.3",
+  "commit": "da65c2f",
+  "generatedAt": "2026-12-02T16:20:56.666Z",
   "shots": [
     {
       "name": "home-speranza-desktop",
@@ -11,7 +13,7 @@
         "height": 1080
       },
       "mobile": false,
-      "bytes": 262306,
+      "bytes": 213902,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
@@ -28,7 +30,7 @@
         "height": 1080
       },
       "mobile": false,
-      "bytes": 309750,
+      "bytes": 263941,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
@@ -45,7 +47,7 @@
         "height": 1080
       },
       "mobile": false,
-      "bytes": 163853,
+      "bytes": 185378,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
@@ -62,7 +64,7 @@
         "height": 1080
       },
       "mobile": false,
-      "bytes": 161787,
+      "bytes": 146158,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
@@ -79,11 +81,28 @@
         "height": 1080
       },
       "mobile": false,
-      "bytes": 53333,
+      "bytes": 137541,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
       "h1Text": "Library health",
+      "overflowX": false
+    },
+    {
+      "name": "admin-users-speranza-desktop",
+      "route": "/admin/users",
+      "theme": "speranza",
+      "scheme": "dark",
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "mobile": false,
+      "bytes": 116253,
+      "radius": "shadcn",
+      "stripeAttr": "on",
+      "hasStripe": true,
+      "h1Text": "Users",
       "overflowX": false
     },
     {
@@ -96,7 +115,7 @@
         "height": 1080
       },
       "mobile": false,
-      "bytes": 50701,
+      "bytes": 56300,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
@@ -113,7 +132,7 @@
         "height": 844
       },
       "mobile": true,
-      "bytes": 58641,
+      "bytes": 59503,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,
@@ -130,7 +149,7 @@
         "height": 844
       },
       "mobile": true,
-      "bytes": 64127,
+      "bytes": 65572,
       "radius": "shadcn",
       "stripeAttr": "on",
       "hasStripe": true,

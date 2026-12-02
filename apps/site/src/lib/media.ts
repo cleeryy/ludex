@@ -21,8 +21,8 @@ export type Shot = {
 export const SHOTS = {
   /** Landing hero — library grid, Speranza (dark). */
   libraryDark: {
-    src: "/images/screenshots/design-333/library-speranza-desktop.png",
-    alt: "The Ludex library in the dark Speranza theme: 20 games with generated portrait covers, state filters and the install queue in the sidebar",
+    src: "/images/screenshots/readme/library-dark.png",
+    alt: "The Ludex library in the dark Speranza theme: 20 games with portrait covers, Poster/Wide/List views, Ready to play presets and the install queue in the sidebar",
     width: 1600,
     height: 900,
     meta: "1600 × 900",
@@ -37,8 +37,8 @@ export const SHOTS = {
   },
   /** Browser surface — home, Speranza (dark). */
   homeDark: {
-    src: "/images/screenshots/design-333/home-speranza-desktop.png",
-    alt: "Ludex Home: a continue-playing hero for HITMAN 3, games installed on this device and a recently played shelf",
+    src: "/images/screenshots/docs/home-dark.png",
+    alt: "Ludex Home: the continue-playing hero for HITMAN 3 with a poster rail, the four-tile telemetry strip and a Ready to play shelf",
     width: 1600,
     height: 900,
     meta: "1600 × 900",
@@ -53,18 +53,18 @@ export const SHOTS = {
   },
   /** Desktop surface — the install queue. */
   downloads: {
-    src: "/images/screenshots/design-333/downloads-speranza-desktop.png",
+    src: "/images/screenshots/readme/downloads.png",
     alt: "The Ludex install queue: one active download with speed and ETA, queued jobs with positions and a history",
     width: 1600,
     height: 900,
     meta: "1600 × 900",
   },
-  /** TV surface — Console 2.0 wall. Swap slot for the console redesign. */
-  consoleWall: {
-    src: "/images/screenshots/console/wall-1080.png",
-    alt: "Console 2.0 on a 1080p TV: the full cover wall under shelf chips, with the gamepad legend along the bottom",
-    width: 1920,
-    height: 1080,
-    meta: "1920 × 1080",
+  /** TV surface — Console 2.0 Stage, after the full-bleed redesign. */
+  consoleStage: {
+    src: "/images/screenshots/readme/console-stage.png",
+    alt: "Console 2.0 on a 1080p TV: the focused Marvel's Spider-Man 2 card over a full-bleed cover, the recently-played rail and the gamepad legend",
+    width: 1600,
+    height: 900,
+    meta: "1600 × 900",
   },
 } satisfies Record<string, Shot>;
