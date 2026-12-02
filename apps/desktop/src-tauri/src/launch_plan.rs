@@ -25,6 +25,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::compat::{CompatTool, ToolKind};
 use crate::linux_gaming::{DisplayProfile, LaunchMode, LaunchOptions};
 
 /// Plan schema version, bumped when a stored plan stops being readable.
@@ -117,6 +118,9 @@ pub struct ToolCandidate {
     pub name: String,
     /// `umu`, `proton` or `wine`.
     pub kind: String,
+    /// Executable: `umu-run`, the `proton` script or `wine`.
+    #[serde(default)]
+    pub path: String,
     pub proton_path: Option<String>,
 }
 
@@ -576,6 +580,23 @@ pub enum PlanSource {
     Manual,
 }
 
+/// The compatibility tool the launch will actually run, after fallbacks.
+///
+/// Optional in the plan JSON: a host with no compatibility tool keeps the
+/// historical shape (the launch then fails with the actionable
+/// "umu-run is not installed" error), and old stored plans load unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedTool {
+    /// `umu`, `proton` or `wine`.
+    pub kind: String,
+    /// Human name from the scan (`umu-run`, `GE-Proton9-20`, `wine`).
+    pub name: String,
+    /// The kind the plan asked for when it is not installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fell_back_from: Option<String>,
+}
+
 /// The complete launch plan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -591,6 +612,10 @@ pub struct LaunchPlan {
     pub proton: ProtonPreference,
     /// The detected tool id this preference resolved to, when one matched.
     pub tool_id: Option<String>,
+    /// The tool the launch actually runs, including a UMU → Proton/Wine
+    /// fallback. Omitted from the JSON when no tool is installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_tool: Option<ResolvedTool>,
     pub game_id_env: Option<String>,
     pub env: BTreeMap<String, String>,
     pub prefix: PrefixPolicy,
@@ -704,6 +729,7 @@ pub fn evaluate(input: &PlanInput, provider: &dyn RulesProvider) -> LaunchPlan {
         executable_known: input.executable.is_some(),
         proton: ProtonPreference::Pinned,
         tool_id: None,
+        resolved_tool: None,
         game_id_env: None,
         env: BTreeMap::new(),
         prefix: PrefixPolicy::PerGame,
@@ -745,6 +771,7 @@ pub fn evaluate(input: &PlanInput, provider: &dyn RulesProvider) -> LaunchPlan {
 
     plan.wrappers.gamescope = plan.display.is_gamescope();
     plan.tool_id = resolve_tool(&plan.proton, &input.tools);
+    plan.resolved_tool = resolved_tool(&plan, input);
     plan.source = if is_manual_override(input) {
         PlanSource::Manual
     } else {
@@ -817,6 +844,83 @@ fn resolve_tool(preference: &ProtonPreference, tools: &[ToolCandidate]) -> Optio
     }
 }
 
+/// The tool `select_tool` will actually return for this plan.
+///
+/// Reuses [`crate::linux_gaming::select_tool`], so the plan and the launch can
+/// never disagree about the fallback. `None` means no compatibility tool is
+/// installed; the launch then reports the actionable error.
+fn resolved_tool(plan: &LaunchPlan, input: &PlanInput) -> Option<ResolvedTool> {
+    if !matches!(plan.runtime, PlanRuntime::Umu | PlanRuntime::Wine) {
+        return None;
+    }
+    let tools: Vec<CompatTool> = input
+        .tools
+        .iter()
+        .filter_map(|candidate| {
+            let kind = match candidate.kind.as_str() {
+                "umu" => ToolKind::Umu,
+                "proton" => ToolKind::Proton,
+                "wine" => ToolKind::Wine,
+                _ => return None,
+            };
+            Some(CompatTool {
+                id: candidate.id.clone(),
+                name: candidate.name.clone(),
+                kind,
+                version: None,
+                path: candidate.path.clone(),
+                proton_path: candidate.proton_path.clone(),
+                source: String::new(),
+                steam_root: None,
+            })
+        })
+        .collect();
+    let selection = crate::linux_gaming::select_tool(
+        &tools,
+        plan.launch_mode(),
+        plan.tool_id.as_deref().unwrap_or_default(),
+    )
+    .ok()?;
+    Some(ResolvedTool {
+        kind: selection.kind.as_str().to_string(),
+        name: selection.name,
+        fell_back_from: selection
+            .fell_back_from
+            .map(|kind| kind.as_str().to_string()),
+    })
+}
+
+/// Spoken label of a tool kind.
+fn runtime_label(kind: &str) -> &str {
+    match kind {
+        "umu" => "UMU",
+        "proton" => "Proton",
+        "wine" => "Wine",
+        other => other,
+    }
+}
+
+/// One clause naming the tool that runs and the requested one that is missing,
+/// so the sentence never claims an uninstalled tool.
+fn fallback_clause(tool: &ResolvedTool) -> String {
+    let requested = tool
+        .fell_back_from
+        .as_deref()
+        .map(runtime_label)
+        .unwrap_or("The requested tool");
+    match tool.kind.as_str() {
+        "proton" => format!(
+            "Launching with the Proton build {} ({requested} is not installed)",
+            tool.name
+        ),
+        "wine" => format!("Launching with Wine ({requested} is not installed)"),
+        _ => format!(
+            "Launching with {} ({requested} is not installed)",
+            tool.name
+        ),
+    }
+}
+
 /// One-sentence plan, e.g.
 /// `Launching with UMU and GE-Proton, HDR off, GameMode on, GAMEID 1234.`
 pub fn sentence(plan: &LaunchPlan) -> String {
@@ -825,9 +929,14 @@ pub fn sentence(plan: &LaunchPlan) -> String {
         parts.push("Launching with the best available runtime".to_string());
     } else {
         match plan.runtime {
-            PlanRuntime::Umu => {
-                parts.push(format!("Launching with UMU and {}", plan.proton.label()));
-            }
+            PlanRuntime::Umu => match plan
+                .resolved_tool
+                .as_ref()
+                .filter(|tool| tool.fell_back_from.is_some())
+            {
+                Some(tool) => parts.push(fallback_clause(tool)),
+                None => parts.push(format!("Launching with UMU and {}", plan.proton.label())),
+            },
             PlanRuntime::Native => parts.push("Launching the native build".to_string()),
             PlanRuntime::Wine => parts.push("Launching with Wine".to_string()),
             PlanRuntime::LauncherUri => {
@@ -1290,14 +1399,30 @@ pub fn log_lines(plan: &LaunchPlan) -> Vec<String> {
             plan.rules.join(", "),
             plan.rules_version
         ),
-        format!(
-            "plan source: {}",
-            match plan.source {
-                PlanSource::Auto => "auto",
-                PlanSource::Manual => "manual override (plan not applied)",
-            }
-        ),
     ];
+    if let Some(tool) = &plan.resolved_tool {
+        let fallback = tool
+            .fell_back_from
+            .as_deref()
+            .map(|requested| {
+                format!(
+                    " — {} was requested but is not installed",
+                    runtime_label(requested)
+                )
+            })
+            .unwrap_or_default();
+        lines.push(format!(
+            "plan tool: {} ({}){fallback}",
+            tool.name, tool.kind
+        ));
+    }
+    lines.push(format!(
+        "plan source: {}",
+        match plan.source {
+            PlanSource::Auto => "auto",
+            PlanSource::Manual => "manual override (plan not applied)",
+        }
+    ));
     if !plan.prerequisites.is_empty() {
         lines.push(format!(
             "plan prerequisites: {}",
@@ -1384,6 +1509,7 @@ pub fn build_input(
                 id: tool.id.clone(),
                 name: tool.name.clone(),
                 kind: tool.kind.as_str().to_string(),
+                path: tool.path.clone(),
                 proton_path: tool.proton_path.clone(),
             })
             .collect(),
@@ -1907,7 +2033,18 @@ mod tests {
             id: format!("proton:/runtimes/{name}"),
             name: name.to_string(),
             kind: "proton".to_string(),
+            path: format!("/runtimes/{name}/proton"),
             proton_path: Some(format!("/runtimes/{name}")),
+        }
+    }
+
+    fn umu() -> ToolCandidate {
+        ToolCandidate {
+            id: "umu:/usr/bin/umu-run".to_string(),
+            name: "umu-run".to_string(),
+            kind: "umu".to_string(),
+            path: "/usr/bin/umu-run".to_string(),
+            proton_path: None,
         }
     }
 
@@ -1933,7 +2070,7 @@ mod tests {
             display: DisplayProfile::default(),
             manual_override: false,
             host_arch: "x86_64".to_string(),
-            tools: vec![tool("GE-Proton11-12")],
+            tools: vec![umu(), tool("GE-Proton11-12")],
         }
     }
 
@@ -1963,6 +2100,63 @@ mod tests {
             plan.rules,
             vec!["windows-exe-umu", "steam-game-id", "gamemode-if-installed"]
         );
+        let resolved = plan.resolved_tool.as_ref().expect("resolved tool");
+        assert_eq!(resolved.kind, "umu");
+        assert!(resolved.fell_back_from.is_none());
+    }
+
+    /// Debian/Ubuntu do not package UMU: the plan names the Proton build that
+    /// will actually run instead of claiming UMU.
+    #[test]
+    fn a_umu_plan_without_umu_falls_back_to_ge_proton_and_says_so() {
+        let mut input = base_input();
+        // Experimental listed first: the fallback must still prefer GE-Proton.
+        input.tools = vec![tool("Proton - Experimental"), tool("GE-Proton9-20")];
+        let plan = evaluate(&input, &BuiltinRules);
+        let resolved = plan.resolved_tool.as_ref().expect("resolved tool");
+        assert_eq!(resolved.kind, "proton");
+        assert_eq!(resolved.name, "GE-Proton9-20");
+        assert_eq!(resolved.fell_back_from.as_deref(), Some("umu"));
+        assert!(plan.sentence.contains("the Proton build GE-Proton9-20"));
+        assert!(plan.sentence.contains("UMU is not installed"));
+    }
+
+    #[test]
+    fn a_umu_plan_with_only_wine_falls_back_to_wine_and_says_so() {
+        let mut input = base_input();
+        input.tools = vec![ToolCandidate {
+            id: "wine:/usr/bin/wine".to_string(),
+            name: "wine".to_string(),
+            kind: "wine".to_string(),
+            path: "/usr/bin/wine".to_string(),
+            proton_path: None,
+        }];
+        let plan = evaluate(&input, &BuiltinRules);
+        let resolved = plan.resolved_tool.as_ref().expect("resolved tool");
+        assert_eq!(resolved.kind, "wine");
+        assert_eq!(resolved.fell_back_from.as_deref(), Some("umu"));
+        assert!(plan
+            .sentence
+            .contains("Launching with Wine (UMU is not installed)"));
+    }
+
+    /// The plan JSON stays backwards compatible: the new field is optional and
+    /// omitted when nothing is installed.
+    #[test]
+    fn resolved_tool_is_optional_in_the_plan_json() {
+        let mut input = base_input();
+        input.tools.clear();
+        let plan = evaluate(&input, &BuiltinRules);
+        assert!(plan.resolved_tool.is_none());
+        let value = serde_json::to_value(&plan).unwrap();
+        assert!(value.get("resolvedTool").is_none());
+
+        let value = serde_json::to_value(evaluate(&base_input(), &BuiltinRules)).unwrap();
+        assert_eq!(value["resolvedTool"]["kind"], "umu");
+        let mut legacy = value;
+        legacy.as_object_mut().unwrap().remove("resolvedTool");
+        let restored: LaunchPlan = serde_json::from_value(legacy).unwrap();
+        assert!(restored.resolved_tool.is_none());
     }
 
     #[test]

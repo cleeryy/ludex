@@ -934,6 +934,7 @@ fn linux_prepare_launch(
             prefix: None,
             game_id_env: None,
             appimage: appimage.as_ref(),
+            fell_back_from: None,
             display: &resolved,
             controllers: &controllers,
         });
@@ -979,6 +980,14 @@ fn linux_prepare_launch(
 
     let extra = args.map(paths::split_args).unwrap_or_default();
     let plan = linux_gaming::build_launch(&selection, executable, &extra, prefix, options)?;
+    if let Some(requested) = plan.fell_back_from {
+        tracing::warn!(
+            game_id,
+            requested = requested.as_str(),
+            tool = %plan.tool_name,
+            "the requested compatibility tool is not installed; launching with the fallback"
+        );
+    }
     // #287: the wrapper sits outside the resolved tool: `gamescope … -- umu-run
     // <exe>` for UMU and Proton-through-UMU, `-- wine <exe>` for Wine.
     let resolved = linux_gaming::resolve_display_with_caps(
@@ -1022,6 +1031,7 @@ fn linux_prepare_launch(
         prefix: Some(&plan.prefix),
         game_id_env: plan.env.get("GAMEID").map(String::as_str),
         appimage: appimage.as_ref(),
+        fell_back_from: plan.fell_back_from,
         display: &resolved,
         controllers: &controllers,
     });
@@ -1228,6 +1238,10 @@ struct LaunchLogContext<'a> {
     prefix: Option<&'a Path>,
     game_id_env: Option<&'a str>,
     appimage: Option<&'a crate::linux_gaming::AppImageEnv>,
+    /// The requested kind when the launch fell back to another tool
+    /// (e.g. UMU missing on Debian/Ubuntu). Named in the header so the log
+    /// never pretends UMU ran.
+    fell_back_from: Option<crate::compat::ToolKind>,
     display: &'a crate::linux_gaming::ResolvedLaunch,
     controllers: &'a crate::controllers::ControllerLaunch,
 }
@@ -1242,6 +1256,12 @@ fn launch_log_header(context: &LaunchLogContext<'_>) -> String {
     header.push_str(&format!("started: {}\n", now_rfc3339()));
     header.push_str(&format!("game: {}\n", context.game_id));
     header.push_str(&format!("tool: {}\n", context.tool));
+    if let Some(requested) = context.fell_back_from {
+        header.push_str(&format!(
+            "tool fallback: {} was requested but is not installed\n",
+            requested.as_str()
+        ));
+    }
     header.push_str(&format!("program: {}\n", context.program.display()));
     match context.prefix {
         Some(prefix) => header.push_str(&format!("prefix: {}\n", prefix.display())),
@@ -3073,6 +3093,7 @@ shift
             executable: Path::new("/games/Hades/Hades.exe"),
             working_dir: Path::new("/games/Hades"),
             tool: "GE-Proton9-20",
+            fell_back_from: None,
             program: Path::new("/usr/bin/umu-run"),
             prefix: Some(Path::new("/games/Hades/.prefix")),
             game_id_env: Some("0"),
@@ -3105,6 +3126,7 @@ shift
             executable: Path::new("/games/Hades/Hades.exe"),
             working_dir: Path::new("/games/Hades"),
             tool: "GE-Proton9-20",
+            fell_back_from: None,
             program: Path::new("/usr/bin/umu-run"),
             prefix: Some(Path::new("/games/Hades/.prefix")),
             game_id_env: None,
@@ -3149,6 +3171,7 @@ shift
             executable: Path::new("/games/Hades/Hades.exe"),
             working_dir: Path::new("/games/Hades"),
             tool: "GE-Proton9-20",
+            fell_back_from: None,
             program: Path::new("/usr/bin/umu-run"),
             prefix: Some(Path::new("/games/Hades/.prefix")),
             game_id_env: None,
@@ -3173,6 +3196,7 @@ shift
             executable: Path::new("/games/Hades/Hades.exe"),
             working_dir: Path::new("/games/Hades"),
             tool: "GE-Proton9-20",
+            fell_back_from: None,
             program: Path::new("/usr/bin/umu-run"),
             prefix: Some(Path::new("/games/Hades/.prefix")),
             game_id_env: None,

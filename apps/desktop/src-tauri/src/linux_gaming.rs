@@ -787,6 +787,25 @@ pub struct CompatSelection {
     pub proton_path: Option<PathBuf>,
     /// Steam root used as `STEAM_COMPAT_CLIENT_INSTALL_PATH`.
     pub client_install_path: Option<PathBuf>,
+    /// The kind the launch asked for when it is not installed and another
+    /// tool was selected instead. `None` means the selection matches the
+    /// request.
+    ///
+    /// Debian/Ubuntu do not package UMU; a Proton build or Wine still runs
+    /// the game, but the plan, the launch log and the header must name the
+    /// tool that actually ran instead of pretending UMU did.
+    pub fell_back_from: Option<ToolKind>,
+}
+
+/// The Proton build a fallback picks: GE-Proton first (case-insensitive),
+/// then the scan order (already GE/Experimental/stable).
+fn best_proton(tools: &[CompatTool]) -> Option<&CompatTool> {
+    tools
+        .iter()
+        .find(|tool| {
+            tool.kind == ToolKind::Proton && tool.name.to_ascii_lowercase().contains("ge-proton")
+        })
+        .or_else(|| tools.iter().find(|tool| tool.kind == ToolKind::Proton))
 }
 
 /// Pick a tool. `preferred` is a scan id; when it is gone the next best tool is
@@ -797,6 +816,11 @@ pub struct CompatSelection {
 /// script bare only works for Steam's own compatdata layout; UMU sets up the
 /// Steam Linux Runtime, the prefix layout and the emulator variables. Bare
 /// Proton is therefore only the fallback when UMU is absent.
+///
+/// `LaunchMode::Umu` asks for UMU, but Debian/Ubuntu do not package it. When
+/// `umu-run` is missing, a Proton build (GE-Proton first) or Wine runs the game
+/// instead, and `fell_back_from` records the requested kind so every surface
+/// can say which tool actually ran.
 pub fn select_tool(
     tools: &[CompatTool],
     mode: LaunchMode,
@@ -813,7 +837,7 @@ pub fn select_tool(
     };
 
     let preferred = preferred.trim();
-    let chosen = if preferred.is_empty() {
+    let preferred_tool = if preferred.is_empty() {
         None
     } else {
         tools
@@ -821,14 +845,33 @@ pub fn select_tool(
             .find(|tool| tool.id == preferred && allowed(tool.kind))
     };
 
-    let chosen = chosen.or_else(|| match mode {
-        LaunchMode::Umu => tools.iter().find(|tool| tool.kind == ToolKind::Umu),
-        LaunchMode::Proton => tools.iter().find(|tool| tool.kind == ToolKind::Proton),
-        // Auto: UMU, then Proton (GE first), then Wine.
-        _ => [ToolKind::Umu, ToolKind::Proton, ToolKind::Wine]
-            .iter()
-            .find_map(|kind| tools.iter().find(|tool| tool.kind == *kind)),
-    });
+    let mut fell_back_from = None;
+    let chosen = match preferred_tool {
+        Some(tool) => Some(tool),
+        None => match mode {
+            LaunchMode::Umu => tools
+                .iter()
+                .find(|tool| tool.kind == ToolKind::Umu)
+                .or_else(|| {
+                    // UMU is not installed: the plan asked for it, so record
+                    // the substitution instead of failing or hiding it.
+                    fell_back_from = Some(ToolKind::Umu);
+                    best_proton(tools)
+                        .or_else(|| tools.iter().find(|tool| tool.kind == ToolKind::Wine))
+                }),
+            LaunchMode::Proton => tools.iter().find(|tool| tool.kind == ToolKind::Proton),
+            // Auto: UMU, then Proton (GE first), then Wine.
+            _ => [ToolKind::Umu, ToolKind::Proton, ToolKind::Wine]
+                .iter()
+                .find_map(|kind| {
+                    if *kind == ToolKind::Proton {
+                        best_proton(tools)
+                    } else {
+                        tools.iter().find(|tool| tool.kind == *kind)
+                    }
+                }),
+        },
+    };
 
     let tool = chosen.ok_or_else(|| match mode {
         LaunchMode::Umu => {
@@ -846,12 +889,10 @@ pub fn select_tool(
     // UMU can fetch its own Proton, but a locally installed build is faster and
     // pins the version the user already has. Prefer it when one is visible.
     let proton_path = match tool.kind {
-        ToolKind::Umu => tool.proton_path.clone().or_else(|| {
-            tools
-                .iter()
-                .find(|candidate| candidate.kind == ToolKind::Proton)
-                .and_then(|candidate| candidate.proton_path.clone())
-        }),
+        ToolKind::Umu => tool
+            .proton_path
+            .clone()
+            .or_else(|| best_proton(tools).and_then(|candidate| candidate.proton_path.clone())),
         _ => tool.proton_path.clone(),
     };
 
@@ -862,6 +903,7 @@ pub fn select_tool(
         program: PathBuf::from(&tool.path),
         proton_path: proton_path.map(PathBuf::from),
         client_install_path: None,
+        fell_back_from,
     };
 
     // #279: keep the chosen Proton build (id, name and PROTONPATH) but run it
@@ -895,6 +937,9 @@ pub struct LaunchPlan {
     pub prefix: PathBuf,
     pub tool_id: String,
     pub tool_name: String,
+    /// The requested kind when `tool_name` is a fallback, so the launch log can
+    /// say UMU was asked for even though Proton/Wine ran.
+    pub fell_back_from: Option<ToolKind>,
 }
 
 impl LaunchPlan {
@@ -991,6 +1036,7 @@ pub fn build_launch(
         prefix: prefix.to_path_buf(),
         tool_id: selection.tool_id.clone(),
         tool_name: selection.name.clone(),
+        fell_back_from: selection.fell_back_from,
     })
 }
 
@@ -1027,6 +1073,18 @@ pub fn build_winetricks(
                 env.insert(
                     "STEAM_COMPAT_DATA_PATH".into(),
                     prefix.to_string_lossy().to_string(),
+                );
+                // Proton's `run` creates `<prefix>/pfx`; UMU uses `<prefix>`
+                // directly (see `build_launch`). Winetricks must target the
+                // prefix the game will actually use.
+                let wine_prefix = if selection.kind == ToolKind::Proton {
+                    prefix.join("pfx")
+                } else {
+                    prefix.to_path_buf()
+                };
+                env.insert(
+                    "WINEPREFIX".into(),
+                    wine_prefix.to_string_lossy().to_string(),
                 );
                 if let Some(client) = &selection.client_install_path {
                     env.insert(
@@ -1212,6 +1270,89 @@ mod tests {
             .unwrap_err()
             .contains("Proton"));
         assert!(select_tool(&tools(), LaunchMode::Native, "").is_err());
+    }
+
+    /// UMU installed stays the first choice, with no fallback notice.
+    #[test]
+    fn umu_mode_uses_umu_without_a_fallback_notice() {
+        let selection = select_tool(&tools(), LaunchMode::Umu, "").unwrap();
+        assert_eq!(selection.kind, ToolKind::Umu);
+        assert_eq!(selection.program, PathBuf::from("/usr/bin/umu-run"));
+        assert!(selection.fell_back_from.is_none());
+    }
+
+    /// Debian/Ubuntu do not package UMU: a Proton build runs the game, GE
+    /// first, and the selection records that UMU was the requested tool.
+    #[test]
+    fn umu_mode_falls_back_to_ge_proton_when_umu_is_missing() {
+        let protons = vec![
+            tool(
+                ToolKind::Proton,
+                "Proton - Experimental",
+                "/steam/Proton - Experimental/proton",
+                Some("/steam/Proton - Experimental"),
+            ),
+            tool(
+                ToolKind::Proton,
+                "GE-Proton9-20",
+                "/games/GE-Proton9-20/proton",
+                Some("/games/GE-Proton9-20"),
+            ),
+            tool(ToolKind::Wine, "wine", "/usr/bin/wine", None),
+        ];
+        let selection = select_tool(&protons, LaunchMode::Umu, "").unwrap();
+        assert_eq!(selection.kind, ToolKind::Proton);
+        assert_eq!(selection.name, "GE-Proton9-20");
+        assert_eq!(selection.fell_back_from, Some(ToolKind::Umu));
+
+        let plan = build_launch(
+            &selection,
+            &exe(),
+            &[],
+            &prefix(),
+            &LaunchOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(plan.program, PathBuf::from("/games/GE-Proton9-20/proton"));
+        assert_eq!(
+            plan.args,
+            vec!["run".to_string(), "/games/hades/Hades.exe".to_string()]
+        );
+        assert_eq!(plan.tool_name, "GE-Proton9-20");
+        assert_eq!(plan.fell_back_from, Some(ToolKind::Umu));
+    }
+
+    /// Wine is the last resort when neither UMU nor Proton is installed.
+    #[test]
+    fn umu_mode_falls_back_to_wine_when_only_wine_is_installed() {
+        let wine = vec![tool(ToolKind::Wine, "wine", "/usr/bin/wine", None)];
+        let selection = select_tool(&wine, LaunchMode::Umu, "").unwrap();
+        assert_eq!(selection.kind, ToolKind::Wine);
+        assert_eq!(selection.name, "wine");
+        assert_eq!(selection.fell_back_from, Some(ToolKind::Umu));
+
+        let plan = build_launch(
+            &selection,
+            &exe(),
+            &[],
+            &prefix(),
+            &LaunchOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(plan.program, PathBuf::from("/usr/bin/wine"));
+        assert_eq!(plan.env["WINEPREFIX"], "/games/hades/.prefix");
+        assert_eq!(plan.fell_back_from, Some(ToolKind::Umu));
+    }
+
+    /// Nothing installed keeps the current actionable UMU error.
+    #[test]
+    fn umu_mode_with_nothing_installed_keeps_the_actionable_error() {
+        let empty: Vec<CompatTool> = Vec::new();
+        let error = select_tool(&empty, LaunchMode::Umu, "").unwrap_err();
+        assert_eq!(
+            error,
+            "umu-run is not installed. Install umu-launcher, or point Settings → Compatibility at it."
+        );
     }
 
     #[test]
@@ -1490,7 +1631,11 @@ mod tests {
                 "corefonts".to_string()
             ]
         );
-        assert_eq!(command.env["WINEPREFIX"], "/games/hades/.prefix");
+        assert_eq!(command.env["WINEPREFIX"], "/games/hades/.prefix/pfx");
+        assert_eq!(
+            command.env["STEAM_COMPAT_DATA_PATH"],
+            "/games/hades/.prefix"
+        );
         assert!(command.env["WINE"].ends_with("files/bin/wine"));
         assert!(!command.env.contains_key("WINESERVER"));
         assert!(build_winetricks(Path::new("/usr/bin/winetricks"), &[], &prefix(), None).is_err());
