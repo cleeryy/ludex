@@ -98,6 +98,27 @@ interface LatestVersion {
   downloadUrl: string;
 }
 
+/** Header identity of a ROM entry (v1.0), read from the file bytes. */
+interface RomIdentityInfo {
+  /** Platform slug from the header (`n64`, `gba`, `nds`, `gamecube`, `snes`). */
+  platform: string;
+  /** Game code (`NZLE`, `AXVE`, `GALE01`); null when the header has none. */
+  gameCode: string | null;
+  /** Internal header title, trimmed; null when absent. */
+  headerTitle: string | null;
+  /** Region decoded from the header (`USA`, `Japan`, `Europe`, …). */
+  region: string | null;
+  /** Header revision byte; null when absent or erased (0xFF). */
+  revision: number | null;
+  /** N64 dump order: bigEndian (.z64), byteSwapped (.v64), wordSwapped (.n64). */
+  byteOrder: "bigEndian" | "byteSwapped" | "wordSwapped" | null;
+  /** SHA-256 of the normalised dump: every N64 byte order of one cartridge
+   *  agrees, and an SNES copier header is stripped. Null when not hashed. */
+  canonicalSha256: string | null;
+  /** How much the header fields can be trusted. */
+  confidence: "guess" | "likely" | "certain";
+}
+
 interface GameVideo {
   title: string;
   url: string;
@@ -121,6 +142,9 @@ interface GameDetail extends GameSummary {
   versions: GameVersion[];          // available archives only
   /** Rows whose archive is missing or whose root is offline (#210). */
   missingVersions: GameVersion[];
+  /** Header identity for `kind = "rom"`; null for archives and for ROMs the
+   *  scanner could not identify (truncated/forged header). */
+  romIdentity: RomIdentityInfo | null;
   /** Pinned version for downloads, installs and update checks; null = newest. */
   defaultVersionId: number | null;
   launch: {
@@ -500,7 +524,7 @@ payload are ignored. New and existing accounts default to
 |---|---|---|
 | GET | `/api/games` | query: `q`, `genre`, `state`, `bookmarked`, `earlyAccess`, `yearFrom`, `yearTo`, `players`, `playtimeMin`, `playtimeMax`, `minRating`, `provider`, `platform`, `kind` (`game\|rom`), `status` (`available` default, `missing`, `partial`, `all`; #210), `sort` (`title\|releaseDate\|rating\|addedAt\|lastPlayed\|playtime`), `order` (`asc\|desc`), `page` (1), `limit` (48, max 200) → `{ items, total, page, limit }`. The default hides games with zero available versions; `status=all` is the "show missing" view, `status=missing` its count/listing. |
 | GET | `/api/games/suggest` | query: `q`, `limit` (8, max 20) → `{ query, suggestions: [{ id, title, year, coverUrl, matchedField, matchedTitle, score }] }`; top matches, best first |
-| GET | `/api/games/{id}` | `GameDetail` |
+| GET | `/api/games/{id}` | `GameDetail`; a `kind = "rom"` entry carries `romIdentity` (header platform, game code, title, region, revision, dump byte order, canonical SHA-256, confidence) or `null` when the file could not be identified |
 | GET | `/api/games/random` | same filters as list → `GameSummary`; 404 when empty |
 | PATCH | `/api/games/{id}` | editor; editable metadata fields (`altTitles`, `players`) + `launch` object; returns `GameDetail` |
 | POST | `/api/games/{id}/refresh-metadata` | editor; 202 `{ queued: true }`. The job fetches the stored provider id when one is set instead of searching by title again (#135) |

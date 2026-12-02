@@ -667,3 +667,110 @@ async fn a_reconnected_root_reuses_its_index_without_marking_versions_missing() 
     );
     pool.close().await;
 }
+
+/// Big-endian synthetic N64 image: magic at 0, internal title at 0x20, game
+/// code at 0x3B and the revision byte at 0x3F, where a real cartridge keeps
+/// them.
+fn n64_fixture(revision: u8) -> Vec<u8> {
+    let mut rom = vec![0_u8; 0x2000];
+    rom[0..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+    rom[0x20..0x2D].copy_from_slice(b"MYSTERY QUEST");
+    rom[0x2D..0x34].fill(b' ');
+    rom[0x3B..0x3F].copy_from_slice(b"NZLE");
+    rom[0x3F] = revision;
+    for (index, byte) in rom[0x40..].iter_mut().enumerate() {
+        *byte = (index % 241) as u8;
+    }
+    rom
+}
+
+/// A ROM dropped into a `rom` root is identified from its header (not its file
+/// name) and the identity is exposed on `GameDetail`; a file whose header cannot
+/// be read stays indexed with `romIdentity: null`.
+#[tokio::test]
+async fn rom_root_headers_are_identified_and_exposed_on_the_game_detail() {
+    let server = TestServer::start().await;
+    let token = server.setup().await;
+    wait_for_scan(&server, &token).await;
+
+    let roms = server.temp.path().join("roms");
+    std::fs::create_dir_all(&roms).expect("mkdir");
+    std::fs::write(roms.join("Mystery Quest.z64"), n64_fixture(2)).expect("n64");
+    // Supported extension, no plausible header: indexed, never identified.
+    std::fs::write(roms.join("Broken.gba"), vec![0_u8; 0x200]).expect("broken");
+
+    let (status, created) = server
+        .post(
+            "/api/library/roots",
+            Some(&token),
+            Some(json!({
+                "path": roms.display().to_string(),
+                "label": "Retro",
+                "kind": "rom"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let root_id = created["id"].as_i64().expect("root id");
+    trigger_root_scan(&server, &token, root_id).await;
+
+    let (status, games) = server
+        .get("/api/games?kind=rom&limit=50", Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{games}");
+    let games = games["items"].as_array().expect("items");
+    assert_eq!(games.len(), 2, "{games:?}");
+
+    let identified = games
+        .iter()
+        .find(|game| game["title"] == "Mystery Quest")
+        .expect("identified rom");
+    let (status, detail) = server
+        .get(
+            &format!("/api/games/{}", identified["id"].as_i64().expect("id")),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let identity = &detail["romIdentity"];
+    assert_eq!(identity["platform"], "n64", "{detail}");
+    assert_eq!(identity["gameCode"], "NZLE", "{detail}");
+    assert_eq!(identity["headerTitle"], "MYSTERY QUEST", "{detail}");
+    assert_eq!(identity["region"], "USA", "{detail}");
+    assert_eq!(identity["revision"], 2, "{detail}");
+    assert_eq!(identity["byteOrder"], "bigEndian", "{detail}");
+    assert_eq!(identity["confidence"], "certain", "{detail}");
+    assert_eq!(
+        identity["canonicalSha256"].as_str().map(str::len),
+        Some(64),
+        "{detail}"
+    );
+
+    let broken = games
+        .iter()
+        .find(|game| game["title"] == "Broken")
+        .expect("broken rom indexed");
+    let (status, detail) = server
+        .get(
+            &format!("/api/games/{}", broken["id"].as_i64().expect("id")),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert!(detail["romIdentity"].is_null(), "{detail}");
+    assert_eq!(detail["kind"], "rom", "{detail}");
+
+    // A rescan updates in place: two games and their two identities survive.
+    trigger_root_scan(&server, &token, root_id).await;
+    let pool = ludex_server::db::connect(&ludex_server::config::default_database_url(
+        &server.data_dir,
+    ))
+    .await
+    .expect("test database");
+    let identities: i64 = ludex_server::db::query_scalar("SELECT COUNT(*) FROM rom_identities")
+        .fetch_one(&pool)
+        .await
+        .expect("identity count");
+    assert_eq!(identities, 1, "a rescan must update, not duplicate");
+    pool.close().await;
+}

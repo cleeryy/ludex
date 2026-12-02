@@ -351,6 +351,36 @@ pub struct ProviderRef {
     pub url: Option<String>,
 }
 
+/// What a ROM header says about the cartridge behind it.
+///
+/// Only present for `kind = "rom"` entries whose bytes the scanner could read.
+/// Every field comes from the file itself, never from the file name: a
+/// truncated or forged header yields no identity at all instead of a
+/// filename-derived guess.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RomIdentityInfo {
+    /// Platform slug from the header (`n64`, `gba`, `nds`, `gamecube`, `snes`).
+    pub platform: String,
+    /// Game code (`NZLE`, `AXVE`, `GALE01`), ASCII-validated.
+    pub game_code: Option<String>,
+    /// Internal header title, trimmed and decoded lossily.
+    pub header_title: Option<String>,
+    /// Region label when the format encodes one (`USA`, `Japan`, `Europe`, …).
+    pub region: Option<String>,
+    /// Header revision byte, when present and not an erased `0xFF`.
+    pub revision: Option<u8>,
+    /// Dump byte order, only for Nintendo 64: `bigEndian` (`.z64`),
+    /// `byteSwapped` (`.v64`) or `wordSwapped` (`.n64`).
+    pub byte_order: Option<String>,
+    /// SHA-256 of the normalised dump: N64 swaps undone and SNES copier
+    /// headers stripped, so every dump order of one cartridge agrees.
+    pub canonical_sha256: Option<String>,
+    /// How much the header fields can be trusted: `guess`, `likely` or
+    /// `certain`.
+    pub confidence: String,
+}
+
 /// Full game payload, extending [`GameSummary`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -386,6 +416,10 @@ pub struct GameDetail {
     /// rescan can restore them; never offered for download.
     #[serde(default)]
     pub missing_versions: Vec<GameVersion>,
+    /// Byte-level header identity for a ROM entry, `null` for archives and for
+    /// ROMs the scanner could not identify.
+    #[serde(default)]
+    pub rom_identity: Option<RomIdentityInfo>,
     /// Version used by downloads, fresh installs and the update check. When
     /// `null`, the newest available version is used (#168).
     #[serde(default)]

@@ -3,14 +3,15 @@
 use axum::extract::State;
 use axum::Json;
 use ludex_core::models::{
-    GameDetail, GameSummary, GameVersion, LaunchInfo, Paginated, ProviderRef, Trailer,
+    GameDetail, GameSummary, GameVersion, LaunchInfo, Paginated, ProviderRef, RomIdentityInfo,
+    Trailer,
 };
 
 use crate::auth::AuthUser;
 use crate::db;
 use crate::error::ApiError;
 use crate::extract::{ApiPath, ApiQuery};
-use crate::models::{GameDetailRow, GameListRow, GameQuery, VersionRow};
+use crate::models::{GameDetailRow, GameListRow, GameQuery, RomIdentityRow, VersionRow};
 use crate::sql::{bind_query_as, bind_query_scalar, Bind};
 use crate::state::AppState;
 
@@ -445,6 +446,11 @@ pub(crate) async fn fetch_detail(
         uninstaller_executable: row.uninstaller_executable.clone(),
         uninstaller_parameters: row.uninstaller_parameters.clone(),
     };
+    let rom_identity = if row.kind == "rom" {
+        fetch_rom_identity(&state.core.pool, id, row.default_version_id).await?
+    } else {
+        None
+    };
 
     Ok(GameDetail {
         summary: summary_from_detail(&row),
@@ -460,7 +466,35 @@ pub(crate) async fn fetch_detail(
         alt_titles: db::parse_json_list(&row.alt_titles_json),
         versions: available_versions,
         missing_versions,
+        rom_identity,
         default_version_id: row.default_version_id,
         launch,
     })
+}
+
+/// Byte-level ROM identity shown on a ROM game detail (v1.0).
+///
+/// Picks the pinned version when it has one, otherwise the newest available
+/// version that was identified. Missing versions are ignored: a header read
+/// from a vanished file would describe an archive the user can no longer play.
+async fn fetch_rom_identity(
+    pool: &db::Database,
+    game_id: i64,
+    default_version_id: Option<i64>,
+) -> Result<Option<RomIdentityInfo>, ApiError> {
+    let rows = db::query_as::<RomIdentityRow>(
+        "SELECT i.version_id, i.platform, i.game_code, i.header_title, i.region,
+                i.revision, i.byte_order, i.canonical_sha256, i.confidence
+         FROM rom_identities i
+         JOIN game_versions v ON v.id = i.version_id
+         WHERE v.game_id = ? AND v.missing = 0 AND v.root_unavailable = 0
+         ORDER BY CASE WHEN i.version_id = ? THEN 0 ELSE 1 END,
+                  COALESCE(v.release_date, v.indexed_at) DESC, v.id DESC",
+    )
+    .bind(game_id)
+    .bind(default_version_id.unwrap_or(-1))
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)?;
+    Ok(rows.first().and_then(RomIdentityRow::to_public))
 }

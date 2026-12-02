@@ -20,6 +20,7 @@ use ludex_core::rom::{
     clean_rom_title, detect_platform, is_rom_path, parse_gamelist, rom_group_key, rom_rank,
     GamelistEntry,
 };
+use ludex_core::rom_identity::{ByteOrder, Confidence, RomIdentity};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use walkdir::{DirEntry, WalkDir};
@@ -534,18 +535,28 @@ async fn process_candidate(state: &AppState, candidate: &Candidate) -> Result<Pr
     // inserts used to leave a game with no versions (which every listing hides)
     // and a re-scan could not match it. Object-storage publishing runs after
     // the commit so a slow upload never holds the SQLite write lock.
-    let (game_id, version_id, version_created, game_created, publish) = state
+    let (game_id, version_id, version_created, changed, game_created, publish) = state
         .core
         .pool
         .with_tx(async |tx| {
             let (game_id, game_created) = ensure_game(tx, candidate, &key).await?;
-            let (version_id, version_created, publish) =
+            let (version_id, version_created, changed, publish) =
                 upsert_version(tx, game_id, candidate, remote_storage).await?;
-            Ok::<_, anyhow::Error>((game_id, version_id, version_created, game_created, publish))
+            Ok::<_, anyhow::Error>((
+                game_id,
+                version_id,
+                version_created,
+                changed,
+                game_created,
+                publish,
+            ))
         })
         .await?;
 
     if candidate.kind == "rom" {
+        // Header identity is read after the row is committed: hashing a ROM
+        // must never hold the SQLite write lock.
+        record_rom_identity(state, candidate, version_id, changed).await;
         apply_gamelist_metadata(state, game_id, candidate).await;
     }
     if publish {
@@ -789,7 +800,7 @@ async fn upsert_version(
     game_id: i64,
     candidate: &Candidate,
     remote_storage: bool,
-) -> Result<(i64, bool, bool)> {
+) -> Result<(i64, bool, bool, bool)> {
     let release_date = candidate
         .parsed
         .year
@@ -867,7 +878,7 @@ async fn upsert_version(
         // enabled are published once. The local file stays in place as the
         // fallback, so a failed upload never makes a game undownloadable.
         let publish = remote_storage && (replaced || backend != "s3" || object_key.is_none());
-        Ok((id, false, publish))
+        Ok((id, false, replaced, publish))
     } else {
         // Index the row first so the version is downloadable immediately; the
         // fingerprint is filled in right after (it reads up to 2 MiB).
@@ -907,7 +918,7 @@ async fn upsert_version(
             .await
             .context("store the archive fingerprint")?;
         }
-        Ok((version_id, true, remote_storage))
+        Ok((version_id, true, true, remote_storage))
     }
 }
 
@@ -955,6 +966,160 @@ async fn publish_archive(state: &AppState, candidate: &Candidate, version_id: i6
                 "could not upload archive to object storage; keeping the local file"
             );
         }
+    }
+}
+
+/// Reads the cartridge/disc header of one ROM version and stores its
+/// `rom_identities` row (v1.0 ROM identification).
+///
+/// Runs after the version row is committed, off the async runtime, and only
+/// when the bytes may have changed: a steady-state rescan of an unchanged file
+/// reads nothing. A truncated or unrecognised file writes no row and drops a
+/// stale one; an I/O error only logs and keeps the last known row. Nothing here
+/// can fail the scan.
+async fn record_rom_identity(
+    state: &AppState,
+    candidate: &Candidate,
+    version_id: i64,
+    changed: bool,
+) {
+    let existing =
+        db::query_scalar::<String>("SELECT identified_at FROM rom_identities WHERE version_id = ?")
+            .bind(version_id)
+            .fetch_optional(&state.core.pool)
+            .await
+            .ok()
+            .flatten();
+    if !changed && existing.is_some() {
+        return;
+    }
+
+    let path = candidate.root_path.join(&candidate.relative);
+    let relative = candidate.relative.clone();
+    let identified = match tokio::task::spawn_blocking(move || identify_rom_file(&path)).await {
+        Ok(Ok(identified)) => identified,
+        Ok(Err(error)) => {
+            tracing::debug!(path = %relative, %error, "could not read the ROM header");
+            return;
+        }
+        Err(error) => {
+            tracing::debug!(path = %relative, %error, "ROM identity task failed");
+            return;
+        }
+    };
+    let Some((identity, canonical_sha256, size)) = identified else {
+        // The extension matched but the header is not plausible (truncated or
+        // forged): no row beats a row that lies, and a stale row must not
+        // survive a replacement.
+        if let Err(error) = db::query("DELETE FROM rom_identities WHERE version_id = ?")
+            .bind(version_id)
+            .execute(&state.core.pool)
+            .await
+        {
+            tracing::warn!(version = version_id, %error, "could not drop a stale ROM identity");
+        }
+        return;
+    };
+
+    if let Some(digest) = canonical_sha256.as_deref() {
+        if canonical_is_raw(&identity, size) {
+            // The canonical digest IS the SHA-256 of the stored bytes here, so
+            // the background content-hash job can skip this row instead of
+            // reading the whole ROM a second time.
+            if let Err(error) = db::query(
+                "UPDATE game_versions SET content_sha256 = ?
+                 WHERE id = ? AND content_sha256 IS NULL",
+            )
+            .bind(digest)
+            .bind(version_id)
+            .execute(&state.core.pool)
+            .await
+            {
+                tracing::debug!(
+                    version = version_id,
+                    %error,
+                    "could not reuse the canonical ROM hash"
+                );
+            }
+        }
+    }
+
+    let now = db::db_time(db::now());
+    if let Err(error) = db::query(
+        "INSERT INTO rom_identities
+            (version_id, platform, game_code, header_title, region, revision,
+             byte_order, canonical_sha256, confidence, identified_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (version_id) DO UPDATE SET
+            platform = excluded.platform,
+            game_code = excluded.game_code,
+            header_title = excluded.header_title,
+            region = excluded.region,
+            revision = excluded.revision,
+            byte_order = excluded.byte_order,
+            canonical_sha256 = excluded.canonical_sha256,
+            confidence = excluded.confidence,
+            identified_at = excluded.identified_at",
+    )
+    .bind(version_id)
+    .bind(identity.platform.id)
+    .bind(identity.game_code.as_deref())
+    .bind(identity.title.as_deref())
+    .bind(identity.region.as_deref())
+    .bind(identity.revision.map(i64::from))
+    .bind(identity.byte_order.map(byte_order_label))
+    .bind(canonical_sha256.as_deref())
+    .bind(confidence_label(identity.confidence))
+    .bind(&now)
+    .execute(&state.core.pool)
+    .await
+    {
+        tracing::warn!(version = version_id, %error, "could not store the ROM identity");
+    }
+}
+
+/// Reads the header identity and canonical digest of one ROM file.
+///
+/// `identify` reads at most 64 KiB. The canonical hash streams the file in
+/// 64 KiB chunks and only runs once a header was found, so an unrecognised
+/// multi-gigabyte disc image is never read end to end.
+fn identify_rom_file(path: &Path) -> std::io::Result<Option<(RomIdentity, Option<String>, u64)>> {
+    let Some(identity) = ludex_core::rom_identity::identify(path)? else {
+        return Ok(None);
+    };
+    let canonical_sha256 = ludex_core::rom_identity::canonical_sha256(path)?;
+    let size = std::fs::metadata(path)?.len();
+    Ok(Some((identity, canonical_sha256, size)))
+}
+
+/// Whether the canonical digest of `identity` is also the SHA-256 of the raw
+/// file bytes, so it can fill `game_versions.content_sha256`.
+///
+/// True for every raw-stream format, for a big-endian N64 dump and for an SNES
+/// image without a 512-byte copier header. A byte- or word-swapped N64 dump and
+/// a copier-prefixed SNES image keep `content_sha256` to the background job:
+/// their canonical digest describes the normalised bytes, not the stored ones.
+fn canonical_is_raw(identity: &RomIdentity, size: u64) -> bool {
+    match identity.platform.id {
+        "n64" => identity.byte_order == Some(ByteOrder::BigEndian),
+        "snes" => size % 1024 != 512,
+        _ => true,
+    }
+}
+
+fn byte_order_label(order: ByteOrder) -> &'static str {
+    match order {
+        ByteOrder::BigEndian => "bigEndian",
+        ByteOrder::ByteSwapped => "byteSwapped",
+        ByteOrder::WordSwapped => "wordSwapped",
+    }
+}
+
+fn confidence_label(confidence: Confidence) -> &'static str {
+    match confidence {
+        Confidence::Guess => "guess",
+        Confidence::Likely => "likely",
+        Confidence::Certain => "certain",
     }
 }
 
@@ -1860,5 +2025,164 @@ mod tests {
             hash,
             "44e01fcd380808bc2738f7bfa8bd7b5ef9f387536083fa67215a3f171c9b702e".to_string()
         );
+    }
+
+    /// Big-endian synthetic N64 image with a forged but plausible header.
+    fn n64_rom(revision: u8, len: usize) -> Vec<u8> {
+        let mut rom = vec![0_u8; len];
+        rom[0..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+        rom[0x20..0x2D].copy_from_slice(b"MYSTERY QUEST");
+        rom[0x2D..0x34].fill(b' ');
+        rom[0x3B..0x3F].copy_from_slice(b"NZLE");
+        rom[0x3F] = revision;
+        for (index, byte) in rom[0x40..].iter_mut().enumerate() {
+            *byte = (index % 241) as u8;
+        }
+        rom
+    }
+
+    /// Synthetic GBA cartridge: title at 0xA0, game code at 0xAC, revision at
+    /// 0xBC.
+    fn gba_rom() -> Vec<u8> {
+        let mut rom = vec![0_u8; 0x200];
+        rom[0xA0..0xAC].copy_from_slice(b"EMERALD\0\0\0\0\0");
+        rom[0xAC..0xB0].copy_from_slice(b"AXVE");
+        rom[0xBC] = 3;
+        rom
+    }
+
+    async fn rom_root() -> (tempfile::TempDir, AppState) {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let roms = temp.path().join("roms");
+        let data = temp.path().join("data");
+        let media = temp.path().join("media");
+        for directory in [&roms, &data, &media] {
+            fs::create_dir_all(directory).expect("mkdir");
+        }
+        let config = crate::config::Config::for_local(roms, data, media);
+        let (scan_tx, _scan_rx) = mpsc::channel(1);
+        let state = crate::state::AppState::for_tests(config, scan_tx).await;
+        db::query("UPDATE library_roots SET kind = 'rom'")
+            .execute(&state.core.pool)
+            .await
+            .expect("mark rom root");
+        (temp, state)
+    }
+
+    #[tokio::test]
+    async fn scan_records_rom_identities_from_the_header_bytes() {
+        let (temp, state) = rom_root().await;
+        let roms = temp.path().join("roms");
+        let n64 = n64_rom(2, 0x2000);
+        fs::write(roms.join("Mystery Quest.z64"), &n64).expect("n64");
+        fs::write(roms.join("Emerald.gba"), gba_rom()).expect("gba");
+        // Supported extension, no plausible header: indexed, never identified.
+        fs::write(roms.join("Broken.gba"), vec![0_u8; 0x200]).expect("broken");
+
+        run_scan(&state, ScanRequest::all()).await;
+
+        let rows = db::query_as::<crate::models::RomIdentityRow>(
+            "SELECT version_id, platform, game_code, header_title, region, revision,
+                    byte_order, canonical_sha256, confidence
+             FROM rom_identities ORDER BY platform",
+        )
+        .fetch_all(&state.core.pool)
+        .await
+        .expect("identities");
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        assert_eq!(rows[0].platform.as_deref(), Some("gba"));
+        assert_eq!(rows[0].game_code.as_deref(), Some("AXVE"));
+        assert_eq!(rows[0].header_title.as_deref(), Some("EMERALD"));
+        assert_eq!(rows[0].region.as_deref(), Some("USA"));
+        assert_eq!(rows[0].revision, Some(3));
+        assert_eq!(rows[0].byte_order, None);
+        assert_eq!(rows[0].confidence, "certain");
+        assert_eq!(rows[1].platform.as_deref(), Some("n64"));
+        assert_eq!(rows[1].game_code.as_deref(), Some("NZLE"));
+        assert_eq!(rows[1].header_title.as_deref(), Some("MYSTERY QUEST"));
+        assert_eq!(rows[1].region.as_deref(), Some("USA"));
+        assert_eq!(rows[1].revision, Some(2));
+        assert_eq!(rows[1].byte_order.as_deref(), Some("bigEndian"));
+        assert_eq!(rows[1].confidence, "certain");
+
+        // A big-endian dump hashes raw, so the canonical digest doubles as the
+        // stored-bytes digest and the background job has nothing left to read.
+        let expected = hex::encode(Sha256::digest(&n64));
+        let (canonical, content): (Option<String>, Option<String>) = db::query_as(
+            "SELECT i.canonical_sha256, v.content_sha256
+             FROM rom_identities i JOIN game_versions v ON v.id = i.version_id
+             WHERE v.file_name = 'Mystery Quest.z64'",
+        )
+        .fetch_one(&state.core.pool)
+        .await
+        .expect("hashes");
+        assert_eq!(canonical.as_deref(), Some(expected.as_str()));
+        assert_eq!(content, canonical);
+
+        // The unreadable cartridge is still indexed as a ROM, with no identity.
+        let (title, kind): (String, String) = db::query_as(
+            "SELECT g.title, g.kind FROM games g
+             JOIN game_versions v ON v.game_id = g.id WHERE v.file_name = 'Broken.gba'",
+        )
+        .fetch_one(&state.core.pool)
+        .await
+        .expect("broken rom");
+        assert_eq!(title, "Broken");
+        assert_eq!(kind, "rom");
+        let broken: i64 = db::query_scalar(
+            "SELECT COUNT(*) FROM rom_identities i
+             JOIN game_versions v ON v.id = i.version_id WHERE v.file_name = 'Broken.gba'",
+        )
+        .fetch_one(&state.core.pool)
+        .await
+        .expect("broken identity count");
+        assert_eq!(broken, 0);
+
+        // A rescan updates the row in place: same count, new revision and hash.
+        fs::write(roms.join("Mystery Quest.z64"), n64_rom(5, 0x2010)).expect("n64 rev 5");
+        run_scan(&state, ScanRequest::all()).await;
+        let (count, revision, canonical): (i64, Option<i64>, Option<String>) = db::query_as(
+            "SELECT COUNT(*), MAX(i.revision), MAX(i.canonical_sha256)
+             FROM rom_identities i JOIN game_versions v ON v.id = i.version_id
+             WHERE v.file_name = 'Mystery Quest.z64'",
+        )
+        .fetch_one(&state.core.pool)
+        .await
+        .expect("updated identity");
+        assert_eq!(count, 1, "a rescan must update, not duplicate");
+        assert_eq!(revision, Some(5));
+        assert_eq!(
+            canonical.as_deref(),
+            Some(hex::encode(Sha256::digest(n64_rom(5, 0x2010))).as_str())
+        );
+    }
+
+    #[test]
+    fn canonical_matches_raw_only_when_no_bytes_are_normalised() {
+        let n64 = |order| RomIdentity {
+            platform: *ludex_core::rom::platform("n64").expect("n64"),
+            game_code: None,
+            title: None,
+            region: None,
+            revision: None,
+            byte_order: Some(order),
+            confidence: Confidence::Certain,
+        };
+        assert!(canonical_is_raw(&n64(ByteOrder::BigEndian), 0x2000));
+        assert!(!canonical_is_raw(&n64(ByteOrder::ByteSwapped), 0x2000));
+        assert!(!canonical_is_raw(&n64(ByteOrder::WordSwapped), 0x2000));
+
+        let snes = RomIdentity {
+            platform: *ludex_core::rom::platform("snes").expect("snes"),
+            game_code: None,
+            title: Some("TRIGGER".to_string()),
+            region: None,
+            revision: None,
+            byte_order: None,
+            confidence: Confidence::Likely,
+        };
+        // A 512-byte copier header is stripped by the canonical hash.
+        assert!(canonical_is_raw(&snes, 32 * 1024));
+        assert!(!canonical_is_raw(&snes, 32 * 1024 + 512));
     }
 }

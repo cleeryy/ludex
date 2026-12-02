@@ -17,10 +17,10 @@ pub use ludex_core::models::{
     InstalledReportResponse, IntegrityCheckResponse, Invitation, InvitationPreview,
     InvitationStatus, LibraryFolders, LocalPathResponse, MfaStatus, PublicProfile,
     PublicProfileResponse, PublicStats, RecoveryCodes, RefreshResponse, ResetPasswordResult,
-    RootScanResponse, SaveSnapshot, ScanResponse, ScanStatus, ServerConfig, SetupStatus, SmartRule,
-    SmartRules, SuggestResponse, TicketResponse, TotpActivated, TotpEnrollment,
-    UpdateWebhookResponse, UploadPartResponse, UploadSession, User, UserResponse, UserSource,
-    Webhook, WebhookTestResponse,
+    RomIdentityInfo, RootScanResponse, SaveSnapshot, ScanResponse, ScanStatus, ServerConfig,
+    SetupStatus, SmartRule, SmartRules, SuggestResponse, TicketResponse, TotpActivated,
+    TotpEnrollment, UpdateWebhookResponse, UploadPartResponse, UploadSession, User, UserResponse,
+    UserSource, Webhook, WebhookTestResponse,
 };
 
 /// Row returned by the game list/random queries.
@@ -120,6 +120,46 @@ pub struct VersionRow {
     pub object_key: Option<String>,
     /// ETag reported by the object store on upload.
     pub etag: Option<String>,
+}
+
+/// Row of the `rom_identities` table (v1.0 ROM identification).
+#[derive(Debug, sqlx::FromRow)]
+pub struct RomIdentityRow {
+    /// Version the header was read from.
+    pub version_id: i64,
+    /// Platform slug from the header.
+    pub platform: Option<String>,
+    /// Header game code (`NZLE`, `AXVE`, `GALE01`).
+    pub game_code: Option<String>,
+    /// Internal header title.
+    pub header_title: Option<String>,
+    /// Region label decoded from the game code.
+    pub region: Option<String>,
+    /// Header revision byte.
+    pub revision: Option<i64>,
+    /// N64 dump byte order (`bigEndian`, `byteSwapped`, `wordSwapped`).
+    pub byte_order: Option<String>,
+    /// Dump-independent SHA-256.
+    pub canonical_sha256: Option<String>,
+    /// `guess`, `likely` or `certain`.
+    pub confidence: String,
+}
+
+impl RomIdentityRow {
+    /// Public representation; `None` when the header names no platform.
+    #[must_use]
+    pub fn to_public(&self) -> Option<RomIdentityInfo> {
+        Some(RomIdentityInfo {
+            platform: self.platform.clone()?,
+            game_code: self.game_code.clone(),
+            header_title: self.header_title.clone(),
+            region: self.region.clone(),
+            revision: self.revision.and_then(|value| u8::try_from(value).ok()),
+            byte_order: self.byte_order.clone(),
+            canonical_sha256: self.canonical_sha256.clone(),
+            confidence: self.confidence.clone(),
+        })
+    }
 }
 
 /// Row of the `users` table, including the password hash.
