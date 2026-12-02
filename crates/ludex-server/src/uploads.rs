@@ -1,10 +1,16 @@
-//! Resumable archive uploads: on-disk layout, assembly and cleanup.
+//! Resumable archive and bare-ROM uploads: on-disk layout, assembly and cleanup.
 //!
 //! Chunks are written as `{data}/uploads/{id}/{part}.part`. Each upload row in
 //! `uploads` is an index over that directory; deleting the directory makes the
 //! row useless, so both are removed together. An upload only becomes a library
 //! game after `complete` verified its size and optional SHA-256 and handed the
-//! assembled archive to the scanner.
+//! assembled file to the scanner.
+//!
+//! Layout chosen for `kind = "rom"` uploads: the assembled file keeps its
+//! sanitised original name and lands at the top of the selected ROM root
+//! (`{root}/Foo (USA).z64`), with `Foo (2).z64`-style suffixes on collision.
+//! That is the same depth-0 layout the scanner indexes, so the next scan finds
+//! the exact row the upload created instead of adding a second version.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -152,6 +158,24 @@ pub fn unique_destination(games_dir: &Path, file_name: &str) -> Result<PathBuf, 
 pub fn temporary_destination(games_dir: &Path, id: &str) -> Result<PathBuf, PathError> {
     let id = paths::component(id)?;
     paths::child(games_dir, &format!(".upload-{id}.tmp"))
+}
+
+/// Whether `dir` accepts writes: creates and removes one hidden probe file.
+///
+/// Used when a ROM upload session is created, so a read-only or unmounted ROM
+/// root is refused up front instead of after the whole file was transferred.
+pub async fn probe_writable(dir: &Path) -> bool {
+    let name = format!(".ludex-write-probe-{}", uuid::Uuid::new_v4());
+    let Ok(path) = paths::child(dir, &name) else {
+        return false;
+    };
+    match tokio::fs::write(&path, b"").await {
+        Ok(()) => {
+            let _ = tokio::fs::remove_file(&path).await;
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 /// Assembles `parts` into `destination`, returning `(size, sha256)`.
@@ -346,5 +370,18 @@ mod tests {
             hash,
             "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
         );
+    }
+
+    #[tokio::test]
+    async fn write_probe_accepts_a_directory_and_cleans_up() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        assert!(probe_writable(temp.path()).await);
+        let leftovers: Vec<_> = std::fs::read_dir(temp.path())
+            .expect("read_dir")
+            .filter_map(Result::ok)
+            .collect();
+        assert!(leftovers.is_empty(), "the probe file must be removed");
+
+        assert!(!probe_writable(&temp.path().join("missing")).await);
     }
 }

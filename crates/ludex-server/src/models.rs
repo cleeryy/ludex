@@ -1639,13 +1639,32 @@ impl AuthSessionRow {
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateUploadRequest {
-    /// Archive file name. Must be a supported archive extension.
+    /// Archive or ROM file name, depending on `kind`.
     pub file_name: String,
     /// Total size in bytes.
     pub size: i64,
-    /// Optional lowercase SHA-256 of the complete archive.
+    /// Optional lowercase SHA-256 of the complete file.
     #[serde(default)]
     pub sha256: Option<String>,
+    /// `game` (default) indexes an archive; `rom` stores a bare ROM image in
+    /// the `rootId` library root.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Target `library_roots` row; required for `kind = "rom"` and must name a
+    /// root whose kind is `rom`.
+    #[serde(default)]
+    pub root_id: Option<i64>,
+}
+
+/// One ROM root an editor may upload a bare file into
+/// (`GET /api/uploads/rom-roots`).
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RomRootOption {
+    /// `library_roots` id to send as `rootId`.
+    pub id: i64,
+    /// Human-readable root label.
+    pub label: String,
 }
 
 /// Row of the `uploads` table.
@@ -1658,6 +1677,8 @@ pub struct UploadRow {
     pub sha256: Option<String>,
     pub chunk_size: i64,
     pub status: String,
+    pub kind: String,
+    pub root_id: Option<i64>,
     pub game_id: Option<i64>,
     pub version_id: Option<i64>,
     pub error: Option<String>,
@@ -1687,6 +1708,8 @@ impl UploadRow {
             total_parts: total_parts(self.size, self.chunk_size),
             received_bytes,
             received_parts,
+            kind: self.kind.clone(),
+            root_id: self.root_id,
             status: self.status.clone(),
             created_at: crate::db::parse_time(&self.created_at).unwrap_or_else(Utc::now),
             updated_at: crate::db::parse_time(&self.updated_at).unwrap_or_else(Utc::now),

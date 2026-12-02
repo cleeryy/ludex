@@ -112,6 +112,7 @@ import type {
   TotpEnrollment,
   UploadPartResponse,
   UploadSession,
+  RomRootOption,
   User,
   UserAchievements,
   GameVirusTotalResponse,
@@ -1445,7 +1446,21 @@ export const api = {
   },
 
   /* resumable uploads */
-  initUpload(body: { fileName: string; size: number; sha256?: string | null }): Promise<UploadSession> {
+  /** ROM roots an editor may upload into (empty means no ROM mode). */
+  listRomRoots(): Promise<RomRootOption[]> {
+    return USING_MOCKS
+      ? mockApi.listRomRoots(tokenStore.get())
+      : request<RomRootOption[]>("/uploads/rom-roots");
+  },
+  initUpload(body: {
+    fileName: string;
+    size: number;
+    sha256?: string | null;
+    /** `game` (default) for an archive, `rom` for a bare ROM image (#393). */
+    kind?: "game" | "rom";
+    /** Target `library_roots` row, required for `kind: "rom"`. */
+    rootId?: number | null;
+  }): Promise<UploadSession> {
     return USING_MOCKS
       ? mockApi.initUpload(tokenStore.get(), body)
       : request<UploadSession>("/uploads", { method: "POST", body });

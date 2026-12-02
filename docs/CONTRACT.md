@@ -4865,7 +4865,7 @@ would be worse than no passkey support. TOTP plus recovery codes are the
 supported second factor. The API reserves the `methods` array in `MfaStatus` so
 a `webauthn` entry can be added without a breaking change. See `SECURITY.md`.
 
-## Resumable archive uploads (#21)
+## Resumable archive and ROM uploads (#21, #393)
 
 Admin/editor only. Chunks live under `{data}/uploads/{id}`; the response shape
 is:
@@ -4874,26 +4874,45 @@ is:
 interface UploadSession {
   id: string; fileName: string; size: number; sha256: string | null;
   chunkSize: number; totalParts: number; receivedBytes: number;
-  receivedParts: number[]; status: "open" | "complete" | "failed";
+  receivedParts: number[]; kind: "game" | "rom"; rootId: number | null;
+  status: "open" | "complete" | "failed";
   createdAt: string; updatedAt: string;
   gameId: number | null; versionId: number | null; error: string | null;
 }
 ```
 
-- `POST /api/uploads` with `{ fileName, size, sha256? }` → 201. `fileName` must
-  end in `.zip`, `.rar` or `.7z`; `size` is bounded by `LUDEX_UPLOAD_MAX_BYTES`.
-  `sha256` is optional, lowercase hex, verified at completion.
+- `GET /api/uploads/rom-roots` lists the enabled, online ROM roots an editor may
+  target: `[{ id, label }]`. Empty means the Upload screen offers no ROM mode.
+- `POST /api/uploads` with `{ fileName, size, sha256?, kind?, rootId? }` → 201.
+  `kind` defaults to `game`. For `game`, `fileName` must end in `.zip`, `.rar`
+  or `.7z`. For `rom`, `fileName` must be a supported ROM extension
+  (`ludex_core::rom::PLATFORMS`) that is not an archive (`.zip` stays an
+  archive), and `rootId` must name an enabled, online `library_roots` row with
+  `kind = rom` whose path is writable. Errors: 400 `invalid_kind` (unknown mode
+  or a non-ROM root), `invalid_extension` (ROM/game mismatch), `invalid_root`
+  (missing, disabled, offline or read-only root), `invalid_file_name`,
+  `invalid_size`, `upload_too_large`, `invalid_sha256`. `size` is bounded by
+  `LUDEX_UPLOAD_MAX_BYTES`; `sha256` is optional, lowercase hex, verified at
+  completion.
 - `PUT /api/uploads/{id}/parts/{n}` carries the raw chunk as the request body
   (`application/octet-stream`). The exact expected length is
   `min(chunkSize, size - n*chunkSize)`. Re-sending an identical chunk is
   idempotent and returns 200.
-- `GET /api/uploads/{id}` reports progress for resume-after-reload.
-- `POST /api/uploads/{id}/complete` assembles the parts, verifies size/SHA-256,
-  writes the archive into the ingest library root (suffixing the name on
-  collision), indexes it and returns
-  `{ id, gameId, versionId, fileName, size, sha256 }`. Calling it again on a
-  completed upload is idempotent. Errors: 400 `upload_incomplete` /
-  `invalid_part_size`, 422 `size_mismatch` / `hash_mismatch`.
+- `GET /api/uploads/{id}` reports progress for resume-after-reload, including
+  the session `kind` and `rootId`.
+- `POST /api/uploads/{id}/complete` assembles the parts and verifies
+  size/SHA-256. A `game` upload is written into the ingest library root and
+  indexed as before. A `rom` upload keeps its sanitised name at the top of the
+  selected ROM root (collision suffix `Name (2).z64`), is indexed as one
+  `kind = "rom"` game/version with the extension-detected platform, receives
+  the verified SHA-256 in `content_sha256`, and records its `rom_identities`
+  row with the same header helper the scanner uses. Both return
+  `{ id, gameId, versionId, fileName, size, sha256, romIdentity }` where
+  `romIdentity` is the public `RomIdentityInfo` for a ROM (null for archives or
+  an unrecognised header). Calling it again on a completed upload is
+  idempotent. Errors: 400 `upload_incomplete` / `invalid_part_size`, 422
+  `size_mismatch` / `hash_mismatch`, 409 `root_unavailable` when a ROM root was
+  deleted or changed to `game` after the session started.
 - `DELETE /api/uploads/{id}` abandons the upload and removes its chunks.
 - An `{id}` that is not a single path component (separator, `.`, `..`, control
   character) is `404 upload_not_found`; a stored archive name that cannot be

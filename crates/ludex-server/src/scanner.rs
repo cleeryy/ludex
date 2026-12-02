@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use ludex_core::archive::is_archive_path;
+use ludex_core::models::RomIdentityInfo;
 use ludex_core::naming::{grouping_key, parse_filename, ParsedName};
 use ludex_core::rom::{
     clean_rom_title, detect_platform, is_rom_path, parse_gamelist, rom_group_key, rom_rank,
@@ -522,6 +523,8 @@ struct ProcessOutcome {
     version_id: i64,
     version_created: bool,
     game_created: bool,
+    /// Header identity written for a ROM version, when the bytes named one.
+    rom_identity: Option<RomIdentityInfo>,
 }
 
 async fn process_candidate(state: &AppState, candidate: &Candidate) -> Result<ProcessOutcome> {
@@ -553,10 +556,12 @@ async fn process_candidate(state: &AppState, candidate: &Candidate) -> Result<Pr
         })
         .await?;
 
+    let mut rom_identity = None;
     if candidate.kind == "rom" {
         // Header identity is read after the row is committed: hashing a ROM
         // must never hold the SQLite write lock.
-        record_rom_identity(state, candidate, version_id, changed).await;
+        let path = candidate.root_path.join(&candidate.relative);
+        rom_identity = record_rom_identity(state, &path, version_id, changed).await;
         apply_gamelist_metadata(state, game_id, candidate).await;
     }
     if publish {
@@ -567,6 +572,7 @@ async fn process_candidate(state: &AppState, candidate: &Candidate) -> Result<Pr
         version_id,
         version_created,
         game_created,
+        rom_identity,
     })
 }
 
@@ -977,12 +983,15 @@ async fn publish_archive(state: &AppState, candidate: &Candidate, version_id: i6
 /// reads nothing. A truncated or unrecognised file writes no row and drops a
 /// stale one; an I/O error only logs and keeps the last known row. Nothing here
 /// can fail the scan.
+///
+/// Shared by the scanner and the ROM upload path, which both need the row and
+/// the identity it returns for their response.
 async fn record_rom_identity(
     state: &AppState,
-    candidate: &Candidate,
+    path: &Path,
     version_id: i64,
     changed: bool,
-) {
+) -> Option<RomIdentityInfo> {
     let existing =
         db::query_scalar::<String>("SELECT identified_at FROM rom_identities WHERE version_id = ?")
             .bind(version_id)
@@ -991,20 +1000,20 @@ async fn record_rom_identity(
             .ok()
             .flatten();
     if !changed && existing.is_some() {
-        return;
+        return None;
     }
 
-    let path = candidate.root_path.join(&candidate.relative);
-    let relative = candidate.relative.clone();
-    let identified = match tokio::task::spawn_blocking(move || identify_rom_file(&path)).await {
+    let relative = path.display().to_string();
+    let owned = path.to_path_buf();
+    let identified = match tokio::task::spawn_blocking(move || identify_rom_file(&owned)).await {
         Ok(Ok(identified)) => identified,
         Ok(Err(error)) => {
             tracing::debug!(path = %relative, %error, "could not read the ROM header");
-            return;
+            return None;
         }
         Err(error) => {
             tracing::debug!(path = %relative, %error, "ROM identity task failed");
-            return;
+            return None;
         }
     };
     let Some((identity, canonical_sha256, size)) = identified else {
@@ -1018,7 +1027,7 @@ async fn record_rom_identity(
         {
             tracing::warn!(version = version_id, %error, "could not drop a stale ROM identity");
         }
-        return;
+        return None;
     };
 
     if let Some(digest) = canonical_sha256.as_deref() {
@@ -1045,7 +1054,7 @@ async fn record_rom_identity(
     }
 
     let now = db::db_time(db::now());
-    if let Err(error) = db::query(
+    let stored = db::query(
         "INSERT INTO rom_identities
             (version_id, platform, game_code, header_title, region, revision,
              byte_order, canonical_sha256, confidence, identified_at)
@@ -1072,9 +1081,30 @@ async fn record_rom_identity(
     .bind(confidence_label(identity.confidence))
     .bind(&now)
     .execute(&state.core.pool)
-    .await
-    {
-        tracing::warn!(version = version_id, %error, "could not store the ROM identity");
+    .await;
+
+    match stored {
+        Ok(_) => Some(rom_identity_info(&identity, canonical_sha256)),
+        Err(error) => {
+            tracing::warn!(version = version_id, %error, "could not store the ROM identity");
+            None
+        }
+    }
+}
+
+/// Public shape of a header identity, shared by the API and the scan path.
+fn rom_identity_info(identity: &RomIdentity, canonical_sha256: Option<String>) -> RomIdentityInfo {
+    RomIdentityInfo {
+        platform: identity.platform.id.to_string(),
+        game_code: identity.game_code.clone(),
+        header_title: identity.title.clone(),
+        region: identity.region.clone(),
+        revision: identity.revision,
+        byte_order: identity
+            .byte_order
+            .map(|order| byte_order_label(order).to_string()),
+        canonical_sha256,
+        confidence: confidence_label(identity.confidence).to_string(),
     }
 }
 
@@ -1637,25 +1667,52 @@ pub async fn index_uploaded_archive(state: &AppState, path: &Path) -> Result<(i6
     let outcome = process_candidate(state, &candidate).await?;
     let _ = crate::content_hash::schedule(state, 0);
     if outcome.game_created {
-        let title = db::query_scalar::<String>("SELECT title FROM games WHERE id = ?")
-            .bind(outcome.game_id)
-            .fetch_optional(&state.core.pool)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        state.core.events.emit(
-            Event::new(actions::GAME_INGESTED, Actor::System)
-                .target("game", outcome.game_id.to_string())
-                .metadata(serde_json::json!({ "title": title, "source": "upload" })),
-        );
-        let state = state.clone();
-        let game_id = outcome.game_id;
-        tokio::spawn(async move {
-            crate::metadata::enrich_game(&state, game_id).await;
-        });
+        announce_ingest(state, outcome.game_id).await;
     }
     Ok((outcome.game_id, outcome.version_id))
+}
+
+/// Indexes one ROM that was just written into a `kind = "rom"` library root
+/// and returns `(game_id, version_id, rom_identity)`.
+///
+/// Shares the scanner's grouping, game/version upsert and header identity so a
+/// re-upload of the same title joins the game row a scan would have created,
+/// and the returned identity is the one stored in `rom_identities`.
+pub async fn index_uploaded_rom(
+    state: &AppState,
+    root: &LibraryRoot,
+    path: &Path,
+) -> Result<(i64, i64, Option<RomIdentityInfo>)> {
+    let root_path = PathBuf::from(&root.path);
+    let mut candidate = candidate_from_path(&root_path, path, "rom")
+        .context("uploaded file is not an indexable ROM")?;
+    candidate.root_id = root.id;
+    let outcome = process_candidate(state, &candidate).await?;
+    if outcome.game_created {
+        announce_ingest(state, outcome.game_id).await;
+    }
+    Ok((outcome.game_id, outcome.version_id, outcome.rom_identity))
+}
+
+/// Emits `game.ingested` and enriches a newly created uploaded game in the
+/// background, like a scan would.
+async fn announce_ingest(state: &AppState, game_id: i64) {
+    let title = db::query_scalar::<String>("SELECT title FROM games WHERE id = ?")
+        .bind(game_id)
+        .fetch_optional(&state.core.pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    state.core.events.emit(
+        Event::new(actions::GAME_INGESTED, Actor::System)
+            .target("game", game_id.to_string())
+            .metadata(serde_json::json!({ "title": title, "source": "upload" })),
+    );
+    let state = state.clone();
+    tokio::spawn(async move {
+        crate::metadata::enrich_game(&state, game_id).await;
+    });
 }
 
 /// Returns the path relative to the library root, using `/` separators.

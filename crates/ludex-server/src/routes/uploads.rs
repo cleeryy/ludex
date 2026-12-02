@@ -1,11 +1,13 @@
-//! Resumable archive uploads (#21).
+//! Resumable archive and bare-ROM uploads (#21).
 //!
-//! `POST /api/uploads` creates a session, `PUT .../parts/{n}` stores idempotent
-//! chunks, `POST .../complete` verifies and indexes the archive, `DELETE`
-//! abandons it and `GET` reports progress for resume-after-reload. Only
-//! administrators and editors may upload library archives.
+//! `POST /api/uploads` creates a session (`kind = "game"` for an archive,
+//! `kind = "rom"` for one ROM image plus its target `rootId`), `PUT
+//! .../parts/{n}` stores idempotent chunks, `POST .../complete` verifies and
+//! indexes the file, `DELETE` abandons it and `GET` reports progress for
+//! resume-after-reload. Only administrators and editors may upload library
+//! files.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
@@ -13,6 +15,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use ludex_core::archive::is_archive_path;
+use ludex_core::rom::is_rom_path;
 use serde_json::json;
 use utoipa::openapi::HttpMethod;
 
@@ -24,11 +27,12 @@ use crate::error::ApiError;
 use crate::events::Event;
 use crate::extract::{ApiPath, JsonBody};
 use crate::models::{
-    part_len, total_parts, CompleteUploadResponse, CreateUploadRequest, UploadPartResponse,
-    UploadRow, UploadSession,
+    part_len, total_parts, CompleteUploadResponse, CreateUploadRequest, RomIdentityInfo,
+    RomIdentityRow, RomRootOption, UploadPartResponse, UploadRow, UploadSession,
 };
 use crate::openapi::{body, ok, route, Auth, Payload, RouteDoc};
 use crate::paths;
+use crate::roots::{self, LibraryRoot};
 use crate::state::AppState;
 use crate::uploads;
 
@@ -41,6 +45,7 @@ const MAX_CHUNK_BODY: usize = 65 * 1024 * 1024;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/uploads", post(create))
+        .route("/uploads/rom-roots", get(rom_roots))
         .route("/uploads/{id}", get(progress).delete(cancel))
         .route(
             "/uploads/{id}/parts/{part}",
@@ -58,13 +63,49 @@ async fn create(
     // Best-effort housekeeping; never let a cleanup hiccup block a new upload.
     let _ = uploads::cleanup_stale(&state, state.core.config.upload_ttl).await;
 
+    // `kind` selects the destination and the indexing path: an archive is
+    // indexed like a scan would, a bare ROM moves into the chosen ROM root.
+    // Anything else is a client bug, not a silently different upload.
+    let kind = match request.kind.as_deref().map(str::trim) {
+        None | Some("") | Some("game") => "game",
+        Some("rom") => "rom",
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_kind",
+                "kind must be 'game' or 'rom'",
+            ))
+        }
+    };
     let file_name = uploads::sanitize_file_name(&request.file_name);
-    if !is_archive_path(Path::new(&file_name)) {
+    if kind == "rom" {
+        // `.zip` is a valid arcade ROM extension in the platform table, but a
+        // ZIP sent as a ROM would be stored as one opaque file: archives are
+        // always the archive path.
+        if !is_rom_path(&file_name) || is_archive_path(Path::new(&file_name)) {
+            return Err(ApiError::bad_request(
+                "invalid_extension",
+                "ROM uploads must be a supported ROM file (.z64, .gba, .iso, .cue, ...)",
+            ));
+        }
+    } else if !is_archive_path(Path::new(&file_name)) {
+        if is_rom_path(&file_name) {
+            // A ROM sent as an archive would land in the ingest root and never
+            // be indexed: refuse it instead of accepting a dead upload.
+            return Err(ApiError::bad_request(
+                "invalid_extension",
+                "ROM files need kind = \"rom\" and a ROM root; archives must be .zip, .rar or .7z",
+            ));
+        }
         return Err(ApiError::bad_request(
             "invalid_file_name",
             "Uploads must be .zip, .rar or .7z archives",
         ));
     }
+    let rom_root = if kind == "rom" {
+        Some(rom_root_for_upload(&state, request.root_id).await?)
+    } else {
+        None
+    };
     if request.size <= 0 {
         return Err(ApiError::bad_request(
             "invalid_size",
@@ -102,8 +143,9 @@ async fn create(
     let now = db::db_time(db::now());
     db::query(
         "INSERT INTO uploads
-            (id, user_id, file_name, size, sha256, chunk_size, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)",
+            (id, user_id, file_name, size, sha256, chunk_size, status, kind, root_id,
+             created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(user.id)
@@ -111,6 +153,8 @@ async fn create(
     .bind(request.size)
     .bind(&sha256)
     .bind(chunk_size)
+    .bind(kind)
+    .bind(rom_root.as_ref().map(|root| root.id))
     .bind(&now)
     .bind(&now)
     .execute(&state.core.pool)
@@ -119,6 +163,26 @@ async fn create(
 
     let row = fetch_row(&state, &id).await?;
     Ok((StatusCode::CREATED, Json(row.to_public(Vec::new()))))
+}
+
+async fn rom_roots(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<Vec<RomRootOption>>, ApiError> {
+    user.require_editor()?;
+    let roots = roots::enabled(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?;
+    Ok(Json(
+        roots
+            .into_iter()
+            .filter(|root| root.kind == "rom" && root.offline == 0)
+            .map(|root| RomRootOption {
+                id: root.id,
+                label: root.label,
+            })
+            .collect(),
+    ))
 }
 
 async fn progress(
@@ -200,7 +264,7 @@ async fn complete(
 ) -> Result<Json<CompleteUploadResponse>, ApiError> {
     let row = fetch_owned(&state, &user, &id).await?;
     if row.status == "complete" {
-        return completed_response(row);
+        return completed_response(&state, row).await;
     }
     if row.status != "open" {
         return Err(ApiError::conflict(
@@ -208,6 +272,42 @@ async fn complete(
             "This upload cannot be completed",
         ));
     }
+
+    // A ROM session resolves its target root again: the root may have been
+    // removed or switched to an archive root since the session was created.
+    let rom_root = if row.kind == "rom" {
+        let Some(root_id) = row.root_id else {
+            mark_error(&state, &id, "the ROM root is no longer set").await;
+            return Err(ApiError::conflict(
+                "root_unavailable",
+                "The target ROM root is not available",
+            ));
+        };
+        let Some(root) = roots::get(&state.core.pool, root_id)
+            .await
+            .map_err(ApiError::from)?
+        else {
+            mark_error(&state, &id, "the ROM root was deleted").await;
+            return Err(ApiError::conflict(
+                "root_unavailable",
+                "The target ROM root is not available",
+            ));
+        };
+        if root.kind != "rom" {
+            mark_error(&state, &id, "the target root is not a ROM root").await;
+            return Err(ApiError::conflict(
+                "invalid_kind",
+                "The target library root is not a ROM root anymore",
+            ));
+        }
+        Some(root)
+    } else {
+        None
+    };
+    let target_dir = rom_root.as_ref().map_or_else(
+        || state.core.config.games_dir.clone(),
+        |root| PathBuf::from(&root.path),
+    );
 
     let dir = uploads::upload_dir(&state.core.config.data_dir, &id)?;
     let expected_parts = total_parts(row.size, row.chunk_size);
@@ -236,24 +336,25 @@ async fn complete(
     }
 
     // #290: refuse before assembling when the library is below its floor.
-    let min_free = crate::roots::default_min_free_bytes(&state.core.pool, &state.core.config).await;
-    crate::mounts::preflight(
-        &state.core.config.games_dir,
-        u64::try_from(row.size).unwrap_or(0),
-        min_free,
-    )?;
+    let min_free = roots::min_free_bytes(
+        &state.core.pool,
+        &state.core.config,
+        rom_root.as_ref().map(|root| root.id),
+    )
+    .await;
+    crate::mounts::preflight(&target_dir, u64::try_from(row.size).unwrap_or(0), min_free)?;
 
-    let destination = uploads::unique_destination(&state.core.config.games_dir, &row.file_name)?;
-    let temporary = uploads::temporary_destination(&state.core.config.games_dir, &id)?;
+    let destination = uploads::unique_destination(&target_dir, &row.file_name)?;
+    let temporary = uploads::temporary_destination(&target_dir, &id)?;
     // Resolve symlinks before writing: the lexical join above already confines
     // both paths, and this catches a link planted inside the library root.
-    paths::canonical_within(&state.core.config.games_dir, &destination).await?;
-    paths::canonical_within(&state.core.config.games_dir, &temporary).await?;
+    paths::canonical_within(&target_dir, &destination).await?;
+    paths::canonical_within(&target_dir, &temporary).await?;
     let assembled = uploads::assemble(&dir, row.size, row.chunk_size, &temporary).await;
     let (size, hash) = match assembled {
         Ok(value) => value,
         Err(error) => {
-            // `temporary` is a single component under `games_dir`, checked by
+            // `temporary` is a single component under `target_dir`, checked by
             // `paths::canonical_within` above.
             // codeql[rust/path-injection]
             let _ = tokio::fs::remove_file(&temporary).await;
@@ -283,7 +384,7 @@ async fn complete(
         }
     }
 
-    // `temporary` and `destination` are single components under `games_dir`
+    // `temporary` and `destination` are single components under `target_dir`
     // (checked by `paths::canonical_within`); see
     // `uploads::tests::destinations_stay_inside_the_library`.
     // codeql[rust/path-injection]
@@ -295,12 +396,36 @@ async fn complete(
         .and_then(|value| value.to_str())
         .unwrap_or(&row.file_name)
         .to_string();
-    let indexed = crate::scanner::index_uploaded_archive(&state, &destination).await;
-    let (game_id, version_id) = match indexed {
-        Ok(ids) => ids,
-        Err(error) => {
-            mark_error(&state, &id, &format!("indexing failed: {error}")).await;
-            return Err(ApiError::internal());
+    let (game_id, version_id, rom_identity) = if let Some(root) = rom_root.as_ref() {
+        match crate::scanner::index_uploaded_rom(&state, root, &destination).await {
+            Ok((game_id, version_id, identity)) => {
+                // The assembled bytes were verified above; record the stored
+                // file's digest so the background job has nothing left to read.
+                if let Err(error) = db::query(
+                    "UPDATE game_versions SET content_sha256 = ?, updated_at = ? WHERE id = ?",
+                )
+                .bind(&hash)
+                .bind(db::db_time(db::now()))
+                .bind(version_id)
+                .execute(&state.core.pool)
+                .await
+                {
+                    tracing::warn!(version = version_id, %error, "could not store the ROM digest");
+                }
+                (game_id, version_id, identity)
+            }
+            Err(error) => {
+                mark_error(&state, &id, &format!("indexing failed: {error}")).await;
+                return Err(ApiError::internal());
+            }
+        }
+    } else {
+        match crate::scanner::index_uploaded_archive(&state, &destination).await {
+            Ok((game_id, version_id)) => (game_id, version_id, None),
+            Err(error) => {
+                mark_error(&state, &id, &format!("indexing failed: {error}")).await;
+                return Err(ApiError::internal());
+            }
         }
     };
 
@@ -327,6 +452,7 @@ async fn complete(
                 "fileName": file_name,
                 "size": size,
                 "sha256": hash,
+                "kind": row.kind,
             })),
     );
 
@@ -337,6 +463,7 @@ async fn complete(
         file_name,
         size,
         sha256: row.sha256,
+        rom_identity,
     }))
 }
 
@@ -359,12 +486,20 @@ async fn cancel(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn completed_response(row: UploadRow) -> Result<Json<CompleteUploadResponse>, ApiError> {
+async fn completed_response(
+    state: &AppState,
+    row: UploadRow,
+) -> Result<Json<CompleteUploadResponse>, ApiError> {
     let (Some(game_id), Some(version_id)) = (row.game_id, row.version_id) else {
         return Err(ApiError::conflict(
             "upload_incomplete",
             "This upload was not indexed",
         ));
+    };
+    let rom_identity = if row.kind == "rom" {
+        stored_rom_identity(state, version_id).await
+    } else {
+        None
     };
     Ok(Json(CompleteUploadResponse {
         id: row.id,
@@ -373,7 +508,75 @@ fn completed_response(row: UploadRow) -> Result<Json<CompleteUploadResponse>, Ap
         file_name: row.file_name,
         size: row.size,
         sha256: row.sha256,
+        rom_identity,
     }))
+}
+
+/// Reads the identity row stored for a version, in the public API shape.
+async fn stored_rom_identity(state: &AppState, version_id: i64) -> Option<RomIdentityInfo> {
+    db::query_as::<RomIdentityRow>(
+        "SELECT version_id, platform, game_code, header_title, region, revision,
+                byte_order, canonical_sha256, confidence
+         FROM rom_identities WHERE version_id = ?",
+    )
+    .bind(version_id)
+    .fetch_optional(&state.core.pool)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|row| row.to_public())
+}
+
+/// Resolves and checks the target root of a `kind = "rom"` upload.
+///
+/// Library roots are shared, admin-managed paths (no per-user owner in
+/// `library_roots`), so an editor may target any enabled ROM root. The check
+/// covers kind, availability and a real write probe: an upload that passed
+/// this cannot fail later because the path turned read-only.
+async fn rom_root_for_upload(
+    state: &AppState,
+    root_id: Option<i64>,
+) -> Result<LibraryRoot, ApiError> {
+    let Some(root_id) = root_id else {
+        return Err(ApiError::bad_request(
+            "invalid_root",
+            "A ROM upload needs a rootId naming a ROM library root",
+        ));
+    };
+    let Some(root) = roots::get(&state.core.pool, root_id)
+        .await
+        .map_err(ApiError::from)?
+    else {
+        return Err(ApiError::bad_request(
+            "invalid_root",
+            "The selected library root does not exist",
+        ));
+    };
+    if root.kind != "rom" {
+        return Err(ApiError::bad_request(
+            "invalid_kind",
+            "The selected library root is not a ROM root",
+        ));
+    }
+    if root.enabled == 0 {
+        return Err(ApiError::bad_request(
+            "invalid_root",
+            "The selected ROM root is disabled",
+        ));
+    }
+    if root.offline != 0 {
+        return Err(ApiError::bad_request(
+            "invalid_root",
+            "The selected ROM root is offline",
+        ));
+    }
+    if !uploads::probe_writable(Path::new(&root.path)).await {
+        return Err(ApiError::bad_request(
+            "invalid_root",
+            "The selected ROM root is missing or not writable",
+        ));
+    }
+    Ok(root)
 }
 
 async fn fetch_row(state: &AppState, id: &str) -> Result<UploadRow, ApiError> {
@@ -385,7 +588,7 @@ async fn fetch_row(state: &AppState, id: &str) -> Result<UploadRow, ApiError> {
     }
     db::query_as::<UploadRow>(
         "SELECT id, user_id, file_name, size, sha256, chunk_size, status,
-                game_id, version_id, error, created_at, updated_at
+                kind, root_id, game_id, version_id, error, created_at, updated_at
          FROM uploads WHERE id = ?",
     )
     .bind(id)
@@ -422,11 +625,19 @@ pub(crate) const DOCS: &[RouteDoc] = &[
             HttpMethod::Post,
             "/uploads",
             "Uploads",
-            "Start a resumable archive upload",
+            "Start a resumable archive or ROM upload",
             Auth::Editor,
             Payload::Schema("UploadSession"),
         ),
         "CreateUploadRequest",
+    ),
+    route(
+        HttpMethod::Get,
+        "/uploads/rom-roots",
+        "Uploads",
+        "List ROM roots an editor may upload into",
+        Auth::Editor,
+        Payload::Array("RomRootOption"),
     ),
     route(
         HttpMethod::Get,
@@ -448,7 +659,7 @@ pub(crate) const DOCS: &[RouteDoc] = &[
         HttpMethod::Post,
         "/uploads/{id}/complete",
         "Uploads",
-        "Verify, assemble and index the archive",
+        "Verify, assemble and index the archive or ROM",
         Auth::Editor,
         Payload::Schema("CompleteUploadResponse"),
     ),

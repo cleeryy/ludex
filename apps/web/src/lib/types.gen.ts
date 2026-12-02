@@ -209,6 +209,16 @@ export interface BackupVerification {
   versions?: number | null;
 }
 
+export interface BatchSaveDeleteResponse {
+  blocked: number[];
+  deleted: number[];
+  missing: number[];
+}
+
+export interface BatchSaveIds {
+  ids: number[];
+}
+
 export interface BookmarkRequest {
   bookmarked: boolean;
 }
@@ -366,6 +376,7 @@ export interface CompleteUploadResponse {
   fileName: string;
   gameId: number;
   id: string;
+  romIdentity?: RomIdentityInfo | null;
   sha256?: string | null;
   size: number;
   versionId: number;
@@ -499,6 +510,8 @@ export interface CreateShareRequest {
 
 export interface CreateUploadRequest {
   fileName: string;
+  kind?: string | null;
+  rootId?: number | null;
   sha256?: string | null;
   size: number;
 }
@@ -807,6 +820,7 @@ export type GameDetail = GameSummary & {
   missingVersions?: GameVersion[];
   provider?: ProviderRef | null;
   publishers: string[];
+  romIdentity?: RomIdentityInfo | null;
   screenshots: string[];
   tags: string[];
   trailers: Trailer[];
@@ -903,6 +917,34 @@ export interface GameVersionsResponse {
   defaultVersionId?: number | null;
   gameId: number;
   versions: GameVersionInfo[];
+}
+
+export interface GlobalSave {
+  clientMtime?: string | null;
+  clockOffsetSecs: number;
+  conflictOf?: number | null;
+  createdAt: string;
+  deviceId?: string | null;
+  deviceLabel?: string | null;
+  fileName: string;
+  gameId: number;
+  gameTitle: string;
+  id: number;
+  isLatest: boolean;
+  isPrimary: boolean;
+  label: string;
+  openConflictId?: number | null;
+  pinned: boolean;
+  saveSeq?: number | null;
+  sha256: string;
+  size: number;
+  source: string;
+  versionId?: number | null;
+}
+
+export interface GlobalSavePage {
+  items: GlobalSave[];
+  nextCursor?: string | null;
 }
 
 export interface HealthDatabase {
@@ -1596,6 +1638,16 @@ export interface ProgressUpdate {
   state: ProgressState;
 }
 
+export interface PromoteSnapshotRequest {
+  deviceId?: string | null;
+}
+
+export interface PromoteSnapshotResponse {
+  gameId: number;
+  promotedAt: string;
+  snapshotId: number;
+}
+
 export interface ProviderCandidate {
   ageRating?: number | null;
   backgroundUrl?: string | null;
@@ -1790,6 +1842,22 @@ export interface RestoreSnapshotResponse {
 
 export type Role = "admin" | "editor" | "user";
 
+export interface RomIdentityInfo {
+  byteOrder?: string | null;
+  canonicalSha256?: string | null;
+  confidence: string;
+  gameCode?: string | null;
+  headerTitle?: string | null;
+  platform: string;
+  region?: string | null;
+  revision?: number | null;
+}
+
+export interface RomRootOption {
+  id: number;
+  label: string;
+}
+
 export interface RootScanResponse {
   rootId: number;
   started: boolean;
@@ -1847,6 +1915,7 @@ export interface SaveSnapshot {
   fileName: string;
   gameId: number;
   id: number;
+  isPrimary: boolean;
   label: string;
   pinned: boolean;
   saveSeq?: number | null;
@@ -2239,8 +2308,10 @@ export interface UploadSession {
   fileName: string;
   gameId?: number | null;
   id: string;
+  kind: string;
   receivedBytes: number;
   receivedParts: number[];
+  rootId?: number | null;
   sha256?: string | null;
   size: number;
   status: string;

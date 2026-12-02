@@ -38,6 +38,7 @@ export interface GameVersionsResponse {
 export type DeleteVersionResponse = generated.DeleteVersionResponse;
 export type NewsPost = generated.NewsPost;
 export type ScanStatus = generated.ScanStatus;
+export type LibraryRootView = generated.LibraryRootView;
 export type SetupStatus = generated.SetupStatus;
 export type MfaStatus = generated.MfaStatus;
 export type TotpEnrollment = generated.TotpEnrollment;
@@ -4212,12 +4213,34 @@ export interface UploadSession {
   totalParts: number;
   receivedBytes: number;
   receivedParts: number[];
+  /** `game` for an archive, `rom` for a bare ROM image (#393). */
+  kind?: "game" | "rom" | string;
+  /** Target library root for a ROM upload. */
+  rootId?: number | null;
   status: "open" | "complete" | "failed" | string;
   createdAt: string;
   updatedAt: string;
   gameId: number | null;
   versionId: number | null;
   error: string | null;
+}
+
+/** One ROM root the upload screen may target (`GET /api/uploads/rom-roots`). */
+export interface RomRootOption {
+  id: number;
+  label: string;
+}
+
+/** Header identity of an uploaded ROM (#393), mirroring `RomIdentityInfo`. */
+export interface RomIdentity {
+  platform: string;
+  gameCode: string | null;
+  headerTitle: string | null;
+  region: string | null;
+  revision: number | null;
+  byteOrder: string | null;
+  canonicalSha256: string | null;
+  confidence: "guess" | "likely" | "certain" | string;
 }
 
 export interface UploadPartResponse {
@@ -4235,6 +4258,8 @@ export interface CompleteUploadResponse {
   fileName: string;
   size: number;
   sha256: string | null;
+  /** Present for a `kind = "rom"` upload whose header named a platform. */
+  romIdentity?: RomIdentity | null;
 }
 
 /* ------------------------------ achievements ----------------------------- */

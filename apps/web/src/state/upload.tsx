@@ -14,6 +14,7 @@ import {
   UploadController,
   type SelectResult,
   type StartResult,
+  type UploadSelectOptions,
   type UploadSnapshot,
   type UploadStorage,
 } from "@/lib/upload";
@@ -22,7 +23,7 @@ import { useToast } from "@/state/toasts";
 import { qk } from "@/lib/query-keys";
 
 interface UploadValue extends UploadSnapshot {
-  selectFile: (file: File) => SelectResult;
+  selectFile: (file: File, options?: UploadSelectOptions) => SelectResult;
   start: () => Promise<StartResult>;
   /** Pick the archive for a restored session and continue immediately. */
   resume: (file: File) => Promise<SelectResult | StartResult>;
@@ -96,7 +97,8 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const value = useMemo<UploadValue>(
     () => ({
       ...snapshot,
-      selectFile: (file: File) => controller.select(file),
+      selectFile: (file: File, options?: UploadSelectOptions) =>
+        controller.select(file, options),
       start: () => controller.start(),
       resume: async (file: File) => {
         const picked = controller.select(file);

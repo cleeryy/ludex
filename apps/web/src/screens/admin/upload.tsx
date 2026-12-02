@@ -1,10 +1,13 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { CheckCircle2, FileArchive, FilePlus2, UploadCloud, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, FileArchive, FilePlus2, Gamepad2, UploadCloud, X } from "lucide-react";
+import { api } from "@/lib/api";
 import { formatBytes, formatPercent } from "@/lib/format";
+import { isArchiveName, isRomName, ROM_EXTENSIONS, type UploadKind } from "@/lib/upload";
 import { useUpload } from "@/state/upload";
 import { ErrorState, PageHeader, SectionHeader } from "@/components/page";
-import { Badge, Button, Progress } from "@/components/ui/controls";
+import { Badge, Button, Progress, Segmented } from "@/components/ui/controls";
 import { t } from "@/lib/i18n";
 
 /**
@@ -19,6 +22,9 @@ export function UploadScreen() {
   const [dragging, setDragging] = useState(false);
   /** Archive chosen while a transfer runs: the two-button choice below acts on it. */
   const [blocked, setBlocked] = useState<File | null>(null);
+  /** `game` (archive) or `rom` (bare file into a ROM root, #393). */
+  const [mode, setMode] = useState<UploadKind>("game");
+  const [pickedRootId, setPickedRootId] = useState<number | null>(null);
   const upload = useUpload();
   const {
     ready,
@@ -41,15 +47,39 @@ export function UploadScreen() {
 
   const openPicker = () => inputRef.current?.click();
 
+  // ROM mode only exists when the server reports at least one ROM root.
+  const romRootsQuery = useQuery({
+    queryKey: ["upload", "rom-roots"],
+    queryFn: () => api.listRomRoots(),
+    staleTime: 60_000,
+  });
+  const romRoots = romRootsQuery.data ?? [];
+  const effectiveMode: UploadKind = mode === "rom" && romRoots.length > 0 ? "rom" : "game";
+  const selectedRootId =
+    pickedRootId !== null && romRoots.some((root) => root.id === pickedRootId)
+      ? pickedRootId
+      : (romRoots[0]?.id ?? null);
+  // A restored session keeps the mode it was created with, whatever the toggle says.
+  const pickerMode: UploadKind =
+    awaitingFile && session?.kind === "rom" ? "rom" : effectiveMode;
+
   const choose = async (next: File | null) => {
     if (!next) return;
     // A restored session has no File: picking the same archive continues from
     // the parts the server already holds, without a second click.
-    const outcome = awaitingFile ? await resume(next) : selectFile(next);
+    const outcome = awaitingFile
+      ? await resume(next)
+      : selectFile(next, { kind: effectiveMode, rootId: selectedRootId });
     if (outcome === "invalid-type") {
-      setPickError(t("Choose a .zip, .rar or .7z archive."));
+      setPickError(
+        pickerMode === "rom"
+          ? t("Choose a supported ROM file (.z64, .gba, .iso, …).")
+          : t("Choose a .zip, .rar or .7z archive."),
+      );
+    } else if (outcome === "invalid-root") {
+      setPickError(t("Pick a ROM library root first."));
     } else if (outcome === "mismatch") {
-      setPickError(t("This is not the file that started the upload. Pick the same archive to resume."));
+      setPickError(t("This is not the file that started the upload. Pick the same file to resume."));
     } else if (outcome === "busy") {
       // A transfer is already running: offer cancel/finish instead of a dead end.
       setBlocked(next);
@@ -61,6 +91,17 @@ export function UploadScreen() {
     if (inputRef.current) inputRef.current.value = "";
   };
 
+  /** Switching modes drops a selection that no longer matches the new mode. */
+  const changeMode = async (next: UploadKind) => {
+    if (active || next === effectiveMode) return;
+    setPickError(null);
+    setMode(next);
+    const name = file?.name;
+    if (name && (next === "rom" ? !isRomName(name) : !isArchiveName(name))) {
+      await cancel();
+    }
+  };
+
   /** Second-start choice: drop the running transfer, then send this archive. */
   const replace = async () => {
     const next = blocked;
@@ -68,7 +109,9 @@ export function UploadScreen() {
     setBlocked(null);
     setPickError(null);
     await cancel();
-    if (selectFile(next) === "selected") await start();
+    if (selectFile(next, { kind: effectiveMode, rootId: selectedRootId }) === "selected") {
+      await start();
+    }
   };
 
   const begin = async () => {
@@ -96,15 +139,18 @@ export function UploadScreen() {
     <div className="mx-auto w-full max-w-[880px] px-4 pb-16 sm:px-6">
       <PageHeader
         title={t("Upload a game")}
-        description={t("Send an archive straight into the library. Chunks are resumable: if the connection drops or the tab reloads, pick the same file again to continue.")}
+        description={t("Send an archive or a bare ROM file straight into the library. Chunks are resumable: if the connection drops or the tab reloads, pick the same file again to continue.")}
       />
 
       <section className="mt-8">
-        <SectionHeader title={t("Archive")} description={t("ZIP, RAR or 7z")} />
+        <SectionHeader
+          title={pickerMode === "rom" ? t("ROM file") : t("Archive")}
+          description={pickerMode === "rom" ? t("Bare .z64, .gba, .iso, .cue, …") : t("ZIP, RAR or 7z")}
+        />
         <input
           ref={inputRef}
           type="file"
-          accept=".zip,.rar,.7z"
+          accept={pickerMode === "rom" ? ROM_EXTENSIONS.join(",") : ".zip,.rar,.7z"}
           className="hidden"
           onChange={(event) => void choose(event.target.files?.[0] ?? null)}
         />
@@ -119,6 +165,16 @@ export function UploadScreen() {
                 <p className="mt-1 text-body text-ink-2">
                   {t("{file} · {size} · indexed as game #{id}", { file: result.fileName, size: formatBytes(result.size), id: result.gameId })}
                 </p>
+                {result.romIdentity && (
+                  <p className="mt-1 text-body text-ink-2">
+                    {t("Detected {platform} ROM", { platform: result.romIdentity.platform })}
+                    {result.romIdentity.headerTitle
+                      ? ` · ${result.romIdentity.headerTitle}`
+                      : result.romIdentity.gameCode
+                        ? ` · ${result.romIdentity.gameCode}`
+                        : ""}
+                  </p>
+                )}
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button variant="primary" onClick={() => navigate(`/game/${result.gameId}`)}>
                     {t("Open game")}
@@ -156,6 +212,37 @@ export function UploadScreen() {
           </div>
         ) : (
           <>
+            {romRoots.length > 0 && !session && (
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <Segmented<UploadKind>
+                  label={t("Upload kind")}
+                  value={effectiveMode}
+                  onChange={(value) => void changeMode(value)}
+                  options={[
+                    { value: "game", label: t("Archive") },
+                    { value: "rom", label: t("ROM") },
+                  ]}
+                />
+                {effectiveMode === "rom" && (
+                  <label className="flex min-w-0 items-center gap-2 text-label text-ink-3">
+                    <Gamepad2 className="size-3.5 shrink-0 text-signal" aria-hidden="true" />
+                    <span className="shrink-0">{t("ROM library")}</span>
+                    <select
+                      className="h-8 min-w-0 max-w-52 border border-line bg-surface px-2 text-label text-ink outline-none focus:border-signal disabled:opacity-60"
+                      value={selectedRootId ?? ""}
+                      disabled={active || romRoots.length < 2}
+                      onChange={(event) => setPickedRootId(Number(event.target.value) || null)}
+                    >
+                      {romRoots.map((root) => (
+                        <option key={root.id} value={root.id}>
+                          {root.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
             <div
               role="button"
               tabIndex={0}
@@ -179,7 +266,13 @@ export function UploadScreen() {
             >
               <UploadCloud className="size-6 text-ink-3" aria-hidden="true" />
               <p className="text-body text-ink">
-                {active ? t("Uploading") : session ? t("Resume upload") : t("Drop an archive here, or click to browse")}
+                {active
+                  ? t("Uploading")
+                  : session
+                    ? t("Resume upload")
+                    : pickerMode === "rom"
+                      ? t("Drop a ROM file here, or click to browse")
+                      : t("Drop an archive here, or click to browse")}
               </p>
               <p className="text-label text-ink-3">
                 {active
@@ -192,7 +285,11 @@ export function UploadScreen() {
 
             {file && (
               <div className="mt-4 flex flex-wrap items-center gap-3 border border-line bg-surface px-4 py-3">
-                <FileArchive className="size-4 text-ink-3" aria-hidden="true" />
+                {pickerMode === "rom" ? (
+                  <Gamepad2 className="size-4 text-ink-3" aria-hidden="true" />
+                ) : (
+                  <FileArchive className="size-4 text-ink-3" aria-hidden="true" />
+                )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body text-ink">{file.name}</p>
                   <p className="num text-meta text-ink-3">
@@ -281,7 +378,7 @@ export function UploadScreen() {
                   icon={<FilePlus2 className="size-4" />}
                   onClick={openPicker}
                 >
-                  {t("Choose another archive")}
+                  {t("Choose another file")}
                 </Button>
               )}
             </div>

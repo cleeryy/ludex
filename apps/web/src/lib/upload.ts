@@ -17,6 +17,26 @@ export const UPLOAD_STORAGE_KEY = "ludex.upload";
 /** The archive types the server accepts (`is_archive_path`). */
 export const UPLOAD_EXTENSIONS = [".zip", ".rar", ".7z"] as const;
 
+/**
+ * Bare ROM extensions the server recognises (`ludex_core::rom::PLATFORMS`).
+ * `.zip` is deliberately absent: an archive is always the archive path.
+ */
+export const ROM_EXTENSIONS = [
+  ".nes", ".unf", ".unif", ".fds", ".sfc", ".smc", ".swc", ".fig",
+  ".n64", ".z64", ".v64", ".gb", ".gbc", ".gba", ".nds", ".3ds", ".cci",
+  ".cia", ".gcm", ".rvz", ".wia", ".wbfs", ".nsp", ".xci", ".md", ".gen",
+  ".smd", ".sms", ".gg", ".gdi", ".cdi", ".cue", ".pbp", ".chd", ".iso",
+  ".bin", ".cso", ".neo", ".a26", ".pce", ".ws", ".wsc",
+] as const;
+
+export type UploadKind = "game" | "rom";
+
+export interface UploadSelectOptions {
+  kind?: UploadKind;
+  /** Target ROM root; required for `kind: "rom"`. */
+  rootId?: number | null;
+}
+
 export type UploadPhase = "idle" | "uploading" | "verifying" | "complete" | "error";
 
 export interface StoredUpload {
@@ -33,7 +53,12 @@ export interface UploadSource {
 }
 
 export interface UploadTransport {
-  initUpload(input: { fileName: string; size: number }): Promise<UploadSession>;
+  initUpload(input: {
+    fileName: string;
+    size: number;
+    kind?: UploadKind;
+    rootId?: number | null;
+  }): Promise<UploadSession>;
   getUpload(id: string): Promise<UploadSession>;
   uploadPart(
     id: string,
@@ -68,7 +93,7 @@ export interface UploadSnapshot {
   active: boolean;
 }
 
-export type SelectResult = "selected" | "invalid-type" | "mismatch" | "busy";
+export type SelectResult = "selected" | "invalid-type" | "invalid-root" | "mismatch" | "busy";
 export type StartResult = "started" | "busy" | "no-file";
 
 const EMPTY: UploadSnapshot = {
@@ -87,6 +112,12 @@ const EMPTY: UploadSnapshot = {
 
 export function isArchiveName(name: string): boolean {
   return UPLOAD_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
+}
+
+/** Bare ROM file (never an archive: `.zip` is an arcade extension server-side). */
+export function isRomName(name: string): boolean {
+  if (isArchiveName(name)) return false;
+  return ROM_EXTENSIONS.some((extension) => name.toLowerCase().endsWith(extension));
 }
 
 export function pendingParts(
@@ -188,6 +219,8 @@ export class UploadController {
   private readonly listeners = new Set<() => void>();
   private snapshot: UploadSnapshot = EMPTY;
   private file: UploadSource | null = null;
+  private kind: UploadKind = "game";
+  private romRootId: number | null = null;
   private restored = false;
   private running = false;
   private cancelled = false;
@@ -223,6 +256,8 @@ export class UploadController {
     try {
       const session = await this.options.transport.getUpload(stored.id);
       if (session.status === "open") {
+        this.kind = session.kind === "rom" ? "rom" : "game";
+        this.romRootId = session.kind === "rom" ? (session.rootId ?? null) : null;
         this.update({
           ready: true,
           session,
@@ -252,14 +287,37 @@ export class UploadController {
     this.cancelled = false;
     this.clearStored();
     this.file = null;
+    this.kind = "game";
+    this.romRootId = null;
     this.update({ ...EMPTY, ready: true });
   }
 
-  select(file: UploadSource): SelectResult {
+  select(file: UploadSource, options: UploadSelectOptions = {}): SelectResult {
     if (this.running) return "busy";
-    if (!isArchiveName(file.name)) return "invalid-type";
     const session = this.snapshot.session;
+    // A resumed session keeps the mode and root it was created with; a new
+    // selection takes them from the screen.
+    const kind: UploadKind = session
+      ? session.kind === "rom"
+        ? "rom"
+        : "game"
+      : (options.kind ?? "game");
+    const romRootId = session
+      ? session.kind === "rom"
+        ? (session.rootId ?? null)
+        : null
+      : kind === "rom"
+        ? (options.rootId ?? null)
+        : null;
+    if (kind === "rom") {
+      if (!isRomName(file.name)) return "invalid-type";
+      if (romRootId === null) return "invalid-root";
+    } else if (!isArchiveName(file.name)) {
+      return "invalid-type";
+    }
     if (session && (file.name !== session.fileName || file.size !== session.size)) return "mismatch";
+    this.kind = kind;
+    this.romRootId = romRootId;
     this.file = file;
     this.update({
       phase: "idle",
@@ -312,6 +370,8 @@ export class UploadController {
     // the wait may be the only record of a session created after the click.
     const sessionId = this.snapshot.session?.id ?? readStoredUpload(this.storage)?.id ?? null;
     this.file = null;
+    this.kind = "game";
+    this.romRootId = null;
     this.update({ ...EMPTY, ready: true });
     this.clearStored();
 
@@ -328,6 +388,8 @@ export class UploadController {
   dismissResult(): void {
     if (this.running) return;
     this.file = null;
+    this.kind = "game";
+    this.romRootId = null;
     this.update({ ...EMPTY, ready: this.snapshot.ready });
   }
 
@@ -370,7 +432,12 @@ export class UploadController {
       if (restored) {
         session = restored;
       } else {
-        session = await this.options.transport.initUpload({ fileName: file.name, size: file.size });
+        session = await this.options.transport.initUpload({
+          fileName: file.name,
+          size: file.size,
+          kind: this.kind,
+          rootId: this.kind === "rom" ? this.romRootId : null,
+        });
         if (this.cancelled) {
           // Cancelled while the server was minting the id: delete the empty
           // session instead of leaving it for the TTL sweep.

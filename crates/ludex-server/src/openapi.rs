@@ -665,6 +665,7 @@ pub fn document() -> OpenApi {
         .schema_from::<crate::share::ShareVersion>()
         .schema_from::<crate::share::ShareAccessResponse>()
         .schema_from::<crate::models::CreateUploadRequest>()
+        .schema_from::<crate::models::RomRootOption>()
         .schema_from::<crate::models::UploadSession>()
         .schema_from::<crate::models::UploadPartResponse>()
         .schema_from::<crate::models::CompleteUploadResponse>()

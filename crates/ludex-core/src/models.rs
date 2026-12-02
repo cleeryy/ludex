@@ -1373,6 +1373,10 @@ pub struct UploadSession {
     pub received_bytes: i64,
     /// Indices of chunks already stored.
     pub received_parts: Vec<i64>,
+    /// `game` for an archive upload, `rom` for a bare ROM image.
+    pub kind: String,
+    /// Target `library_roots` row for a ROM upload; `null` for archives.
+    pub root_id: Option<i64>,
     /// `open`, `complete` or `failed`.
     pub status: String,
     /// Creation timestamp.
@@ -1419,6 +1423,10 @@ pub struct CompleteUploadResponse {
     pub size: i64,
     /// Verified SHA-256, when the client provided one.
     pub sha256: Option<String>,
+    /// Header identity of a `kind = "rom"` upload; `null` for archives and for
+    /// ROMs whose header named no platform.
+    #[serde(default)]
+    pub rom_identity: Option<RomIdentityInfo>,
 }
 
 /// Lifecycle state of an invitation, computed at read time.

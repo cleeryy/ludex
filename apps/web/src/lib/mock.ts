@@ -52,6 +52,7 @@ import type {
   CreateCollectionShareInput,
   CollectionVisibility,
   CompleteUploadResponse,
+  RomRootOption,
   DesktopDownload,
   DesktopHandoff,
   DesktopPlatform,
@@ -4517,9 +4518,22 @@ export const mockApi = {
   },
 
   /* resumable uploads */
+  async listRomRoots(token: string | null): Promise<RomRootOption[]> {
+    await latency();
+    const user = currentUser(token);
+    if (user.role === "user") fail(403, "forbidden", "Editor role required");
+    return [{ id: 1, label: "ROM library" }];
+  },
+
   async initUpload(
     token: string | null,
-    body: { fileName: string; size: number; sha256?: string | null },
+    body: {
+      fileName: string;
+      size: number;
+      sha256?: string | null;
+      kind?: "game" | "rom";
+      rootId?: number | null;
+    },
   ): Promise<UploadSession> {
     await latency();
     const user = currentUser(token);
@@ -4535,6 +4549,8 @@ export const mockApi = {
       totalParts: Math.max(1, Math.ceil(body.size / chunkSize)),
       receivedBytes: 0,
       receivedParts: [],
+      kind: body.kind ?? "game",
+      rootId: body.rootId ?? null,
       status: "open",
       createdAt: now,
       updatedAt: now,
@@ -4600,6 +4616,19 @@ export const mockApi = {
       fileName: upload.fileName,
       size: upload.size,
       sha256: upload.sha256,
+      romIdentity:
+        upload.kind === "rom"
+          ? {
+              platform: "n64",
+              gameCode: "NZLE",
+              headerTitle: "Demo ROM",
+              region: "USA",
+              revision: 0,
+              byteOrder: "bigEndian",
+              canonicalSha256: upload.sha256,
+              confidence: "certain",
+            }
+          : null,
     };
   },
 
