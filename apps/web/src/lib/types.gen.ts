@@ -1738,6 +1738,49 @@ export interface QuotaStatus {
   usedToday: number;
 }
 
+export interface RecompCandidatesResponse {
+  candidates: RecompMatch[];
+}
+
+export interface RecompEntry {
+  id: string;
+  match: RecompMatchRule;
+  notes: string;
+  platform: string;
+  project: RecompProject;
+  title: string;
+  toolchain: RecompToolchain;
+}
+
+export interface RecompMatch {
+  entry: RecompEntry;
+  reason: string;
+  verdict: RecompVerdict;
+}
+
+export interface RecompMatchRule {
+  buildIdPrefix?: string | null;
+  canonicalSha256?: string | null;
+  gameCode?: string | null;
+  titleId?: string | null;
+}
+
+export interface RecompProject {
+  host: string;
+  license: string;
+  name: string;
+  repo: string;
+}
+
+export interface RecompToolchain {
+  build?: string[];
+  check?: string[];
+  kind: string;
+  requirements?: string[];
+}
+
+export type RecompVerdict = "supported" | "differentBuild" | "unknown";
+
 export interface Recorded {
   recorded: boolean;
 }
