@@ -1759,6 +1759,7 @@ const DEMO_RECOMP: Record<string, RecompCandidate[]> = {
         },
         toolchain: {
           kind: "builder",
+          detect: ["longshot-builder"],
           check: ["longshot-builder", "check", "--game", "{game}"],
           build: ["longshot-builder", "build", "--profile", "{profile}", "--game", "{game}"],
           requirements: ["Vulkan 1.3", "16 GB RAM", "~5 GB free disk", "x86-64-v3 CPU"],
@@ -1791,6 +1792,7 @@ const DEMO_RECOMP: Record<string, RecompCandidate[]> = {
         },
         toolchain: {
           kind: "launcher",
+          detect: [],
           check: [],
           build: [],
           requirements: ["Vulkan", "local build from your own dump", "launcher only (no CLI)"],

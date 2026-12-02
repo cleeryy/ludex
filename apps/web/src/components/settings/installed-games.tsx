@@ -45,6 +45,7 @@ function pathKey(value: string): string {
 /** Source chip for an installed row. */
 function SourceBadge({ source }: { source?: string }) {
   if (source === "adopted") return <Badge tone="signal">{t("Adopted")}</Badge>;
+  if (source === "recomp") return <Badge tone="signal">{t("Built here")}</Badge>;
   if (source === "ludex" || !source) return <Badge tone="outline">{t("Ludex")}</Badge>;
   return <Badge tone="outline">{source}</Badge>;
 }

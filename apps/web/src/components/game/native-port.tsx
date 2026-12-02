@@ -1,14 +1,20 @@
-import { useMemo, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Copy, ExternalLink } from "lucide-react";
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, Copy, ExternalLink, FolderOpen, Play, RotateCcw } from "lucide-react";
 import { api } from "@/lib/api";
 import type { BadgeTone } from "@/components/ui/controls";
-import type { GameDetail, RecompCandidate, RecompVerdict } from "@/lib/types";
+import type { GameDetail, InstalledGame, RecompCandidate, RecompVerdict } from "@/lib/types";
 import { qk } from "@/lib/query-keys";
 import { t, tn } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
+import { errorMessage } from "@/lib/http";
+import { isNative, native } from "@/lib/native";
+import { useInstalledMap, useLaunchGame } from "@/lib/hooks";
+import { recompBridge, recompSetupAvailable } from "@/lib/recomp-bridge";
+import { recompBuilderNames, recompCanSetUp } from "@/lib/recomp-setup";
 import { useToast } from "@/state/toasts";
 import { Badge, Button, ButtonLink } from "@/components/ui/controls";
+import { RecompSetupPanel } from "@/components/game/recomp-setup";
 import {
   recompCheckCommand,
   recompExpectedFingerprint,
@@ -23,14 +29,18 @@ import {
  * Native port (#393).
  *
  * A ROM the server identified can have a native port that compiles from the
- * user's own dump. The catalog only says whether this stored build is the one
- * the project accepts; Ludex does not download, build or install the port, so
- * the block offers the project's own guide and a check command instead of an
- * install button. An empty answer draws nothing at all: the block is a
- * finding, not a fixture of every ROM page.
+ * user's own dump. The server says whether this stored build is one the
+ * project accepts. In a browser the block is a finding: the project's guide
+ * and a check command, no install button. In the desktop app a catalogued
+ * CLI gets the setup flow itself — probe the builder, check the dump, build,
+ * register the binary — while `automation: "guide"` entries keep the guide.
+ * An empty answer draws nothing at all.
  */
 export function NativePortPanel({ game }: { game: GameDetail }) {
   const { push } = useToast();
+  const launch = useLaunchGame();
+  const installed = useInstalledMap().get(game.id);
+  const recompInstalled = installed?.source === "recomp" ? installed : undefined;
   const query = useQuery({
     queryKey: qk.game.recomp.forGame(game.id),
     queryFn: () => api.gameRecomp(game.id),
@@ -51,6 +61,17 @@ export function NativePortPanel({ game }: { game: GameDetail }) {
     } catch {
       push({ title: t("Could not copy the command"), tone: "danger" });
     }
+  };
+
+  const play = (row: InstalledGame) => {
+    if (!isNative()) {
+      push({
+        title: t("Demo build"),
+        description: t("Launching a game needs the Ludex desktop app."),
+      });
+      return;
+    }
+    launch.mutate({ id: game.id, title: game.title, executable: row.executable });
   };
 
   // Loading and failure stay silent: a fetch is not a finding, and a server
@@ -78,15 +99,23 @@ export function NativePortPanel({ game }: { game: GameDetail }) {
             </span>
           )}
         </div>
-        {!multiple && <VerdictBadge verdict={candidates[0].verdict} />}
+        {!multiple && (recompInstalled ? <InstalledBadge /> : <VerdictBadge verdict={candidates[0].verdict} />)}
       </div>
 
       <ul>
         {candidates.map((candidate) => (
           <CandidateRow
             key={candidate.entry.id}
+            game={game}
             candidate={candidate}
             showBadge={multiple}
+            installed={
+              recompInstalled && (!multiple || recompInstalled.title === candidate.entry.title)
+                ? recompInstalled
+                : undefined
+            }
+            playing={launch.isPending}
+            onPlay={play}
             onCopy={(command) => void copyCommand(command)}
           />
         ))}
@@ -96,20 +125,87 @@ export function NativePortPanel({ game }: { game: GameDetail }) {
 }
 
 function CandidateRow({
+  game,
   candidate,
   showBadge,
+  installed,
+  playing,
+  onPlay,
   onCopy,
 }: {
+  game: GameDetail;
   candidate: RecompCandidate;
   showBadge: boolean;
+  installed?: InstalledGame;
+  playing: boolean;
+  onPlay: (row: InstalledGame) => void;
   onCopy: (command: string) => void;
 }) {
+  const { push } = useToast();
+  const queryClient = useQueryClient();
+  const panelId = useId();
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [locateError, setLocateError] = useState<string | null>(null);
+
   const { entry, verdict } = candidate;
   const { project, toolchain } = entry;
   const fingerprints = recompFingerprints(entry);
   const expected = recompExpectedFingerprint(entry);
   const command = recompCheckCommand(entry);
   const url = recompProjectUrl(project);
+  const names = recompBuilderNames(entry);
+
+  // Probing only happens where a setup can run: the desktop app, a `cli`
+  // entry, a supported dump and no install already owning the game.
+  const desktopSetup = recompSetupAvailable() && recompCanSetUp(candidate) && !installed;
+  const tool = useQuery({
+    queryKey: qk.game.recomp.tool(entry.id),
+    queryFn: () => recompBridge.toolStatus(entry.id),
+    enabled: desktopSetup,
+    retry: false,
+    staleTime: 30_000,
+  });
+  const toolReady = tool.data?.found === true;
+  const toolMissing = tool.data?.found === false;
+
+  const locate = async (kind: "file" | "folder") => {
+    setLocating(true);
+    setLocateError(null);
+    try {
+      const path = kind === "file" ? await recompBridge.pickBuilder() : await recompBridge.pickBuilderFolder();
+      if (!path) return;
+      await recompBridge.saveToolPath(entry.id, path);
+      const next = await recompBridge.toolStatus(entry.id);
+      if (next.found) {
+        queryClient.setQueryData(qk.game.recomp.tool(entry.id), next);
+      } else {
+        setLocateError(
+          names.length > 0
+            ? t("That path does not run as {names}.", { names: names.join(", ") })
+            : t("That path is not the builder."),
+        );
+      }
+    } catch (cause) {
+      setLocateError(errorMessage(cause));
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const openFolder = (path: string) => {
+    if (!isNative()) {
+      push({
+        title: t("Demo build"),
+        description: t("Opening a folder needs the Ludex desktop app."),
+      });
+      return;
+    }
+    void native.openPath(path).catch((cause: unknown) => {
+      push({ title: t("Could not open the folder"), description: errorMessage(cause), tone: "danger" });
+    });
+  };
 
   // The warning above already prints the fingerprint a different build fails
   // on; the footer keeps every other fact so the plate never repeats a hash.
@@ -134,6 +230,9 @@ function CandidateRow({
     },
   ];
 
+  // The guide is primary only when it is the only action Ludex can offer.
+  const guidePrimary = !installed && (!desktopSetup || tool.isError) && verdict === "supported";
+
   return (
     <li className="border-t border-line">
       <div className="min-w-0 px-4 py-4 sm:px-5 sm:py-5">
@@ -141,14 +240,18 @@ function CandidateRow({
           <h4 className="text-title font-semibold tracking-[-0.015em] text-ink">
             {project.name}
           </h4>
-          {showBadge && <VerdictBadge verdict={verdict} />}
+          {showBadge && (installed ? <InstalledBadge /> : <VerdictBadge verdict={verdict} />)}
         </div>
 
-        {verdict === "supported" && (
+        {installed ? (
+          <p className="mt-1 max-w-[64ch] text-label leading-relaxed text-ink-2">
+            {t("Built from your dump on this machine.")}
+          </p>
+        ) : verdict === "supported" ? (
           <p className="mt-1 max-w-[64ch] text-label leading-relaxed text-ink-2">
             {t("This dump matches the supported build.")}
           </p>
-        )}
+        ) : null}
 
         {verdict === "differentBuild" && (
           <div className="mt-3 max-w-[560px] rounded-[var(--r-sm)] border border-warn/40 bg-warn/10 px-3 py-2.5">
@@ -187,7 +290,7 @@ function CandidateRow({
           </div>
         )}
 
-        {command && (
+        {command && !setupOpen && !installed && (
           <div className="mt-3 max-w-[560px]">
             <p className="text-micro font-medium uppercase tracking-[0.12em] text-ink-3">
               {t("Support check")}
@@ -201,30 +304,131 @@ function CandidateRow({
           </div>
         )}
 
-        {/* The guide is the only primary action: no build, no install.
-            A different build keeps the same link, styled as a secondary. */}
+        {desktopSetup && toolMissing && (
+          <p className="mt-3 max-w-[560px] text-label leading-relaxed text-ink-2">
+            {names.length > 0
+              ? t("The builder was not found: {names}.", { names: names.join(", ") })
+              : t("The builder was not found on this machine.")}
+          </p>
+        )}
+
+        {desktopSetup && tool.isError && (
+          <p className="mt-3 max-w-[560px] text-label leading-relaxed text-ink-2">
+            {t("This desktop build cannot run the setup flow.")}
+          </p>
+        )}
+
         <div className="mt-4 flex flex-wrap items-center gap-2">
+          {installed && (
+            <Button
+              variant="primary"
+              loading={playing}
+              icon={<Play className="size-4" aria-hidden="true" />}
+              onClick={() => onPlay(installed)}
+            >
+              {t("Play")}
+            </Button>
+          )}
+
+          {desktopSetup && tool.isPending && (
+            <Button variant="default" loading disabled>
+              {t("Checking builder")}
+            </Button>
+          )}
+
+          {desktopSetup && toolReady && (!setupOpen || !setupBusy) && (
+            <Button
+              variant={setupOpen ? "default" : "primary"}
+              aria-expanded={setupOpen}
+              aria-controls={panelId}
+              onClick={() => setSetupOpen((open) => !open)}
+            >
+              {setupOpen ? t("Hide setup") : t("Set up")}
+            </Button>
+          )}
+
+          {desktopSetup && toolMissing && (
+            <>
+              <Button
+                variant="primary"
+                loading={locating}
+                icon={<FolderOpen className="size-4" aria-hidden="true" />}
+                onClick={() => void locate("file")}
+              >
+                {t("Locate builder")}
+              </Button>
+              <Button
+                variant="quiet"
+                disabled={locating}
+                onClick={() => void locate("folder")}
+              >
+                {t("Choose builder folder")}
+              </Button>
+            </>
+          )}
+
+          {desktopSetup && tool.isError && (
+            <Button
+              variant="default"
+              icon={<RotateCcw className="size-4" aria-hidden="true" />}
+              onClick={() => void tool.refetch()}
+            >
+              {t("Check again")}
+            </Button>
+          )}
+
           <ButtonLink
             href={url}
             target="_blank"
             rel="noreferrer"
             title={url}
-            variant={verdict === "supported" ? "primary" : "default"}
+            variant={guidePrimary ? "primary" : "default"}
             icon={<ExternalLink className="size-4" aria-hidden="true" />}
           >
             {t("Open setup guide")}
           </ButtonLink>
-          {command && (
+
+          {command && !installed && !setupOpen && (
             <Button
-              variant="default"
+              variant={guidePrimary ? "default" : "quiet"}
               icon={<Copy className="size-4" aria-hidden="true" />}
               onClick={() => onCopy(command)}
             >
               {t("Copy check command")}
             </Button>
           )}
+
+          {installed && (
+            <Button
+              variant="quiet"
+              icon={<FolderOpen className="size-4" aria-hidden="true" />}
+              onClick={() => openFolder(installed.installPath)}
+            >
+              {t("Open build folder")}
+            </Button>
+          )}
         </div>
+
+        {locateError && (
+          <p
+            role="alert"
+            className="mt-2 max-w-[560px] border-l-2 border-danger pl-3 text-label text-danger"
+          >
+            {locateError}
+          </p>
+        )}
       </div>
+
+      {setupOpen && (
+        <RecompSetupPanel
+          id={panelId}
+          game={game}
+          entry={entry}
+          tool={tool.data ?? null}
+          onClose={() => setSetupOpen(false)}
+          onBusyChange={setSetupBusy}
+        />
+      )}
 
       {/* Catalogue footer: the facts stated nowhere else in the plate. A
           different build omits the fingerprint its warning already names. */}
@@ -278,6 +482,14 @@ function VerdictBadge({ verdict }: { verdict: RecompVerdict }) {
   return (
     <Badge tone={VERDICT_TONE[verdict]} led={verdict !== "unknown"}>
       {recompVerdictLabel(verdict)}
+    </Badge>
+  );
+}
+
+function InstalledBadge() {
+  return (
+    <Badge tone="ok" led>
+      {t("Installed")}
     </Badge>
   );
 }

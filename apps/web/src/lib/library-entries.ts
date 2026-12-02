@@ -33,11 +33,11 @@ export type LibraryOrder = NonNullable<GameListQuery["order"]>;
 
 /**
  * The launcher that owns an install, or null for entries Ludex installed
- * (`ludex`) or linked in place (`adopted`). Those are real Ludex rows and
- * already appear on their server game card.
+ * (`ludex`), linked in place (`adopted`) or built from a dump (`recomp`).
+ * Those are real Ludex rows and already appear on their server game card.
  */
 export function launcherSource(source?: string | null): LauncherSourceId | null {
-  if (!source || source === "ludex" || source === "adopted") return null;
+  if (!source || source === "ludex" || source === "adopted" || source === "recomp") return null;
   return (LAUNCHER_SOURCES as readonly string[]).includes(source)
     ? (source as LauncherId)
     : "other";

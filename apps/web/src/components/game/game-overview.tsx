@@ -76,6 +76,8 @@ export function GameOverview({
             <Fact label={t("Source")}>
               {installed.source === "adopted" ? (
                 <Badge tone="signal">{t("Adopted")}</Badge>
+              ) : installed.source === "recomp" ? (
+                <Badge tone="signal">{t("Built here")}</Badge>
               ) : installed.source === "ludex" || !installed.source ? (
                 <Badge tone="outline">{t("Ludex")}</Badge>
               ) : (

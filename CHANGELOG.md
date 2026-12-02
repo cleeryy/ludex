@@ -8,6 +8,13 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- Native-port setup in the desktop web UI (#393): a supported `cli` plate
+  probes the catalogued builder, runs the project's own check and build on a
+  local dump with the exact argv and streamed output, cancels cleanly, and
+  registers the produced binary as a `recomp` install with Play. A missing
+  builder writes `recompToolPaths` from a picker and keeps the guide as the
+  secondary action; `guide` entries are unchanged. The demo build ships
+  tool-found, tool-missing, check-fail and build-fail scenarios.
 - Global save manager API (#393): `GET /api/saves` lists every snapshot for the
   signed-in account with keyset pagination, game title, device label,
   `isLatest`, `isPrimary` and the open conflict id. `POST

@@ -56,6 +56,8 @@ function sourceLabel(source: string): string {
   switch (source) {
     case "adopted":
       return t("Adopted");
+    case "recomp":
+      return t("Built here");
     case "steam":
       return t("Steam");
     case "epic":

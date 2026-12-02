@@ -541,6 +541,12 @@ export const mockInstalls = {
     return Promise.resolve(libraryEmpty() ? [] : clone(installed));
   },
 
+  /** Record a recomp build in the demo index (#393). */
+  addInstalled(row: InstalledGame): void {
+    installed = [row, ...installed.filter((entry) => entry.gameId !== row.gameId)];
+    emit();
+  },
+
   start(args: InstallGameArgs): Promise<InstallJob> {
     const existing = jobs.find((entry) => entry.gameId === args.gameId && ACTIVE.has(entry.phase));
     if (existing) return Promise.resolve(clone(existing));

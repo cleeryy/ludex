@@ -42,6 +42,8 @@ export const qk = {
     recomp: {
       root: ["game-recomp"] as const,
       forGame: (gameId: number) => key("game-recomp", gameId),
+      /** Builder probe of one catalog entry (`recomp_tool_status`). */
+      tool: (entryId: string) => key("recomp-tool", entryId),
     },
   },
 

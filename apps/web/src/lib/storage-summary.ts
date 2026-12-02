@@ -23,7 +23,7 @@ export interface StorageSummary {
 }
 
 export function storageSourceBucket(source: string | undefined | null): StorageSourceBucket {
-  if (!source || source === "ludex") return "ludex";
+  if (!source || source === "ludex" || source === "recomp") return "ludex";
   if (source === "adopted") return "adopted";
   return "external";
 }

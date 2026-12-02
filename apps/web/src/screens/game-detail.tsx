@@ -472,7 +472,7 @@ export function GameDetailScreen() {
                 {
                   // Launcher imports (#116) own their files: the row goes, the
                   // game stays installed by its own client.
-                  label: isInstalled.source && isInstalled.source !== "ludex" ? t("Remove from Ludex") : t("Uninstall"),
+                  label: isInstalled.source && isInstalled.source !== "ludex" && isInstalled.source !== "recomp" ? t("Remove from Ludex") : t("Uninstall"),
                   icon: <Trash2 className="size-3.5" />,
                   danger: true,
                   onSelect: () => {
@@ -482,7 +482,7 @@ export function GameDetailScreen() {
                         void queryClient.invalidateQueries({ queryKey: qk.installed });
                         push({
                           title: t("Game removed"),
-                          description: isInstalled.source && isInstalled.source !== "ludex"
+                          description: isInstalled.source && isInstalled.source !== "ludex" && isInstalled.source !== "recomp"
                             ? t("The launcher entry was removed. Its files were not touched.")
                             : t("{title} was uninstalled from this machine.", { title: game.title }),
                         });

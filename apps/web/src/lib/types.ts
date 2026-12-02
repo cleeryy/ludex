@@ -1519,6 +1519,8 @@ export interface LocalSettings {
   compatProtonPath: string;
   /** `wine` override for the compatibility scan (#90). Empty = detect. */
   compatWinePath: string;
+  /** Recomp builder override per catalog entry (#393): a binary or its folder. */
+  recompToolPaths?: Record<string, string>;
   /** Launch mode new games start with on Linux (#89). */
   defaultLaunchMode: LaunchMode;
   /** Global audio output override (#289); empty follows the system default. */
@@ -2498,8 +2500,8 @@ export interface InstalledGame {
   /** Fingerprint of the archive this install came from, when known. */
   archiveHash?: string | null;
   /** `steam` entries were imported from a Steam library and launch through Steam. */
-  /** `ludex` entries were installed here, `adopted` folders were linked in place (#129); everything else is a launcher import (#116). */
-  source?: "ludex" | "adopted" | LauncherId;
+  /** `ludex` entries were installed here, `adopted` folders were linked in place (#129), `recomp` ports were built from a dump on this machine; everything else is a launcher import (#116). */
+  source?: "ludex" | "adopted" | "recomp" | LauncherId;
   /** External launch URI for imported entries (`steam://rungameid/…`). */
   launchUri?: string | null;
 }
@@ -4280,6 +4282,8 @@ export interface RecompMatchRule {
 /** How the port reaches the user. */
 export interface RecompToolchain {
   kind: "builder" | "launcher" | "runtime-extract" | string;
+  /** Binary names the desktop looks for, in the configured folder then on PATH. */
+  detect?: string[];
   /** Support-check command; `{game}` is the dump path. Empty when undocumented. */
   check: string[];
   /** Build command; `{game}` and `{profile}` are placeholders. */
@@ -4314,6 +4318,51 @@ export interface RecompCandidate {
 
 export interface RecompCandidatesResponse {
   candidates: RecompCandidate[];
+}
+
+/* --------------------- recomp desktop build flow -------------------------- */
+
+/** `recomp_tool_status(entryId)`: where the entry's builder was found. */
+export interface RecompToolStatus {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+}
+
+/** Which command a run event belongs to. */
+export type RecompCommand = "check" | "build";
+
+/** `recomp://start` is emitted before the child spawns, with the exact argv. */
+export interface RecompStartEvent {
+  entryId: string;
+  command: RecompCommand;
+  argv: string[];
+  outDir?: string | null;
+}
+
+/** One stdout or stderr line of a check or build. */
+export interface RecompOutputEvent {
+  entryId: string;
+  command: RecompCommand;
+  stream: "stdout" | "stderr";
+  line: string;
+}
+
+/** `recomp_check(entryId, dumpPath)`. */
+export interface RecompCheckResult {
+  exitCode: number | null;
+  ok: boolean;
+  cancelled: boolean;
+  argv: string[];
+}
+
+/** `recomp_build(entryId, dumpPath, outDir)`; `outDir` is the absolute folder. */
+export interface RecompBuildResult {
+  exitCode: number | null;
+  ok: boolean;
+  cancelled: boolean;
+  argv: string[];
+  outDir: string;
 }
 
 export interface UploadPartResponse {

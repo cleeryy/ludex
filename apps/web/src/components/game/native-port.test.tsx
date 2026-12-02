@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 
+// The plate under test is the browser build: no mock adapter, no setup flow.
+vi.mock("@/lib/flags", () => ({ USING_MOCKS: false }));
+
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return { ...actual, api: { ...actual.api, gameRecomp: mocks.gameRecomp } };
@@ -51,8 +54,9 @@ const SUPPORTED: RecompCandidate = {
     },
     toolchain: {
       kind: "builder",
+      detect: ["longshot-builder"],
       check: ["longshot-builder", "check", "--game", "{game}"],
-      build: [],
+      build: ["longshot-builder", "build", "--profile", "{profile}", "--game", "{game}"],
       requirements: ["Vulkan 1.3", "16 GB RAM"],
     },
     notes: "",
@@ -73,7 +77,7 @@ const DIFFERENT: RecompCandidate = {
       canonicalSha256: null,
       titleId: "0400A3A01EE4C000",
     },
-    toolchain: { kind: "launcher", check: [], build: [], requirements: ["Vulkan"] },
+    toolchain: { kind: "launcher", detect: [], check: [], build: [], requirements: ["Vulkan"] },
   },
   verdict: "differentBuild",
   reason: "build id 4d1c… does not start with 76a4…",

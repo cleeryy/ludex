@@ -29,6 +29,7 @@ function entry(patch: Partial<RecompEntry> = {}): RecompEntry {
     },
     toolchain: {
       kind: "builder",
+      detect: ["longshot-builder"],
       check: ["longshot-builder", "check", "--game", "{game}"],
       build: ["longshot-builder", "build", "--profile", "{profile}", "--game", "{game}"],
       requirements: ["Vulkan 1.3", "16 GB RAM"],

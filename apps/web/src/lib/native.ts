@@ -96,6 +96,11 @@ import type {
   ProfileExport,
   ProfileProposal,
   ProtonDbRating,
+  RecompBuildResult,
+  RecompCheckResult,
+  RecompOutputEvent,
+  RecompStartEvent,
+  RecompToolStatus,
   RemotePlayCleanup,
   RemotePlayPortPlan,
   RemotePlayReport,
@@ -218,6 +223,38 @@ function commandKind(command: string): string {
   if (/^(launch_game|launch_rom_game|stop_game)/.test(command)) return "launch";
   if (/^(check_for_updates|install_update|update_status)/.test(command)) return "update";
   return "command";
+}
+
+/**
+ * One file picker through the dialog plugin the desktop already ships
+ * (`tauri-plugin-dialog`, permission `dialog:default`). Calling the plugin
+ * command directly keeps `@tauri-apps/plugin-dialog` out of the web bundle;
+ * a cancelled or unavailable dialog resolves to null, and every caller keeps
+ * a typed path as the fallback.
+ */
+async function pickFile(options: {
+  title: string;
+  filters?: { name: string; extensions: string[] }[];
+  defaultPath?: string | null;
+}): Promise<string | null> {
+  if (!isNative()) return null;
+  const { invoke: call } = await import("@tauri-apps/api/core");
+  try {
+    const picked = await call<string | string[] | null>("plugin:dialog|open", {
+      options: {
+        title: options.title,
+        directory: false,
+        multiple: false,
+        filters: options.filters ?? [],
+        defaultPath: options.defaultPath ?? null,
+      },
+    });
+    if (typeof picked === "string") return picked;
+    return Array.isArray(picked) ? (picked[0] ?? null) : null;
+  } catch {
+    // The caller always offers the path field; a missing dialog is not a wall.
+    return null;
+  }
 }
 
 export const native = {
@@ -356,6 +393,80 @@ export const native = {
 
   async stopRomGame(sessionId: string): Promise<void> {
     await invoke<null>("stop_rom_game", { sessionId });
+  },
+
+  /* ------------------- native port build flow (#393) --------------------- */
+
+  /**
+   * Where the entry's builder resolves: the configured `recompToolPaths`
+   * override, then the catalog's `toolchain.detect` names on PATH.
+   */
+  async recompToolStatus(entryId: string): Promise<RecompToolStatus> {
+    return invoke<RecompToolStatus>("recomp_tool_status", { entryId });
+  },
+
+  /** Run the catalog's check command against a local dump. */
+  async recompCheck(entryId: string, dumpPath: string): Promise<RecompCheckResult> {
+    return invoke<RecompCheckResult>("recomp_check", { entryId, dumpPath });
+  },
+
+  /**
+   * Run the catalog's build command. `outDir` may be relative to
+   * `{appData}/recomp/<entry-id>/`; the result reports the absolute folder.
+   */
+  async recompBuild(entryId: string, dumpPath: string, outDir: string): Promise<RecompBuildResult> {
+    return invoke<RecompBuildResult>("recomp_build", { entryId, dumpPath, outDir });
+  },
+
+  /** Ask a running check/build to stop. False when nothing is running. */
+  async recompCancel(entryId: string): Promise<boolean> {
+    if (!isNative()) return false;
+    try {
+      return await invoke<boolean>("recomp_cancel", { entryId });
+    } catch {
+      return false;
+    }
+  },
+
+  /** Record the produced binary as this game's install; the desktop validates it. */
+  async recompRegister(gameId: number, outDir: string, executable: string): Promise<InstalledGame> {
+    return invoke<InstalledGame>("recomp_register", { gameId, outDir, executable });
+  },
+
+  /** Persist a builder binary or folder for one catalog entry. */
+  async saveRecompToolPath(entryId: string, path: string): Promise<LocalSettings | null> {
+    if (!isNative()) return null;
+    return invoke<LocalSettings>("save_settings", {
+      settings: { recompToolPaths: { [entryId]: path } },
+    });
+  },
+
+  /** Pick the dump; `extensions` comes from the entry platform. */
+  async pickRecompDump(extensions: string[]): Promise<string | null> {
+    return pickFile({
+      title: t("Choose the dump to build from"),
+      filters: [{ name: t("Dump"), extensions }],
+    });
+  },
+
+  /** Pick the builder executable when it is not on PATH. */
+  async pickRecompBuilder(): Promise<string | null> {
+    return pickFile({ title: t("Choose the builder executable") });
+  },
+
+  /** Pick the produced binary, starting in the build folder. */
+  async pickRecompExecutable(outDir: string): Promise<string | null> {
+    return pickFile({ title: t("Choose the produced executable"), defaultPath: outDir });
+  },
+
+  /** Follow `recomp://start`: the exact argv, before the builder spawns. */
+  onRecompStart(handler: (event: RecompStartEvent) => void): Promise<() => void> {
+    return listen<RecompStartEvent>("recomp://start", handler);
+  },
+
+  /** Follow `recomp://output`: one line of check/build output. */
+  onRecompOutput(handler: (event: RecompOutputEvent) => void): Promise<() => void> {
+    return listen<RecompOutputEvent>("recomp://output", handler);
   },
 
   async installGame(args: InstallGameArgs): Promise<InstallJob> {

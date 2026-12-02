@@ -138,6 +138,10 @@ export default defineConfig(({ command, mode }) => {
                 find: /^@\/lib\/mock-install$/,
                 replacement: fileURLToPath(new URL("./src/lib/mock-install-disabled.ts", import.meta.url)),
               },
+              {
+                find: /^@\/lib\/mock-recomp$/,
+                replacement: fileURLToPath(new URL("./src/lib/mock-recomp-disabled.ts", import.meta.url)),
+              },
             ]),
         { find: /^@\//, replacement: `${fileURLToPath(new URL("./src", import.meta.url))}/` },
       ],
