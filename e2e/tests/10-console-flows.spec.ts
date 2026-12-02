@@ -51,12 +51,21 @@ async function waitForHome(page: Page) {
 /**
  * The suite shares one library, and earlier specs add games (ingest, perf).
  * Select the seeded game explicitly instead of assuming it is first.
+ *
+ * Home is one row where the selected game is the printed hero (`<article
+ * data-bp-hero>`), not a shelf button: on a cold boot the seed game already
+ * owns that slot, so there is nothing to click. Otherwise the same title sits
+ * in the shelf as a cover button and selecting it promotes it to the hero.
  */
 async function selectSeedGame(page: Page) {
   const title = gameTitle();
-  const card = page.getByRole("button", { name: title, exact: true }).first();
-  await expect(card).toBeVisible();
-  await card.click();
+  const hero = page.locator("[data-bp-hero='true'][aria-current='true']");
+  const onHero = (await hero.count()) > 0 && (await hero.getAttribute("aria-label")) === title;
+  if (!onHero) {
+    const card = page.getByRole("button", { name: title, exact: true }).first();
+    await expect(card).toBeVisible();
+    await card.click();
+  }
   await expect(page.locator("[data-bp-card='true'][aria-current='true']")).toHaveAttribute("aria-label", title);
 }
 
@@ -119,10 +128,22 @@ test.describe("console player flows (#302)", () => {
     await expect(plate).toHaveCount(0);
     expect(isConsoleUrl(page.url())).toBe(true);
 
-    // Focus returns to the exact cover and the library owns the pad again.
+    // B lands back on the exact cover. Home's hero is the only selected card
+    // and it draws its own ring, so there is no gamepad mark on it until the
+    // pad moves again; the library owning the pad is proven by leaving the row
+    // for the hero action and coming back to the same cover.
     const restored = page.locator("[data-bp-card='true'][aria-current='true']");
     await expect(restored).toHaveAttribute("aria-label", coverLabel ?? "");
-    await expect(restored).toHaveAttribute("data-gamepad-focus", "true");
+    await expect(restored).toHaveAttribute("data-bp-hero", "true");
+    await expect(restored.locator("[data-bp-ring='true']")).toHaveCount(1);
+
+    await pad.tap("up");
+    await expect(primary).toBeFocused();
+    await expect(primary).toHaveAttribute("data-gamepad-focus", "true");
+    await pad.tap("down");
+    await expect(restored).toHaveAttribute("aria-label", coverLabel ?? "");
+    // Down leaves the action row: the ring is no longer on the Play button.
+    await expect(primary).not.toHaveAttribute("data-gamepad-focus", "true");
 
     // The visible flow is asserted; the real spawn is the native checklist's.
     expect((await bridge.commands()).filter((command) => command === "launch_game")).toHaveLength(1);
