@@ -486,7 +486,7 @@ try {
       const pipeline = sharp(raw);
       if (resolution.width > 1920) pipeline.resize({ width: 1920, kernel: "lanczos3" });
       const encoded = await pipeline
-        .png({ palette: true, quality: 88, effort: 10, compressionLevel: 9 })
+        .png({ palette: true, quality: 80, effort: 10, compressionLevel: 9 })
         .toBuffer();
 
       // A 5 % crop of each side: what a TV with overscan actually shows.
@@ -498,7 +498,7 @@ try {
       };
       const encodedOverscan = await sharp(raw)
         .extract(crop)
-        .png({ palette: true, quality: 88, effort: 10, compressionLevel: 9 })
+        .png({ palette: true, quality: 80, effort: 10, compressionLevel: 9 })
         .toBuffer();
 
       if (compareOnly) {

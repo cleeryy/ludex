@@ -46,6 +46,10 @@ const SKIP_DIRS = new Set([
 /** Budgets from #265. */
 const BUDGETS = [
   { pattern: /^docs\/assets\/screenshots\/mobile\//, limit: 120 * 1024, label: "mobile screenshot" },
+  // Console overscan evidence is a full-resolution 4K crop, not a documentation
+  // illustration: the point is to show the 5 % band at native resolution, and
+  // the site never serves it. Everything else keeps the 300 KB screenshot cap.
+  { pattern: /^docs\/assets\/screenshots\/console\/.*-overscan\.png$/, limit: 1024 * 1024, label: "console overscan evidence" },
   { pattern: /^docs\/assets\/screenshots\//, limit: 300 * 1024, label: "screenshot" },
   { pattern: /^docs\/assets\//, limit: 400 * 1024, label: "artwork" },
 ];
@@ -161,10 +165,13 @@ const walkAssets = (dir) => {
     if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(entry.name)) continue;
     const size = statSync(full).size;
     for (const budget of BUDGETS) {
-      if (budget.pattern.test(rel) && size > budget.limit) {
+      // First matching rule wins, so a narrow exception can shadow the generic
+      // screenshot cap without also tripping it.
+      if (!budget.pattern.test(rel)) continue;
+      if (size > budget.limit) {
         problems.push(`${rel} is ${(size / 1024).toFixed(0)} KB, over the ${budget.label} budget (${budget.limit / 1024} KB)`);
-        break;
       }
+      break;
     }
   }
 };
