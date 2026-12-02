@@ -1756,6 +1756,7 @@ mod tests {
                 download_url: "/api/games/1/download?versionId=7".into(),
             }],
             missing_versions: Vec::new(),
+            rom_identity: None,
             default_version_id: Some(7),
             launch: LaunchInfo {
                 executable: Some("HITMAN3.exe".into()),

@@ -11,6 +11,7 @@
 //! - [`fingerprint`]: cheap archive fingerprints used for update detection.
 //! - [`rom`]: platform detection, `gamelist.xml` parsing and launch commands.
 //! - [`rom_identity`]: byte-level header identification and canonical hashes.
+//! - [`nup`]: `.nup` container identification for Switch 1/2 recomp dumps.
 //! - [`save_conflict`]: the multi-device save conflict policy (#296).
 //!
 //! ```
@@ -32,6 +33,7 @@ pub mod gamepad;
 pub mod models;
 pub mod mount;
 pub mod naming;
+pub mod nup;
 pub mod redact;
 pub mod rom;
 pub mod rom_identity;
