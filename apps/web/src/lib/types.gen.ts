@@ -1776,6 +1776,7 @@ export interface RecompProject {
 export interface RecompToolchain {
   build?: string[];
   check?: string[];
+  detect?: string[];
   kind: string;
   requirements?: string[];
 }
