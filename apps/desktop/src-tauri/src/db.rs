@@ -68,11 +68,17 @@ pub const SOURCE_STEAM: &str = "steam";
 /// (#129). Ludex can launch it, track playtime and delete it only through the
 /// confirmed `delete_adopted_installation` action.
 pub const SOURCE_ADOPTED: &str = "adopted";
+/// A port Ludex built locally from the user's dump with an upstream recomp
+/// builder (`docs/RECOMP-BUILD.md`). The build folder lives under
+/// `{appDataDir}/recomp` and belongs to Ludex, so it is deleted on uninstall
+/// like a `ludex` install.
+pub const SOURCE_RECOMP: &str = "recomp";
 
 /// True for entries owned by another client (#13/#116): Ludex never deletes
-/// their files and never adopts the folder they live in.
+/// their files and never adopts the folder they live in. A local recomp build
+/// is Ludex-owned, like a normal install.
 pub fn is_launcher_source(source: &str) -> bool {
-    source != SOURCE_LUDEX && source != SOURCE_ADOPTED
+    source != SOURCE_LUDEX && source != SOURCE_ADOPTED && source != SOURCE_RECOMP
 }
 
 /// One recorded play session, as shown in the game page and the tray.
@@ -1145,6 +1151,51 @@ pub fn upsert_installed(connection: &Connection, game: &InstalledGame) -> Result
     Ok(())
 }
 
+/// Record a locally built recomp port (`docs/RECOMP-BUILD.md`).
+///
+/// Unlike [`upsert_installed`], this never replaces an existing row: a game
+/// owns at most one install, so the insert is a no-op when the game id is
+/// already present and the caller gets a refusal instead of a silent overwrite.
+pub fn insert_recomp_install(connection: &Connection, game: &InstalledGame) -> Result<(), String> {
+    let install_path = normalize_stored_path(&game.install_path);
+    let executable = game.executable.as_deref().map(normalize_stored_path);
+    let install_root = game.install_root.as_deref().map(normalize_stored_path);
+    let affected = connection
+        .execute(
+            r#"
+            INSERT INTO installed_games
+                (game_id, version_id, title, version, install_path, executable,
+                 size_bytes, installed_at, last_launched_at, archive_hash, install_root,
+                 source, launch_uri)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+            ON CONFLICT(game_id) DO NOTHING
+            "#,
+            params![
+                game.game_id,
+                game.version_id,
+                game.title,
+                game.version,
+                install_path,
+                executable,
+                game.size_bytes,
+                game.installed_at,
+                game.last_launched_at,
+                game.archive_hash,
+                install_root,
+                game.source,
+                game.launch_uri,
+            ],
+        )
+        .map_err(|e| format!("Could not record the recomp install: {e}"))?;
+    if affected == 0 {
+        return Err(format!(
+            "Game {} already has an install on this device; remove it before registering a recomp build.",
+            game.game_id
+        ));
+    }
+    Ok(())
+}
+
 fn map_installed(row: &rusqlite::Row<'_>) -> rusqlite::Result<InstalledGame> {
     let install_path: String = row.get(4)?;
     let executable: Option<String> = row.get(5)?;
@@ -1501,6 +1552,7 @@ pub fn describe_source(source: &str) -> String {
     match source {
         SOURCE_LUDEX => "installed through Ludex".to_string(),
         SOURCE_ADOPTED => "linked as an adopted folder".to_string(),
+        SOURCE_RECOMP => "built locally from your dump".to_string(),
         other => format!("imported from {other}"),
     }
 }

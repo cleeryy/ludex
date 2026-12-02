@@ -51,6 +51,7 @@ mod process;
 mod process_tree;
 mod profiles;
 mod protondb;
+mod recomp;
 mod remote_install;
 mod remote_play;
 mod resume;
@@ -485,6 +486,11 @@ pub fn run() {
             console_session::console_session_entry_plan,
             console_session::console_session_install_entry,
             console_session::console_session_uninstall_entry,
+            recomp::recomp_tool_status,
+            recomp::recomp_check,
+            recomp::recomp_build,
+            recomp::recomp_cancel,
+            recomp::recomp_register,
             commands::sunshine_status,
             commands::sunshine_preview,
             commands::sunshine_sync,

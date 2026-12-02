@@ -151,6 +151,11 @@ pub struct RecompToolchain {
     /// `builder` (documented CLI), `launcher` (GUI only) or
     /// `runtime-extract` (assets extracted on first run).
     pub kind: String,
+    /// Binary names to look for before running `check`/`build`: the desktop
+    /// tries them in a user-configured folder, then on `PATH`. A `cli` entry
+    /// must declare at least one name so detection is data-driven.
+    #[serde(default)]
+    pub detect: Vec<String>,
     /// Support-check command; `{game}` is replaced by the dump path.
     #[serde(default)]
     pub check: Vec<String>,
@@ -458,6 +463,11 @@ pub fn validate(catalog: &RecompCatalog) -> Result<(), Vec<String>> {
                 "{label}: automation cli needs both check and build commands"
             ));
         }
+        if entry.automation == "cli" && entry.toolchain.detect.is_empty() {
+            problems.push(format!(
+                "{label}: automation cli needs a toolchain.detect name"
+            ));
+        }
     }
 
     if problems.is_empty() {
@@ -508,14 +518,16 @@ fn validate_toolchain(label: &str, toolchain: &RecompToolchain, problems: &mut V
             toolchain.kind
         ));
     }
-    for (name, command) in [("check", &toolchain.check), ("build", &toolchain.build)] {
+    for (name, command) in [
+        ("detect", &toolchain.detect),
+        ("check", &toolchain.check),
+        ("build", &toolchain.build),
+    ] {
         if command
             .iter()
             .any(|token| token.trim().is_empty() || token.contains(char::is_whitespace))
         {
-            problems.push(format!(
-                "{label}: {name} command has an empty or spaced token"
-            ));
+            problems.push(format!("{label}: {name} has an empty or spaced token"));
         }
     }
     if toolchain.kind == "builder" && (toolchain.check.is_empty() || toolchain.build.is_empty()) {
@@ -591,6 +603,7 @@ mod tests {
         let mut broken = catalog().clone();
         broken.entries[0].toolchain.check.push(String::new());
         broken.entries[0].toolchain.build.clear();
+        broken.entries[0].toolchain.detect.clear();
         broken.entries[1].id = broken.entries[0].id.clone();
         broken.entries[2].match_rule = RecompMatchRule::default();
         broken.entries[2].automation = "magic".to_string();
@@ -624,6 +637,32 @@ mod tests {
             problems
                 .iter()
                 .any(|problem| problem.contains("automation cli needs")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("toolchain.detect")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn the_cli_entry_declares_the_builder_to_detect() {
+        let longshot = catalog()
+            .entries
+            .iter()
+            .find(|entry| entry.id == "longshot-oot-switch2")
+            .expect("the Longshot entry");
+        assert_eq!(longshot.toolchain.detect, ["longshot-builder"]);
+
+        let mut broken = catalog().clone();
+        broken.entries[0].toolchain.detect = vec!["long shot".to_string()];
+        let problems = validate(&broken).expect_err("a spaced detect name is rejected");
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("detect has an empty or spaced token")),
             "{problems:?}"
         );
     }

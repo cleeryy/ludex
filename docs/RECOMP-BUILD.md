@@ -1,11 +1,21 @@
 # Recomp build: from the user's dump to a native port
 
-Frozen design, not implemented (2026-12-02). Companion to
+Frozen design, v1 implemented for `cli` entries (2026-12-02). Companion to
 [`RECOMP.md`](RECOMP.md), which defines `kind = "recomp"`, `game_sources` and the
 prebuilt-release flow. This file freezes the other half: catalog entries whose
 port is built or set up locally, and the `automation` field in
 `crates/ludex-core/data/recomp-catalog.json`. **Entry** is one catalog row,
-**dump** the user's file, **tool** the binary Ludex downloads to build.
+**dump** the user's file, **tool** the builder binary the v1 desktop expects to
+already be installed.
+
+## 0. v1 scope: drive an installed builder
+
+v1 does **not** download, checksum-verify or install the builder. It drives a
+builder that is already present on the user's machine, detected through
+`toolchain.detect` in a user-configured path and then on `PATH` (or chosen by
+the user when detection fails). Nothing in the v1 build flow fetches a URL.
+Downloading and installing the builder is a later step; section 4 describes it
+as future work, not as v1 behaviour.
 
 ## 1. Capability model
 
@@ -22,8 +32,12 @@ port is built or set up locally, and the `automation` field in
 | the five N64 entries | `guide` | first-run asset extraction |
 
 `cli` is a claim about upstream, enforced in the catalog: `validate()` rejects
-an unknown value and a `cli` entry without both `toolchain.check` and
-`toolchain.build`. Schema version stays `1`; the field is additive.
+an unknown value, a `cli` entry without both `toolchain.check` and
+`toolchain.build`, and a `cli` entry without at least one `toolchain.detect`
+binary name. Detection is therefore data, not desktop code: the desktop tries
+each detected name in a user-configured folder, then on `PATH`. Schema version
+stays `1`; both fields are additive, so an older reader that ignores them still
+parses the file.
 
 ## 2. Only `cli` gets "Set up"
 
@@ -49,7 +63,12 @@ The builder runs on the user's machine and needs a local file path.
 The dump never leaves the machine: no upload, no server-side hash of the bytes,
 no copy into the app data dir.
 
-## 4. Download and trust
+## 4. Tool acquisition (later step; not v1)
+
+v1 stops at "the builder must already be installed". This section describes the
+download step that a later version may add; it is **not** part of the v1 code
+path. Until then a missing tool is reported as missing, with its detected names
+and the configured-path/PATH search, and the build refuses to start.
 
 - Resolve the tool through the release API of `project.host`/`project.repo`,
   at the tag the entry pins. No mirror, no third-party index, no URL from a note.
@@ -65,8 +84,10 @@ no copy into the app data dir.
 
 ## 5. Output and registration
 
-- Build root: `<app data>/recomp/<entry-id>/<game-id>/`, staged then renamed
-  atomically on success. On Linux the app data dir is
+- Build root: `<app data>/recomp/<entry-id>/<game-id>/`. v1 creates it and
+  writes into it directly; a failed build leaves a partial folder the user can
+  inspect or delete. The staged-then-renamed swap belongs to the rebuild path
+  in section 6. On Linux the app data dir is
   `~/.local/share/cloud.cleeryy.ludex`.
 - `<game-id>` is the server game id of the scanned dump; a dump outside every
   server root uses a stable negative local id, the rule launcher imports use.

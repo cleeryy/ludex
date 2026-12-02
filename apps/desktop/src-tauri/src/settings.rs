@@ -327,6 +327,12 @@ pub struct LocalSettings {
     pub compat_proton_path: String,
     /// `wine` override for the compatibility scan (#90). Empty = detect.
     pub compat_wine_path: String,
+    /// Recomp builder override, keyed by catalog entry id (`longshot-oot-switch2`).
+    /// The value is the binary or its folder; when it does not resolve, the
+    /// desktop falls back to the entry's `toolchain.detect` names on `PATH`.
+    /// v1 never downloads the builder (docs/RECOMP-BUILD.md).
+    #[serde(default)]
+    pub recomp_tool_paths: std::collections::BTreeMap<String, String>,
     /// Launch mode new games start with on Linux (#89).
     pub default_launch_mode: LaunchMode,
     /// Global audio output override (#289). Empty follows the sound server's
@@ -854,6 +860,7 @@ impl Default for LocalSettings {
             compat_umu_path: String::new(),
             compat_proton_path: String::new(),
             compat_wine_path: String::new(),
+            recomp_tool_paths: std::collections::BTreeMap::new(),
             default_launch_mode: LaunchMode::Auto,
             audio_default_sink: String::new(),
             ludusavi_manifest_path: String::new(),
@@ -1017,6 +1024,11 @@ impl LocalSettings {
         self.compat_umu_path = self.compat_umu_path.trim().to_string();
         self.compat_proton_path = self.compat_proton_path.trim().to_string();
         self.compat_wine_path = self.compat_wine_path.trim().to_string();
+        self.recomp_tool_paths = std::mem::take(&mut self.recomp_tool_paths)
+            .into_iter()
+            .map(|(entry, path)| (entry.trim().to_string(), path.trim().to_string()))
+            .filter(|(entry, path)| !entry.is_empty() && !path.is_empty())
+            .collect();
         self.ludusavi_manifest_path = self.ludusavi_manifest_path.trim().to_string();
         self.ludusavi_binary = self.ludusavi_binary.trim().to_string();
         self.ludusavi_manifest_url = self
