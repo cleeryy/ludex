@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -9,11 +9,15 @@ import type { ControllerProfile, GameDetail, GameSummary, InstalledGame } from "
 import { ArtPlate, GameCover } from "@/components/art/cover";
 import { Glyph } from "@/components/big-picture/glyphs";
 import { useInputScope } from "@/components/console/input/input-provider";
+import { revealFocus } from "@/components/console/input/focus-scroll";
 import { wrapIndex } from "@/components/big-picture/system-zones";
 
 export type ConsoleGameTab = "overview" | "saves" | "artwork" | "controller";
 
 const TABS: readonly ConsoleGameTab[] = ["overview", "saves", "artwork", "controller"];
+
+/** The one control wearing the ring right now (set by the render below). */
+const FOCUS_MARK = "[data-gamepad-focus='true']";
 
 function tabLabel(tab: ConsoleGameTab): string {
   switch (tab) {
@@ -67,6 +71,31 @@ export function ConsoleGameSurface({
   const [focusArea, setFocusArea] = useState<"actions" | "tabs">("actions");
   const [actionIndex, setActionIndex] = useState(0);
 
+  /**
+   * The page is taller than a 720p viewport, and the ring only ever
+   * visits two places on it. The scroller is the surface itself; a Down that
+   * has nowhere left to send the ring scrolls the page instead, which is how
+   * the bottom panel (Version / Size) becomes reachable without a wheel.
+   */
+  const pageRef = useRef<HTMLElement>(null);
+
+  const stepPage = (direction: 1 | -1) => {
+    const page = pageRef.current;
+    if (!page) return;
+    const max = Math.max(0, page.scrollHeight - page.clientHeight);
+    const step = Math.max(1, Math.round(page.clientHeight * 0.5));
+    page.scrollTop = Math.min(max, Math.max(0, page.scrollTop + direction * step));
+    // A step must never push the ring out of its band; the reveal pulls the
+    // page back to the edge the ring is allowed to reach.
+    revealFocus(page.querySelector<HTMLElement>(FOCUS_MARK));
+  };
+
+  // The ring moves through React state, not DOM focus, so nothing scrolls it
+  // into view by default. Every move reveals the marked control.
+  useEffect(() => {
+    revealFocus(pageRef.current?.querySelector<HTMLElement>(FOCUS_MARK) ?? null);
+  }, [focusArea, actionIndex, tab]);
+
   const savesQuery = useQuery({
     queryKey: qk.saves.forGame(game.id),
     queryFn: () => api.listSaves(game.id),
@@ -101,11 +130,13 @@ export function ConsoleGameSurface({
         return;
       }
       if (action === "down") {
-        setFocusArea("tabs");
+        if (focusArea === "tabs") stepPage(1);
+        else setFocusArea("tabs");
         return;
       }
       if (action === "up") {
-        setFocusArea("actions");
+        if (focusArea === "tabs") setFocusArea("actions");
+        else stepPage(-1);
         return;
       }
       if (action === "left" || action === "right") {
@@ -134,12 +165,14 @@ export function ConsoleGameSurface({
       }
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        setFocusArea("tabs");
+        if (focusArea === "tabs") stepPage(1);
+        else setFocusArea("tabs");
         return true;
       }
       if (event.key === "ArrowUp") {
         event.preventDefault();
-        setFocusArea("actions");
+        if (focusArea === "tabs") setFocusArea("actions");
+        else stepPage(-1);
         return true;
       }
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
@@ -173,6 +206,7 @@ export function ConsoleGameSurface({
 
   return (
     <section
+      ref={pageRef}
       className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-8"
       aria-label={game.title}
       data-console-game={game.id}

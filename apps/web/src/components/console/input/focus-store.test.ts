@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 
-import { captureFocus, restoreFocus } from "@/components/console/input/focus-store";
+import { captureFocus, restoreFocus, setFocusMark } from "@/components/console/input/focus-store";
 import { applyGamepadFocus } from "@/lib/gamepad-core";
 
 /**
@@ -69,5 +69,66 @@ describe("focus restore", () => {
     intent.setAttribute("data-gamepad-focus", "true");
     expect(restoreFocus(snapshot)).toBe(false);
     expect(intent.hasAttribute("data-gamepad-focus")).toBe(true);
+  });
+});
+
+/**
+ * A ring that is painted outside its scroller no longer exists for the
+ * player. Every writer that moves the mark must scroll the row back in.
+ */
+describe("focus reveal", () => {
+  function stubRect(element: HTMLElement, top: number, bottom: number, left: number, right: number) {
+    element.getBoundingClientRect = () =>
+      ({
+        top,
+        bottom,
+        left,
+        right,
+        width: right - left,
+        height: bottom - top,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  }
+
+  function scroller(): HTMLDivElement {
+    const element = document.createElement("div");
+    element.style.overflowY = "auto";
+    document.body.appendChild(element);
+    stubRect(element, 206, 570, 0, 1280);
+    Object.defineProperty(element, "clientHeight", { value: 364, configurable: true });
+    Object.defineProperty(element, "scrollHeight", { value: 626, configurable: true });
+    Object.defineProperty(element, "clientWidth", { value: 1280, configurable: true });
+    Object.defineProperty(element, "scrollWidth", { value: 1280, configurable: true });
+    return element;
+  }
+
+  function nearBottomRow(parent: HTMLElement): HTMLButtonElement {
+    const element = button("Test pulse");
+    parent.appendChild(element);
+    // The audit's measured row: 739..824, under a scroller that ends at 570.
+    stubRect(element, 739, 824, 64, 1216);
+    return element;
+  }
+
+  it("scrolls the row into its container when the mark moves", () => {
+    const container = scroller();
+    const target = nearBottomRow(container);
+
+    expect(setFocusMark(target)).toBe(true);
+    expect(document.activeElement).toBe(target);
+    expect(container.scrollTop).toBe(824 - (570 - 6));
+  });
+
+  it("scrolls the target back when a scope pops", () => {
+    const container = scroller();
+    const target = nearBottomRow(container);
+    applyGamepadFocus([target], 0);
+    const snapshot = captureFocus();
+    container.scrollTop = 0;
+
+    expect(restoreFocus(snapshot)).toBe(true);
+    expect(container.scrollTop).toBe(824 - (570 - 6));
   });
 });

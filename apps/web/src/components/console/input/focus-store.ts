@@ -7,8 +7,16 @@
  * snapshot is taken when the scope is pushed and applied when it is popped,
  * which is what makes B land on the game the player left.
  *
+ * Every move here also reveals the ring (console audit 2026-12, finding 1):
+ * `focus({ preventScroll })` leaves a row below the fold exactly where it was,
+ * which is how the last Quick actions row and the Settings footer were lost at
+ * 720p. The reveal is the one place that answers "is the ring on screen?" —
+ * see `focus-scroll.ts`.
+ *
  * Pure DOM helpers, no React: the provider calls them, the tests call them.
  */
+
+import { revealFocus } from "@/components/console/input/focus-scroll";
 
 export interface FocusSnapshot {
   /** The element that had DOM focus or wore the gamepad ring. */
@@ -71,6 +79,7 @@ export function restoreFocus(
   } catch {
     return false;
   }
+  revealFocus(target, { doc });
   return true;
 }
 
@@ -78,6 +87,10 @@ export function restoreFocus(
  * Single focus-mark owner (#267): move the gamepad focus ring to `target`,
  * clearing any stale mark across the document first. Surfaces never run
  * ad-hoc `querySelectorAll("[data-gamepad-focus]")` loops themselves.
+ *
+ * The mark is always revealed: a ring painted outside its scroller is
+ * not a ring. A caller that keeps DOM focus elsewhere (the search input) still
+ * gets its highlighted row brought into view.
  */
 export function setFocusMark(
   target: HTMLElement | null,
@@ -94,6 +107,7 @@ export function setFocusMark(
       return false;
     }
   }
+  revealFocus(target, { doc });
   return true;
 }
 
