@@ -16,10 +16,12 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use ludex_core::save_conflict::{
     conflict_label, decide, ConflictReason, SaveDecision, SaveSide, SaveSideKind,
 };
+use std::collections::{HashMap, HashSet};
 use tokio_util::io::ReaderStream;
 use utoipa::openapi::HttpMethod;
 
@@ -29,14 +31,15 @@ use crate::auth::AuthUser;
 use crate::db;
 use crate::error::ApiError;
 use crate::events::Event;
-use crate::extract::{ApiPath, MultipartBody};
+use crate::extract::{ApiPath, ApiQuery, MultipartBody, OptionalJsonBody};
 use crate::media::content_disposition;
 use crate::models::{
-    PruneSavesRequest, RestoreSnapshotRequest, RestoreSnapshotResponse, SaveConflictView,
-    SaveHistory, SavePolicyView, SavePruneReport, SaveRestoreReceipt, SaveRestoreReceiptRow,
-    SaveSnapshot, SaveSnapshotRow,
+    BatchSaveDeleteResponse, BatchSaveIds, GlobalSave, GlobalSavePage, PromoteSnapshotRequest,
+    PromoteSnapshotResponse, PruneSavesRequest, RestoreSnapshotRequest, RestoreSnapshotResponse,
+    SaveConflictView, SaveHistory, SavePolicyView, SavePruneReport, SaveRestoreReceipt,
+    SaveRestoreReceiptRow, SaveSnapshot, SaveSnapshotRow,
 };
-use crate::openapi::{body, ok, route, Auth, Payload, RouteDoc};
+use crate::openapi::{body, ok, query, route, Auth, Payload, RouteDoc};
 use crate::saves::{self, PendingSave, SaveError};
 use crate::state::AppState;
 
@@ -52,6 +55,15 @@ const MAX_PRUNE_KEEP: i64 = 50;
 /// History page sizes (#295); snapshots per game stay small in practice.
 const HISTORY_SNAPSHOT_LIMIT: i64 = 100;
 const HISTORY_RECEIPT_LIMIT: i64 = 50;
+
+/// Global save list paging (`GET /api/saves`).
+const GLOBAL_SAVE_LIMIT_DEFAULT: i64 = 50;
+const GLOBAL_SAVE_LIMIT_MAX: i64 = 100;
+/// Batch delete accepts at most this many ids per call.
+const BATCH_DELETE_MAX: usize = 100;
+/// Archive accepts at most this many snapshots, and this many bytes in total.
+const ARCHIVE_SNAPSHOT_MAX: usize = 50;
+const ARCHIVE_BYTES_MAX: i64 = 8 * 1024 * 1024 * 1024;
 
 /// A device clock may not be more than one day off; larger reports are
 /// clamped rather than trusted.
@@ -89,6 +101,10 @@ pub fn router(max_upload_bytes: u64) -> Router<AppState> {
         .route("/saves/{id}/download", get(download))
         .route("/saves/{id}/restore", post(restore))
         .route("/saves/{id}", delete(delete_snapshot))
+        .route("/saves", get(list_global))
+        .route("/saves/delete", post(batch_delete))
+        .route("/saves/archive", post(archive))
+        .route("/saves/{id}/promote", post(promote).delete(unpromote))
 }
 
 async fn list(
@@ -737,6 +753,8 @@ async fn delete_snapshot(
 ///
 /// Rules, in order:
 /// - pinned snapshots are restore points and are never removed;
+/// - the snapshot named by `save_primary` is the user's chosen save and is
+///   never removed, even if its pin flag was cleared;
 /// - the newest snapshot of the game is the last known-good copy and stays
 ///   even when it is neither pinned nor inside the keep window;
 /// - only automatic snapshots are candidates, so manual uploads are safe;
@@ -782,13 +800,28 @@ async fn prune_snapshots(
     };
 
     let total = i64::try_from(rows.len()).unwrap_or(i64::MAX);
-    let protected = i64::try_from(rows.iter().filter(|(_, _, _, pinned)| *pinned != 0).count())
-        .unwrap_or(i64::MAX);
+    // The chosen save is protected on its own, not only through `pinned`: a
+    // pointer whose pin flag was cleared must still survive retention.
+    let promoted = db::query_scalar::<Option<i64>>(
+        "SELECT snapshot_id FROM save_primary WHERE user_id = ? AND game_id = ?",
+    )
+    .bind(user_id)
+    .bind(game_id)
+    .fetch_optional(&state.core.pool)
+    .await
+    .ok()
+    .flatten()
+    .flatten();
+    let protected_count = rows
+        .iter()
+        .filter(|(id, _, _, pinned)| *pinned != 0 || promoted == Some(*id))
+        .count();
+    let protected = i64::try_from(protected_count).unwrap_or(i64::MAX);
 
     let mut auto_seen = 0i64;
     let mut stale = Vec::new();
     for (id, file_name, source, pinned) in rows {
-        if source != "auto" || pinned != 0 {
+        if source != "auto" || pinned != 0 || promoted == Some(id) {
             continue;
         }
         // The newest automatic snapshot counts toward the window first, so a
@@ -885,6 +918,12 @@ fn device_name(meta: &UploadMetadata) -> Option<&str> {
     meta.device_label.as_deref().or(meta.device_id.as_deref())
 }
 
+/// The snapshot a sync should treat as the current save of a game.
+///
+/// The `save_primary` pointer wins over `created_at`: the user chose it from
+/// the save manager, so a later upload must be compared against that row. The
+/// pointer is only honoured for conflict-free snapshots; a pointer left on a
+/// losing conflict copy falls back to the newest normal snapshot.
 async fn latest_snapshot(
     state: &AppState,
     user_id: i64,
@@ -894,8 +933,18 @@ async fn latest_snapshot(
         "SELECT {SNAPSHOT_COLUMNS}
          FROM save_snapshots
          WHERE user_id = ? AND game_id = ? AND conflict_of IS NULL
-         ORDER BY created_at DESC, id DESC LIMIT 1"
+         ORDER BY CASE
+             WHEN id = (
+                 SELECT snapshot_id FROM save_primary
+                 WHERE user_id = ? AND game_id = ?
+             ) THEN 0
+             ELSE 1
+         END,
+         created_at DESC, id DESC
+         LIMIT 1"
     ))
+    .bind(user_id)
+    .bind(game_id)
     .bind(user_id)
     .bind(game_id)
     .fetch_optional(&state.core.pool)
@@ -1208,6 +1257,775 @@ async fn history(
     }))
 }
 
+/* --------------------------------------------------------------- global list */
+
+/// Query string of `GET /api/saves`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GlobalSavesQuery {
+    game_id: Option<i64>,
+    q: Option<String>,
+    source: Option<String>,
+    pinned: Option<String>,
+    conflict: Option<String>,
+    sort: Option<String>,
+    cursor: Option<String>,
+    limit: Option<i64>,
+}
+
+/// Order of the global save list; the keyset cursor follows the active order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GlobalSaveSort {
+    CreatedDesc,
+    CreatedAsc,
+    SizeDesc,
+}
+
+impl GlobalSaveSort {
+    fn parse(raw: Option<&str>) -> Result<Self, ApiError> {
+        match raw.map(str::trim).filter(|value| !value.is_empty()) {
+            None | Some("created_desc") => Ok(Self::CreatedDesc),
+            Some("created_asc") => Ok(Self::CreatedAsc),
+            Some("size_desc") => Ok(Self::SizeDesc),
+            Some(_) => Err(ApiError::bad_request(
+                "invalid_sort",
+                "sort must be 'created_desc', 'created_asc' or 'size_desc'",
+            )),
+        }
+    }
+
+    /// Short tag stored in the cursor, so a cursor cannot cross sorts.
+    fn tag(self) -> &'static str {
+        match self {
+            Self::CreatedDesc => "cd",
+            Self::CreatedAsc => "ca",
+            Self::SizeDesc => "sz",
+        }
+    }
+
+    fn order_by(self) -> &'static str {
+        match self {
+            Self::CreatedDesc => "s.created_at DESC, s.id DESC",
+            Self::CreatedAsc => "s.created_at ASC, s.id ASC",
+            Self::SizeDesc => "s.size DESC, s.id DESC",
+        }
+    }
+}
+
+/// Predicate matching snapshots named by an open conflict.
+const OPEN_CONFLICT_EXISTS: &str = "EXISTS (
+    SELECT 1 FROM save_conflicts c
+    WHERE c.user_id = s.user_id AND c.status = 'open'
+      AND (c.existing_snapshot_id = s.id OR c.candidate_snapshot_id = s.id)
+)";
+
+/// Columns of the global save list, joined with the game title and the last
+/// known device label. `device_id` is the snapshot's own value; `device_label`
+/// falls back to it when the device row has no label.
+const GLOBAL_SAVE_SELECT: &str = "SELECT s.id, s.game_id, g.title AS game_title,
+        s.version_id, s.label, s.file_name, s.size, s.sha256, s.created_at,
+        s.source, s.device_id, d.label AS device_label, s.pinned,
+        s.client_mtime, s.clock_offset_secs, s.save_seq, s.conflict_of
+     FROM save_snapshots s
+     JOIN games g ON g.id = s.game_id
+     LEFT JOIN save_devices d ON d.user_id = s.user_id AND d.device_id = s.device_id";
+
+/// One row of [`GLOBAL_SAVE_SELECT`].
+#[derive(Debug, sqlx::FromRow)]
+struct GlobalSaveRow {
+    id: i64,
+    game_id: i64,
+    game_title: String,
+    version_id: Option<i64>,
+    label: String,
+    file_name: String,
+    size: i64,
+    sha256: String,
+    created_at: String,
+    source: String,
+    device_id: Option<String>,
+    device_label: Option<String>,
+    pinned: i64,
+    client_mtime: Option<String>,
+    clock_offset_secs: i64,
+    save_seq: Option<i64>,
+    conflict_of: Option<i64>,
+}
+
+/// `?, ?, …` for a dynamic `IN` list.
+fn placeholders(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
+
+/// Lowercased `%needle%` LIKE pattern with wildcards escaped (`ESCAPE '\'`).
+fn like_contains(raw: &str) -> String {
+    let mut pattern = String::with_capacity(raw.len() + 8);
+    pattern.push('%');
+    for character in raw.to_lowercase().chars() {
+        if matches!(character, '%' | '_' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    pattern.push('%');
+    pattern
+}
+
+/// Ids in request order, duplicates removed.
+fn unique_ids(ids: &[i64]) -> Vec<i64> {
+    let mut seen = HashSet::new();
+    ids.iter().copied().filter(|id| seen.insert(*id)).collect()
+}
+
+fn encode_cursor(sort: GlobalSaveSort, row: &GlobalSaveRow) -> String {
+    let raw = match sort {
+        GlobalSaveSort::SizeDesc => format!("{}|{}|{}", sort.tag(), row.size, row.id),
+        _ => format!("{}|{}|{}", sort.tag(), row.created_at, row.id),
+    };
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)
+}
+
+/// Decodes a cursor and checks it belongs to the requested sort.
+fn decode_cursor(raw: &str, sort: GlobalSaveSort) -> Result<(String, i64), ApiError> {
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(raw.trim())
+        .map_err(|_| ApiError::bad_request("invalid_cursor", "The cursor is invalid"))?;
+    let decoded = String::from_utf8(bytes)
+        .map_err(|_| ApiError::bad_request("invalid_cursor", "The cursor is invalid"))?;
+    let mut parts = decoded.splitn(3, '|');
+    let tag = parts.next().unwrap_or_default();
+    let key = parts.next().unwrap_or_default();
+    let id = parts.next().and_then(|value| value.parse::<i64>().ok());
+    match id {
+        Some(id) if tag == sort.tag() && !key.is_empty() => Ok((key.to_string(), id)),
+        _ => Err(ApiError::bad_request(
+            "invalid_cursor",
+            "The cursor is invalid",
+        )),
+    }
+}
+
+/// Cross-game save list (`GET /api/saves`).
+///
+/// Keyset pagination only: the cursor is the last row's sort key plus id, and
+/// the query never runs `COUNT` or `OFFSET`. Every row is scoped to the caller.
+async fn list_global(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ApiQuery(query): ApiQuery<GlobalSavesQuery>,
+) -> Result<Json<GlobalSavePage>, ApiError> {
+    let sort = GlobalSaveSort::parse(query.sort.as_deref())?;
+    let limit = query
+        .limit
+        .unwrap_or(GLOBAL_SAVE_LIMIT_DEFAULT)
+        .clamp(1, GLOBAL_SAVE_LIMIT_MAX);
+
+    let mut clauses = vec!["s.user_id = ?".to_string()];
+    let mut binds = vec![db::DbValue::Int(user.id)];
+
+    if let Some(game_id) = query.game_id {
+        clauses.push("s.game_id = ?".to_string());
+        binds.push(db::DbValue::Int(game_id));
+    }
+
+    if let Some(needle) = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        clauses.push(
+            "(LOWER(g.title) LIKE ? ESCAPE '\\' OR LOWER(s.label) LIKE ? ESCAPE '\\')".to_string(),
+        );
+        let pattern = like_contains(needle);
+        binds.push(db::DbValue::Text(pattern.clone()));
+        binds.push(db::DbValue::Text(pattern));
+    }
+
+    if let Some(source) = query
+        .source
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        if source != "manual" && source != "auto" {
+            return Err(ApiError::bad_request(
+                "invalid_source",
+                "source must be 'manual' or 'auto'",
+            ));
+        }
+        clauses.push("s.source = ?".to_string());
+        binds.push(db::DbValue::Text(source.to_string()));
+    }
+
+    match query
+        .pinned
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => {}
+        Some(value @ ("true" | "false")) => {
+            clauses.push(if value == "true" {
+                "s.pinned = 1".to_string()
+            } else {
+                "s.pinned = 0".to_string()
+            });
+        }
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_pinned",
+                "pinned must be 'true' or 'false'",
+            ))
+        }
+    }
+
+    match query
+        .conflict
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => {}
+        Some("open") => clauses.push(OPEN_CONFLICT_EXISTS.to_string()),
+        Some("none") => clauses.push(format!("NOT {OPEN_CONFLICT_EXISTS}")),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_conflict",
+                "conflict must be 'open' or 'none'",
+            ))
+        }
+    }
+
+    if let Some(raw) = query
+        .cursor
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        let (key, id) = decode_cursor(raw, sort)?;
+        match sort {
+            GlobalSaveSort::CreatedDesc => {
+                clauses.push("(s.created_at < ? OR (s.created_at = ? AND s.id < ?))".to_string());
+                binds.push(db::DbValue::Text(key.clone()));
+                binds.push(db::DbValue::Text(key));
+                binds.push(db::DbValue::Int(id));
+            }
+            GlobalSaveSort::CreatedAsc => {
+                clauses.push("(s.created_at > ? OR (s.created_at = ? AND s.id > ?))".to_string());
+                binds.push(db::DbValue::Text(key.clone()));
+                binds.push(db::DbValue::Text(key));
+                binds.push(db::DbValue::Int(id));
+            }
+            GlobalSaveSort::SizeDesc => {
+                let size = key.parse::<i64>().map_err(|_| {
+                    ApiError::bad_request("invalid_cursor", "The cursor is invalid")
+                })?;
+                clauses.push("(s.size < ? OR (s.size = ? AND s.id < ?))".to_string());
+                binds.push(db::DbValue::Int(size));
+                binds.push(db::DbValue::Int(size));
+                binds.push(db::DbValue::Int(id));
+            }
+        }
+    }
+
+    let sql = format!(
+        "{GLOBAL_SAVE_SELECT} WHERE {} ORDER BY {} LIMIT ?",
+        clauses.join(" AND "),
+        sort.order_by()
+    );
+    binds.push(db::DbValue::Int(limit + 1));
+    let statement = binds
+        .into_iter()
+        .fold(db::query_as::<GlobalSaveRow>(&sql), |statement, value| {
+            statement.dyn_bind(value)
+        });
+    let mut rows = statement
+        .fetch_all(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?;
+
+    let take = usize::try_from(limit).unwrap_or(usize::MAX);
+    let has_more = rows.len() > take;
+    rows.truncate(take);
+    let next_cursor = if has_more {
+        rows.last().map(|row| encode_cursor(sort, row))
+    } else {
+        None
+    };
+
+    let items = enrich_global_saves(&state, user.id, rows).await?;
+    Ok(Json(GlobalSavePage { items, next_cursor }))
+}
+
+/// Adds the per-game flags (`isLatest`, `isPrimary`) and the open conflict id
+/// to one page of the global list.
+///
+/// Three small lookups over the page's game/snapshot ids instead of a window
+/// over the whole table: the page is capped at 100 rows, and `isLatest` must
+/// consider every snapshot of a game, not only the ones on this page.
+async fn enrich_global_saves(
+    state: &AppState,
+    user_id: i64,
+    rows: Vec<GlobalSaveRow>,
+) -> Result<Vec<GlobalSave>, ApiError> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut game_ids: Vec<i64> = rows.iter().map(|row| row.game_id).collect();
+    game_ids.sort_unstable();
+    game_ids.dedup();
+    let mut snapshot_ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+    snapshot_ids.sort_unstable();
+    snapshot_ids.dedup();
+    let game_marks = placeholders(game_ids.len());
+    let snapshot_marks = placeholders(snapshot_ids.len());
+
+    // Pointer targets that still point at a normal (conflict-free) snapshot.
+    let sql = format!(
+        "SELECT p.game_id, p.snapshot_id
+         FROM save_primary p
+         JOIN save_snapshots ps ON ps.id = p.snapshot_id
+         WHERE p.user_id = ? AND ps.conflict_of IS NULL
+           AND p.game_id IN ({game_marks})"
+    );
+    let mut binds = vec![db::DbValue::Int(user_id)];
+    binds.extend(game_ids.iter().copied().map(db::DbValue::Int));
+    let statement = binds
+        .into_iter()
+        .fold(db::query_as::<(i64, i64)>(&sql), |statement, value| {
+            statement.dyn_bind(value)
+        });
+    let mut primary: HashMap<i64, i64> = statement
+        .fetch_all(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .collect();
+
+    // Every pointer, including one left on a conflict copy, for `isPrimary`.
+    let sql = format!(
+        "SELECT game_id, snapshot_id FROM save_primary
+         WHERE user_id = ? AND snapshot_id IS NOT NULL
+           AND game_id IN ({game_marks})"
+    );
+    let mut binds = vec![db::DbValue::Int(user_id)];
+    binds.extend(game_ids.iter().copied().map(db::DbValue::Int));
+    let statement = binds
+        .into_iter()
+        .fold(db::query_as::<(i64, i64)>(&sql), |statement, value| {
+            statement.dyn_bind(value)
+        });
+    let primary_any: HashMap<i64, i64> = statement
+        .fetch_all(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .collect();
+
+    // Newest conflict-free snapshot of each game, before the pointer override.
+    let sql = format!(
+        "SELECT game_id, id FROM (
+             SELECT game_id, id,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY game_id ORDER BY created_at DESC, id DESC
+                    ) AS rn
+             FROM save_snapshots
+             WHERE user_id = ? AND conflict_of IS NULL
+               AND game_id IN ({game_marks})
+         ) ranked
+         WHERE rn = 1"
+    );
+    let mut binds = vec![db::DbValue::Int(user_id)];
+    binds.extend(game_ids.iter().copied().map(db::DbValue::Int));
+    let statement = binds
+        .into_iter()
+        .fold(db::query_as::<(i64, i64)>(&sql), |statement, value| {
+            statement.dyn_bind(value)
+        });
+    let mut latest: HashMap<i64, i64> = statement
+        .fetch_all(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?
+        .into_iter()
+        .collect();
+    latest.extend(primary.drain());
+
+    let sql = format!(
+        "SELECT id, existing_snapshot_id, candidate_snapshot_id
+         FROM save_conflicts
+         WHERE user_id = ? AND status = 'open'
+           AND (existing_snapshot_id IN ({snapshot_marks})
+                OR candidate_snapshot_id IN ({snapshot_marks}))
+         ORDER BY id ASC"
+    );
+    let mut binds = vec![db::DbValue::Int(user_id)];
+    binds.extend(snapshot_ids.iter().copied().map(db::DbValue::Int));
+    binds.extend(snapshot_ids.iter().copied().map(db::DbValue::Int));
+    let statement = binds
+        .into_iter()
+        .fold(db::query_as::<(i64, i64, i64)>(&sql), |statement, value| {
+            statement.dyn_bind(value)
+        });
+    let mut conflicts: HashMap<i64, i64> = HashMap::new();
+    for (conflict_id, existing_id, candidate_id) in statement
+        .fetch_all(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?
+    {
+        conflicts.entry(existing_id).or_insert(conflict_id);
+        conflicts.entry(candidate_id).or_insert(conflict_id);
+    }
+
+    Ok(rows
+        .into_iter()
+        .map(|row| GlobalSave {
+            id: row.id,
+            game_id: row.game_id,
+            game_title: row.game_title,
+            version_id: row.version_id,
+            label: row.label,
+            file_name: row.file_name,
+            size: row.size,
+            sha256: row.sha256,
+            created_at: db::parse_time(&row.created_at).unwrap_or_else(Utc::now),
+            source: row.source,
+            device_id: row.device_id.clone(),
+            device_label: row.device_label.clone().or(row.device_id),
+            pinned: row.pinned != 0,
+            client_mtime: row.client_mtime.as_deref().and_then(db::parse_time),
+            clock_offset_secs: row.clock_offset_secs,
+            save_seq: row.save_seq,
+            conflict_of: row.conflict_of,
+            is_latest: latest.get(&row.game_id) == Some(&row.id),
+            is_primary: primary_any.get(&row.game_id) == Some(&row.id),
+            open_conflict_id: conflicts.get(&row.id).copied(),
+        })
+        .collect())
+}
+
+/* ------------------------------------------------------- promote / unpromote */
+
+/// Sets the per-game `save_primary` pointer to this snapshot and pins it.
+///
+/// Repeated calls are idempotent: promoting the snapshot that already holds
+/// the pointer keeps the original `promotedAt`. The pointer is cosmetic except
+/// for [`latest_snapshot`], which prefers it over `created_at`.
+async fn promote(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<i64>,
+    OptionalJsonBody(request): OptionalJsonBody<PromoteSnapshotRequest>,
+) -> Result<Json<PromoteSnapshotResponse>, ApiError> {
+    user.require_scope(Scope::Write)?;
+    let row = fetch_snapshot(&state, id).await?;
+    ensure_access(&user, &row)?;
+
+    let device_id = request
+        .and_then(|request| request.device_id)
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    if let Some(device_id) = device_id.as_deref() {
+        validate_device_value(device_id, "invalid_device_id")?;
+    }
+
+    let now = db::db_time(db::now());
+    db::query(
+        "INSERT INTO save_primary (user_id, game_id, snapshot_id, promoted_at, device_id)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, game_id) DO UPDATE SET
+             snapshot_id = excluded.snapshot_id,
+             promoted_at = CASE
+                 WHEN save_primary.snapshot_id = excluded.snapshot_id
+                 THEN save_primary.promoted_at
+                 ELSE excluded.promoted_at
+             END,
+             device_id = CASE
+                 WHEN save_primary.snapshot_id = excluded.snapshot_id
+                 THEN save_primary.device_id
+                 ELSE excluded.device_id
+             END",
+    )
+    .bind(row.user_id)
+    .bind(row.game_id)
+    .bind(id)
+    .bind(&now)
+    .bind(device_id.as_deref())
+    .execute(&state.core.pool)
+    .await
+    .map_err(ApiError::from)?;
+
+    db::query("UPDATE save_snapshots SET pinned = 1 WHERE id = ?")
+        .bind(id)
+        .execute(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?;
+
+    let promoted_at = db::query_scalar::<Option<String>>(
+        "SELECT promoted_at FROM save_primary WHERE user_id = ? AND game_id = ?",
+    )
+    .bind(row.user_id)
+    .bind(row.game_id)
+    .fetch_optional(&state.core.pool)
+    .await
+    .map_err(ApiError::from)?
+    .flatten()
+    .and_then(|value| db::parse_time(&value))
+    .unwrap_or_else(Utc::now);
+
+    Ok(Json(PromoteSnapshotResponse {
+        game_id: row.game_id,
+        snapshot_id: id,
+        promoted_at,
+    }))
+}
+
+/// Clears the per-game pointer when it targets this snapshot. `pinned` is left
+/// untouched: the snapshot stays a restore point.
+async fn unpromote(
+    State(state): State<AppState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<i64>,
+) -> Result<StatusCode, ApiError> {
+    user.require_scope(Scope::Write)?;
+    let row = fetch_snapshot(&state, id).await?;
+    ensure_access(&user, &row)?;
+    db::query(
+        "DELETE FROM save_primary
+         WHERE user_id = ? AND game_id = ? AND snapshot_id = ?",
+    )
+    .bind(row.user_id)
+    .bind(row.game_id)
+    .bind(id)
+    .execute(&state.core.pool)
+    .await
+    .map_err(ApiError::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/* -------------------------------------------------------------- batch routes */
+
+/// Deletes several snapshots at once.
+///
+/// Every id is access-checked on its own; ids named by an open conflict are
+/// refused and reported in `blocked`, because both sides of a choice must stay
+/// until the user resolves it. The pointer is nulled before the row so the
+/// deletion never leaves a dangling `save_primary` target.
+async fn batch_delete(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(request): Json<BatchSaveIds>,
+) -> Result<Json<BatchSaveDeleteResponse>, ApiError> {
+    user.require_scope(Scope::Write)?;
+    if request.ids.len() > BATCH_DELETE_MAX {
+        return Err(ApiError::bad_request(
+            "too_many_ids",
+            format!("At most {BATCH_DELETE_MAX} snapshots can be deleted at once"),
+        ));
+    }
+
+    let mut deleted = Vec::new();
+    let mut missing = Vec::new();
+    let mut blocked = Vec::new();
+    for id in unique_ids(&request.ids) {
+        let Some(row) = fetch_snapshot_by_id(&state, id).await? else {
+            missing.push(id);
+            continue;
+        };
+        if ensure_access(&user, &row).is_err() {
+            missing.push(id);
+            continue;
+        }
+        let open_conflict = db::query_scalar::<i64>(
+            "SELECT id FROM save_conflicts
+             WHERE user_id = ? AND status = 'open'
+               AND (existing_snapshot_id = ? OR candidate_snapshot_id = ?)
+             LIMIT 1",
+        )
+        .bind(row.user_id)
+        .bind(id)
+        .bind(id)
+        .fetch_optional(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?;
+        if open_conflict.is_some() {
+            blocked.push(id);
+            continue;
+        }
+
+        db::query(
+            "UPDATE save_primary SET snapshot_id = NULL
+             WHERE user_id = ? AND game_id = ? AND snapshot_id = ?",
+        )
+        .bind(row.user_id)
+        .bind(row.game_id)
+        .bind(id)
+        .execute(&state.core.pool)
+        .await
+        .map_err(ApiError::from)?;
+
+        let outcome = db::query("DELETE FROM save_snapshots WHERE id = ? AND user_id = ?")
+            .bind(id)
+            .bind(row.user_id)
+            .execute(&state.core.pool)
+            .await
+            .map_err(ApiError::from)?;
+        if outcome.rows_affected() == 0 {
+            missing.push(id);
+            continue;
+        }
+
+        saves::delete_file(
+            &state.core.config.data_dir,
+            row.user_id,
+            row.game_id,
+            row.id,
+            &row.file_name,
+        )
+        .await;
+        state.core.events.emit(
+            Event::new(actions::SAVE_DELETED, user.actor())
+                .target("save", row.id.to_string())
+                .metadata(serde_json::json!({
+                    "snapshotId": row.id,
+                    "gameId": row.game_id,
+                    "ownerId": row.user_id,
+                    "fileName": row.file_name,
+                })),
+        );
+        deleted.push(id);
+    }
+
+    Ok(Json(BatchSaveDeleteResponse {
+        deleted,
+        missing,
+        blocked,
+    }))
+}
+
+/// Streams the selected snapshots as one zip archive.
+///
+/// The archive is generated on a blocking thread into a pipe and streamed as it
+/// is written, so no `Content-Length` is set and no full copy is held in memory
+/// or on disk. Entry names are `{gameId}/{snapshotId}-{fileName}`; the server
+/// never reads the archive contents.
+async fn archive(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(request): Json<BatchSaveIds>,
+) -> Result<Response, ApiError> {
+    let ids = unique_ids(&request.ids);
+    if ids.is_empty() {
+        return Err(ApiError::bad_request(
+            "invalid_ids",
+            "Select at least one snapshot",
+        ));
+    }
+    if ids.len() > ARCHIVE_SNAPSHOT_MAX {
+        return Err(ApiError::bad_request(
+            "too_many_ids",
+            format!("At most {ARCHIVE_SNAPSHOT_MAX} snapshots can be archived at once"),
+        ));
+    }
+
+    let mut rows = Vec::with_capacity(ids.len());
+    for id in ids {
+        let row = fetch_snapshot_by_id(&state, id)
+            .await?
+            .ok_or_else(|| ApiError::not_found("save_not_found", "Save snapshot not found"))?;
+        ensure_access(&user, &row)?;
+        rows.push(row);
+    }
+
+    let total = rows
+        .iter()
+        .try_fold(0_i64, |total, row| total.checked_add(row.size));
+    if total.is_none_or(|total| total > ARCHIVE_BYTES_MAX) {
+        return Err(ApiError::bad_request(
+            "archive_too_large",
+            "The selected snapshots exceed the 8 GiB archive limit",
+        ));
+    }
+
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let path = saves::snapshot_path(
+            &state.core.config.data_dir,
+            row.user_id,
+            row.game_id,
+            row.id,
+            &row.file_name,
+        )?;
+        match tokio::fs::metadata(&path).await {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(ApiError::not_found(
+                    "file_not_found",
+                    "The save archive is missing from disk",
+                ));
+            }
+            Err(error) => return Err(ApiError::from(error)),
+        }
+        let name = format!(
+            "{}/{}-{}",
+            row.game_id,
+            row.id,
+            saves::sanitize_file_name(&row.file_name)
+        );
+        entries.push((path, name));
+    }
+
+    let (reader, writer) = std::io::pipe().map_err(ApiError::from)?;
+    let task = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        let mut zip = zip::ZipWriter::new_stream(writer);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        for (path, name) in entries {
+            zip.start_file(name, options)?;
+            let mut file = std::fs::File::open(path)?;
+            std::io::copy(&mut file, &mut zip)?;
+        }
+        zip.finish()?;
+        Ok(())
+    });
+    // A client that disconnects breaks the pipe; log and let the task end.
+    tokio::spawn(async move {
+        match task.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(error = %error, "could not stream the save archive"),
+            Err(error) => tracing::warn!(error = %error, "save archive task failed"),
+        }
+    });
+
+    let file = tokio::fs::File::from_std(pipe_file(reader));
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/zip")
+        .header(
+            header::CONTENT_DISPOSITION,
+            "attachment; filename=\"ludex-saves.zip\"",
+        )
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .body(Body::from_stream(ReaderStream::new(file)))
+        .map_err(|_| ApiError::internal())
+}
+
+/// Wraps the read end of a `std::io::pipe` as a `File` so it can be streamed.
+fn pipe_file(reader: std::io::PipeReader) -> std::fs::File {
+    #[cfg(unix)]
+    {
+        std::fs::File::from(std::os::fd::OwnedFd::from(reader))
+    }
+    #[cfg(windows)]
+    {
+        std::fs::File::from(std::os::windows::io::OwnedHandle::from(reader))
+    }
+}
+
 /// Keeps only the newest `keep` automatic snapshots for one user and game.
 ///
 /// Same rules as [`prune_snapshots`]: pinned restore points, manual uploads and
@@ -1378,4 +2196,136 @@ pub(crate) const DOCS: &[RouteDoc] = &[
         ),
         204,
     ),
+    // Global save manager
+    query(
+        route(
+            HttpMethod::Get,
+            "/saves",
+            "Cloud saves",
+            "List saves across the library (keyset pagination)",
+            Auth::Session,
+            Payload::Schema("GlobalSavePage"),
+        ),
+        &[
+            ("gameId", "Only snapshots of this game"),
+            ("q", "Case-insensitive title or label contains"),
+            ("source", "'manual' or 'auto'"),
+            ("pinned", "'true' or 'false'"),
+            ("conflict", "'open' or 'none'"),
+            (
+                "sort",
+                "'created_desc' (default), 'created_asc' or 'size_desc'",
+            ),
+            ("cursor", "Opaque cursor from the previous page"),
+            ("limit", "Page size, default 50, max 100"),
+        ],
+    ),
+    body(
+        ok(
+            route(
+                HttpMethod::Post,
+                "/saves/delete",
+                "Cloud saves",
+                "Delete several snapshots; open-conflict members are refused",
+                Auth::Session,
+                Payload::Schema("BatchSaveDeleteResponse"),
+            ),
+            200,
+        ),
+        "BatchSaveIds",
+    ),
+    body(
+        ok(
+            route(
+                HttpMethod::Post,
+                "/saves/archive",
+                "Cloud saves",
+                "Stream several snapshots as one zip archive",
+                Auth::Session,
+                Payload::Binary,
+            ),
+            200,
+        ),
+        "BatchSaveIds",
+    ),
+    ok(
+        route(
+            HttpMethod::Post,
+            "/saves/{id}/promote",
+            "Cloud saves",
+            "Promote a snapshot to the per-game primary save",
+            Auth::Session,
+            Payload::Schema("PromoteSnapshotResponse"),
+        ),
+        200,
+    ),
+    ok(
+        route(
+            HttpMethod::Delete,
+            "/saves/{id}/promote",
+            "Cloud saves",
+            "Clear the per-game primary save pointer",
+            Auth::Session,
+            Payload::None,
+        ),
+        204,
+    ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn like_contains_escapes_wildcards() {
+        assert_eq!(like_contains("Hades"), "%hades%");
+        assert_eq!(like_contains("100%_save"), "%100\\%\\_save%");
+        assert_eq!(like_contains("back\\slash"), "%back\\\\slash%");
+    }
+
+    #[test]
+    fn cursor_roundtrips_and_is_sort_bound() {
+        let row = GlobalSaveRow {
+            id: 7,
+            game_id: 1,
+            game_title: String::new(),
+            version_id: None,
+            label: String::new(),
+            file_name: String::new(),
+            size: 1024,
+            sha256: String::new(),
+            created_at: "2026-01-02T03:04:05Z".to_string(),
+            source: "manual".to_string(),
+            device_id: None,
+            device_label: None,
+            pinned: 0,
+            client_mtime: None,
+            clock_offset_secs: 0,
+            save_seq: None,
+            conflict_of: None,
+        };
+        for sort in [
+            GlobalSaveSort::CreatedDesc,
+            GlobalSaveSort::CreatedAsc,
+            GlobalSaveSort::SizeDesc,
+        ] {
+            let cursor = encode_cursor(sort, &row);
+            let (key, id) = decode_cursor(&cursor, sort).expect("cursor");
+            assert_eq!(id, 7);
+            if sort == GlobalSaveSort::SizeDesc {
+                assert_eq!(key, "1024");
+            } else {
+                assert_eq!(key, row.created_at);
+            }
+        }
+        let cursor = encode_cursor(GlobalSaveSort::CreatedDesc, &row);
+        assert!(decode_cursor(&cursor, GlobalSaveSort::CreatedAsc).is_err());
+        assert!(decode_cursor("not base64!", GlobalSaveSort::CreatedDesc).is_err());
+    }
+
+    #[test]
+    fn unique_ids_keeps_first_order() {
+        assert_eq!(unique_ids(&[3, 1, 3, 2, 1]), vec![3, 1, 2]);
+        assert!(unique_ids(&[]).is_empty());
+    }
+}

@@ -1146,6 +1146,11 @@ interface SaveSnapshot {
 | POST | `/api/saves/{id}/restore` | body `{ deviceId?, kind?: "server" \| "local" }`; pins the snapshot, stores a receipt and returns `{ snapshot, receipt }` (`201`, #295) |
 | POST | `/api/games/{id}/saves/prune` | body `{ keep? }` (1–50); deletes unpinned automatic snapshots beyond the window, keeps the newest snapshot and every pinned point, returns `{ removed, kept, protected }` (#295) |
 | DELETE | `/api/saves/{id}` | owner (or admin), 204 |
+| GET | `/api/saves` | current user's snapshots across every game: `gameId`, `q`, `source` (`manual` \| `auto`), `pinned`, `conflict` (`open` \| `none`), `sort` (`created_desc` \| `created_asc` \| `size_desc`), opaque `cursor`, `limit` (1–100). Returns `{ items, nextCursor }`; each item adds `gameTitle`, `deviceLabel`, `isLatest`, `isPrimary`, `openConflictId`. Keyset pagination, no COUNT/OFFSET |
+| POST | `/api/saves/{id}/promote` | body `{ deviceId? }`; writes the per-game `save_primary` pointer (migration 0038) and pins the snapshot. Idempotent; returns `{ gameId, snapshotId, promotedAt }`. `latest_snapshot` and the prune window honour the pointer, so the promoted save is the one the next sync compares against |
+| DELETE | `/api/saves/{id}/promote` | clears the pointer (204); the pin is left alone |
+| POST | `/api/saves/delete` | `{ ids }`, max 100; per-id access check; refuses ids named in an open conflict; clears the primary pointer; returns `{ deleted, missing, blocked }` |
+| POST | `/api/saves/archive` | `{ ids }`, max 50 ids and 8 GiB declared; streams `application/zip` (chunked, no `Content-Length`) with entries `{gameId}/{snapshotId}-{fileName}` |
 
 Storage: `{data_dir}/saves/{user_id}/{game_id}/{snapshot_id}-{sanitized_name}`.
 The file name is sanitised again on read, so a tampered row cannot escape the

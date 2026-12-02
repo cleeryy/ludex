@@ -583,6 +583,52 @@ async fn postgres_backend_covers_core_flows() {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.bytes().await.expect("bytes").as_ref(), payload);
 
+    // Global save manager: the `save_primary` upsert, the pointer predicate in
+    // the latest-snapshot ordering and the cross-game list run on PostgreSQL.
+    let response = fixture
+        .client
+        .post(format!("{}/api/saves/{snapshot_id}/promote", fixture.url))
+        .bearer_auth(&fixture.token)
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("promote");
+    assert_eq!(response.status(), StatusCode::OK);
+    let promoted: Value = response.json().await.expect("promote json");
+    let promoted_at = promoted["promotedAt"].clone();
+
+    // The second call exercises the `ON CONFLICT DO UPDATE` branch and must
+    // keep the original timestamp.
+    let response = fixture
+        .client
+        .post(format!("{}/api/saves/{snapshot_id}/promote", fixture.url))
+        .bearer_auth(&fixture.token)
+        .json(&json!({}))
+        .send()
+        .await
+        .expect("promote again");
+    assert_eq!(response.status(), StatusCode::OK);
+    let again: Value = response.json().await.expect("promote again json");
+    assert_eq!(again["promotedAt"], promoted_at);
+
+    let (status, body) = fixture.get(&format!("/api/saves?gameId={game_id}")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["items"][0]["id"], snapshot_id, "{body}");
+    assert_eq!(body["items"][0]["isPrimary"], true, "{body}");
+    assert_eq!(body["items"][0]["isLatest"], true, "{body}");
+    assert_eq!(body["items"][0]["pinned"], true, "{body}");
+    assert_eq!(body["items"][0]["gameTitle"], "Celeste", "{body}");
+    assert_eq!(body["nextCursor"], Value::Null, "{body}");
+
+    let response = fixture
+        .client
+        .delete(format!("{}/api/saves/{snapshot_id}/promote", fixture.url))
+        .bearer_auth(&fixture.token)
+        .send()
+        .await
+        .expect("unpromote");
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
     // Logout records the token in `token_revocations`; the next call is 401.
     let response = fixture
         .client

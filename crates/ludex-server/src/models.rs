@@ -385,6 +385,108 @@ pub struct SavePolicyView {
     pub device_id: Option<String>,
 }
 
+/// One snapshot in the global save list (`GET /api/saves`).
+///
+/// Every `SaveSnapshot` field is repeated here instead of nested so the web
+/// list can render a row without unwrapping a second object. The trailing
+/// fields are computed from the other save tables.
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalSave {
+    /// Snapshot id.
+    pub id: i64,
+    /// Game the snapshot belongs to.
+    pub game_id: i64,
+    /// Game title, so the list never needs a second request.
+    pub game_title: String,
+    /// Version metadata; always null for cloud saves today.
+    pub version_id: Option<i64>,
+    /// User label of the snapshot.
+    pub label: String,
+    /// Stored archive file name.
+    pub file_name: String,
+    /// Archive size in bytes.
+    pub size: i64,
+    /// Lowercase hex SHA-256 of the archive.
+    pub sha256: String,
+    /// Upload time.
+    pub created_at: DateTime<Utc>,
+    /// `manual` or `auto`.
+    pub source: String,
+    /// Device that uploaded the snapshot, when reported.
+    pub device_id: Option<String>,
+    /// Last known device label, falling back to `device_id`.
+    pub device_label: Option<String>,
+    /// Restore-point flag.
+    pub pinned: bool,
+    /// Newest save file mtime reported by the device.
+    pub client_mtime: Option<DateTime<Utc>>,
+    /// Device clock offset estimate at upload time.
+    pub clock_offset_secs: i64,
+    /// The game's own save counter, when the client knows it.
+    pub save_seq: Option<i64>,
+    /// Non-null when this snapshot is the losing side of a conflict.
+    pub conflict_of: Option<i64>,
+    /// Whether this is the snapshot a sync would treat as the current save.
+    pub is_latest: bool,
+    /// Whether the per-game `save_primary` pointer targets this snapshot.
+    pub is_primary: bool,
+    /// Id of an open conflict naming this snapshot.
+    pub open_conflict_id: Option<i64>,
+}
+
+/// One page of the global save list.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalSavePage {
+    /// Snapshots for this page, ordered by the requested sort.
+    pub items: Vec<GlobalSave>,
+    /// Opaque cursor for the next page, `null` on the last page.
+    pub next_cursor: Option<String>,
+}
+
+/// Body of `POST /api/saves/{id}/promote`. The device is optional and only
+/// recorded with the pointer.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PromoteSnapshotRequest {
+    /// Device that promoted the snapshot.
+    #[serde(default)]
+    pub device_id: Option<String>,
+}
+
+/// Result of `POST /api/saves/{id}/promote`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PromoteSnapshotResponse {
+    /// Game the pointer belongs to.
+    pub game_id: i64,
+    /// Snapshot the pointer targets.
+    pub snapshot_id: i64,
+    /// When the pointer was first set to this snapshot.
+    pub promoted_at: DateTime<Utc>,
+}
+
+/// Body of the batch save routes (`delete`, `archive`).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSaveIds {
+    /// Snapshot ids to act on.
+    pub ids: Vec<i64>,
+}
+
+/// Result of `POST /api/saves/delete`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchSaveDeleteResponse {
+    /// Ids deleted by this call.
+    pub deleted: Vec<i64>,
+    /// Ids that did not exist or are not accessible to the caller.
+    pub missing: Vec<i64>,
+    /// Ids refused because an open conflict still names them.
+    pub blocked: Vec<i64>,
+}
+
 /// Login request.
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]

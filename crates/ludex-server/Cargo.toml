@@ -49,6 +49,7 @@ fs2.workspace = true
 object_store.workspace = true
 flate2.workspace = true
 tar.workspace = true
+zip.workspace = true
 base64 = "0.22"
 rust-embed = { version = "8", optional = true, features = ["axum"] }
 utoipa = { version = "6", features = ["chrono"] }
@@ -59,5 +60,4 @@ sha2.workspace = true
 hex.workspace = true
 tower = { workspace = true, features = ["util"] }
 tempfile.workspace = true
-zip.workspace = true
 sevenz-rust2.workspace = true

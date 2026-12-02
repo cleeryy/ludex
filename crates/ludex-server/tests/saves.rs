@@ -1,11 +1,11 @@
 //! End-to-end tests for per-user cloud saves.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
 use ludex_server::{start, Config, ServerHandle};
-use reqwest::header::{CONTENT_DISPOSITION, CONTENT_LENGTH};
+use reqwest::header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use reqwest::multipart::{Form, Part};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
@@ -264,6 +264,44 @@ impl TestServer {
         .expect("count");
         pool.close().await;
         count
+    }
+
+    /// Inserts a snapshot row without an upload, for cap/edge-case tests.
+    async fn insert_snapshot_row(&self, user_id: i64, game_id: i64, size: i64) -> i64 {
+        let pool = self.direct_pool().await;
+        let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let id = ludex_server::db::query(
+            "INSERT INTO save_snapshots
+                (user_id, game_id, version_id, label, file_name, size, sha256,
+                 created_at, source)
+             VALUES (?, ?, NULL, 'huge', 'huge.zip', ?, ?, ?, 'manual')",
+        )
+        .bind(user_id)
+        .bind(game_id)
+        .bind(size)
+        .bind("a".repeat(64))
+        .bind(&now)
+        .returning_id(&pool)
+        .await
+        .expect("insert snapshot");
+        pool.close().await;
+        id
+    }
+
+    /// `save_primary` slot for one game: `None` = no row, `Some(None)` = row
+    /// with a cleared pointer.
+    async fn primary_slot(&self, user_id: i64, game_id: i64) -> Option<Option<i64>> {
+        let pool = self.direct_pool().await;
+        let value = ludex_server::db::query_scalar::<Option<i64>>(
+            "SELECT snapshot_id FROM save_primary WHERE user_id = ? AND game_id = ?",
+        )
+        .bind(user_id)
+        .bind(game_id)
+        .fetch_optional(&pool)
+        .await
+        .expect("primary slot");
+        pool.close().await;
+        value
     }
 
     fn snapshot_path(&self, user_id: i64, game_id: i64, snapshot_id: i64, name: &str) -> PathBuf {
@@ -1399,6 +1437,7 @@ async fn save_conflict_schema_roundtrips() {
         "save_conflicts",
         "save_sync_policies",
         "save_devices",
+        "save_primary",
     ] {
         let count: i64 = ludex_server::db::query_scalar::<i64>(&format!(
             "SELECT COUNT(*) FROM {table} WHERE user_id = ?"
@@ -1410,5 +1449,706 @@ async fn save_conflict_schema_roundtrips() {
         assert_eq!(count, 0, "{table} kept rows after the user deletion");
     }
     pool.close().await;
+    server.stop().await;
+}
+
+/* ------------------------------------------------------- global save manager */
+
+/// Snapshot id of the first item matching `id`, from a global-list response.
+fn page_item(items: &[Value], id: i64) -> &Value {
+    items
+        .iter()
+        .find(|item| item["id"] == id)
+        .unwrap_or_else(|| panic!("snapshot {id} missing from {items:?}"))
+}
+
+#[tokio::test]
+async fn global_list_filters_paginates_and_enriches() {
+    let server = TestServer::start().await;
+    let token = server.admin_token();
+    let hades = server.insert_game("Hades").await;
+    let celeste = server.insert_game("Celeste").await;
+
+    let (status, manual) = server
+        .upload(
+            hades,
+            &token,
+            "hades.zip",
+            b"aaaa".to_vec(),
+            Some("Before final boss"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{manual}");
+    let manual_id = manual["id"].as_i64().expect("id");
+    let (status, auto) = server
+        .upload_meta(
+            hades,
+            &token,
+            b"bbbbbbbb".to_vec(),
+            "steam-deck",
+            "Steam Deck",
+            &stamp(-1),
+            &stamp(0),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{auto}");
+    let auto_id = auto["id"].as_i64().expect("id");
+    let (status, celeste_save) = server
+        .upload(
+            celeste,
+            &token,
+            "celeste.zip",
+            b"cccc".to_vec(),
+            Some("Chapter 1"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{celeste_save}");
+    let celeste_id = celeste_save["id"].as_i64().expect("id");
+
+    // Authentication is required, like every other save read.
+    let (status, _) = server.get("/api/saves", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Keyset pagination: two pages, no duplicate, no loss.
+    let (status, first_page) = server.get("/api/saves?limit=2", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{first_page}");
+    let first_items = first_page["items"].as_array().expect("items");
+    assert_eq!(first_items.len(), 2, "{first_page}");
+    assert_eq!(
+        first_items
+            .iter()
+            .map(|item| item["id"].as_i64().expect("id"))
+            .collect::<Vec<_>>(),
+        vec![celeste_id, auto_id],
+        "{first_page}"
+    );
+    let cursor = first_page["nextCursor"]
+        .as_str()
+        .expect("next cursor")
+        .to_string();
+
+    let (status, second_page) = server
+        .get(&format!("/api/saves?limit=2&cursor={cursor}"), Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{second_page}");
+    let second_items = second_page["items"].as_array().expect("items");
+    assert_eq!(second_items.len(), 1, "{second_page}");
+    assert_eq!(second_items[0]["id"], manual_id);
+    assert_eq!(second_page["nextCursor"], Value::Null);
+
+    // Enrichment: title, device label, latest and pointer flags.
+    let (_, list) = server.get("/api/saves", Some(&token)).await;
+    let items = list["items"].as_array().expect("items");
+    let auto_row = page_item(items, auto_id);
+    assert_eq!(auto_row["gameTitle"], "Hades");
+    assert_eq!(auto_row["deviceLabel"], "Steam Deck");
+    assert_eq!(auto_row["isLatest"], true);
+    assert_eq!(auto_row["isPrimary"], false);
+    assert_eq!(auto_row["openConflictId"], Value::Null);
+    let manual_row = page_item(items, manual_id);
+    assert_eq!(manual_row["gameTitle"], "Hades");
+    assert_eq!(manual_row["deviceLabel"], Value::Null);
+    assert_eq!(manual_row["isLatest"], false);
+    let celeste_row = page_item(items, celeste_id);
+    assert_eq!(celeste_row["gameTitle"], "Celeste");
+    assert_eq!(celeste_row["isLatest"], true);
+
+    // Filters.
+    let (_, filtered) = server
+        .get(&format!("/api/saves?gameId={hades}"), Some(&token))
+        .await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 2);
+    let (_, filtered) = server.get("/api/saves?q=HADES", Some(&token)).await;
+    assert_eq!(
+        filtered["items"].as_array().expect("items").len(),
+        2,
+        "q matches the game title case-insensitively: {filtered}"
+    );
+    let (_, filtered) = server
+        .get("/api/saves?q=before%20final", Some(&token))
+        .await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 1);
+    assert_eq!(filtered["items"][0]["id"], manual_id);
+    let (_, filtered) = server.get("/api/saves?source=auto", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 1);
+    assert_eq!(filtered["items"][0]["id"], auto_id);
+    let (_, filtered) = server.get("/api/saves?source=manual", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 2);
+    let (_, filtered) = server.get("/api/saves?pinned=false", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 3);
+    let (_, filtered) = server.get("/api/saves?pinned=true", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 0);
+    let (_, filtered) = server.get("/api/saves?conflict=open", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 0);
+    let (_, filtered) = server.get("/api/saves?conflict=none", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 3);
+
+    // Sorts.
+    let (_, sorted) = server
+        .get(
+            &format!("/api/saves?gameId={hades}&sort=created_asc"),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(sorted["items"][0]["id"], manual_id, "{sorted}");
+    let (_, sorted) = server.get("/api/saves?sort=size_desc", Some(&token)).await;
+    let sizes: Vec<i64> = sorted["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["size"].as_i64().expect("size"))
+        .collect();
+    assert!(
+        sizes.windows(2).all(|pair| pair[0] >= pair[1]),
+        "size_desc is not descending: {sizes:?}"
+    );
+
+    // Promotion shows up in the list without touching the other rows.
+    let (status, _) = server
+        .post(
+            &format!("/api/saves/{manual_id}/promote"),
+            Some(&token),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, filtered) = server.get("/api/saves?pinned=true", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 1);
+    assert_eq!(filtered["items"][0]["id"], manual_id);
+    assert_eq!(filtered["items"][0]["isPrimary"], true);
+
+    // Invalid query values are refused, not silently ignored.
+    let (status, error) = server.get("/api/saves?sort=bogus", Some(&token)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_sort");
+    let (status, error) = server.get("/api/saves?pinned=maybe", Some(&token)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_pinned");
+    let (status, error) = server
+        .get("/api/saves?cursor=not-a-cursor", Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_cursor");
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn promote_is_idempotent_and_latest_follows_the_pointer() {
+    let server = TestServer::start().await;
+    let token = server.admin_token();
+    let game = server.insert_game("Pointer Game").await;
+
+    // Two automatic uploads from one device: the second is a descendant.
+    let (status, first) = server
+        .upload_meta(
+            game,
+            &token,
+            b"a".repeat(100),
+            "device-a",
+            "Deck",
+            &stamp(-2),
+            &stamp(0),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first_id = first["id"].as_i64().expect("id");
+    let (status, second) = server
+        .upload_meta(
+            game,
+            &token,
+            b"b".repeat(150),
+            "device-a",
+            "Deck",
+            &stamp(-1),
+            &stamp(0),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    assert_eq!(second["conflictOf"], Value::Null);
+    let second_id = second["id"].as_i64().expect("id");
+
+    let (status, promoted) = server
+        .post(
+            &format!("/api/saves/{first_id}/promote"),
+            Some(&token),
+            json!({"deviceId": "laptop"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{promoted}");
+    assert_eq!(promoted["gameId"], game);
+    assert_eq!(promoted["snapshotId"], first_id);
+    let promoted_at = promoted["promotedAt"]
+        .as_str()
+        .expect("promotedAt")
+        .to_string();
+
+    // Idempotent, including a call without a body.
+    let (status, again) = server
+        .request(
+            reqwest::Method::POST,
+            &format!("/api/saves/{first_id}/promote"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["promotedAt"], promoted_at.as_str());
+
+    // The pointer wins over created_at in the global list.
+    let (_, list) = server
+        .get(&format!("/api/saves?gameId={game}"), Some(&token))
+        .await;
+    let items = list["items"].as_array().expect("items");
+    let promoted_row = page_item(items, first_id);
+    assert_eq!(promoted_row["isPrimary"], true);
+    assert_eq!(promoted_row["isLatest"], true);
+    assert_eq!(promoted_row["pinned"], true);
+    assert_eq!(page_item(items, second_id)["isLatest"], false);
+
+    // ... and in the sync policy: against the promoted snapshot this upload is
+    // a descendant, while against the newer row it would be a conflict.
+    let (status, third) = server
+        .upload_meta(
+            game,
+            &token,
+            b"c".repeat(120),
+            "device-b",
+            "Laptop",
+            &stamp(0),
+            &stamp(0),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{third}");
+    assert_eq!(
+        third["conflictOf"],
+        Value::Null,
+        "latest_snapshot must prefer the promoted row: {third}"
+    );
+    let third_id = third["id"].as_i64().expect("id");
+    let (_, conflicts) = server
+        .get(&format!("/api/games/{game}/saves/conflicts"), Some(&token))
+        .await;
+    assert!(
+        conflicts.as_array().expect("array").is_empty(),
+        "{conflicts}"
+    );
+
+    // The per-game endpoints keep their shape and show the pin.
+    let (_, per_game) = server
+        .get(&format!("/api/games/{game}/saves"), Some(&token))
+        .await;
+    let pinned = per_game
+        .as_array()
+        .expect("array")
+        .iter()
+        .find(|row| row["id"] == first_id)
+        .expect("pinned row");
+    assert_eq!(pinned["pinned"], true);
+
+    // Clearing the pointer leaves the pin and falls back to created_at.
+    let (status, _) = server
+        .delete(&format!("/api/saves/{first_id}/promote"), &token)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, list) = server
+        .get(&format!("/api/saves?gameId={game}"), Some(&token))
+        .await;
+    let items = list["items"].as_array().expect("items");
+    assert_eq!(page_item(items, first_id)["isPrimary"], false);
+    assert_eq!(page_item(items, first_id)["pinned"], true);
+    assert_eq!(page_item(items, third_id)["isLatest"], true);
+    assert_eq!(page_item(items, second_id)["isLatest"], false);
+
+    // Another user's snapshot stays invisible, even to the promote route.
+    server.create_user(&token, "pointer-other", "user").await;
+    let other = server.login("pointer-other").await;
+    let (status, error) = server
+        .post(
+            &format!("/api/saves/{second_id}/promote"),
+            Some(&other),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error["error"]["code"], "save_not_found");
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn promoted_snapshot_survives_prune_without_its_pin() {
+    let server = TestServer::start().await;
+    let token = server.admin_token();
+    let user_id = server.current_user_id(&token).await;
+    let game = server.insert_game("Promoted Prune").await;
+
+    let mut ids = Vec::new();
+    for index in 0..6 {
+        let (status, body) = server
+            .upload_as(
+                game,
+                &token,
+                "auto.zip",
+                format!("session-{index}").into_bytes(),
+                "auto",
+                Some("device-a"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        ids.push(body["id"].as_i64().expect("id"));
+    }
+    let promoted = ids[0];
+    let (status, body) = server
+        .post(
+            &format!("/api/saves/{promoted}/promote"),
+            Some(&token),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Clear the pin directly: the pointer alone must protect the row.
+    let pool = server.direct_pool().await;
+    ludex_server::db::query("UPDATE save_snapshots SET pinned = 0 WHERE id = ?")
+        .bind(promoted)
+        .execute(&pool)
+        .await
+        .expect("unpin");
+    pool.close().await;
+
+    let (status, report) = server
+        .post(
+            &format!("/api/games/{game}/saves/prune"),
+            Some(&token),
+            json!({"keep": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["protected"], 1, "{report}");
+
+    let (_, list) = server
+        .get(&format!("/api/games/{game}/saves"), Some(&token))
+        .await;
+    let surviving: Vec<i64> = list
+        .as_array()
+        .expect("array")
+        .iter()
+        .map(|item| item["id"].as_i64().expect("id"))
+        .collect();
+    assert!(
+        surviving.contains(&promoted),
+        "promoted snapshot was pruned: {list}"
+    );
+    assert!(
+        surviving.contains(&ids[5]),
+        "newest snapshot was pruned: {list}"
+    );
+    assert_eq!(surviving.len(), 2, "{list}");
+    assert!(
+        server
+            .snapshot_path(user_id, game, promoted, "auto.zip")
+            .exists(),
+        "promoted archive must stay on disk"
+    );
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn batch_delete_blocks_open_conflict_members() {
+    let server = TestServer::start().await;
+    let token = server.admin_token();
+    let user_id = server.current_user_id(&token).await;
+    let game = server.insert_game("Batch Conflict").await;
+
+    let (status, existing) = server
+        .upload_meta(
+            game,
+            &token,
+            b"a".repeat(200),
+            "steam-deck",
+            "Steam Deck",
+            &stamp(-3),
+            &stamp(0),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{existing}");
+    let existing_id = existing["id"].as_i64().expect("id");
+    let (status, candidate) = server
+        .upload_meta(
+            game,
+            &token,
+            b"b".repeat(150),
+            "laptop",
+            "Laptop",
+            &stamp(-1),
+            &stamp(0),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{candidate}");
+    assert_eq!(candidate["conflictOf"], existing_id);
+    let candidate_id = candidate["id"].as_i64().expect("id");
+
+    // Both sides surface in the global list with the open conflict id.
+    let (_, open) = server.get("/api/saves?conflict=open", Some(&token)).await;
+    let open_items = open["items"].as_array().expect("items");
+    assert_eq!(open_items.len(), 2, "{open}");
+    assert!(
+        open_items
+            .iter()
+            .all(|item| item["openConflictId"].as_i64().is_some()),
+        "{open}"
+    );
+    let (_, none) = server.get("/api/saves?conflict=none", Some(&token)).await;
+    assert!(
+        none["items"].as_array().expect("items").is_empty(),
+        "{none}"
+    );
+
+    // Both sides of the open conflict are refused; missing ids are reported.
+    let (status, result) = server
+        .post(
+            "/api/saves/delete",
+            Some(&token),
+            json!({"ids": [existing_id, candidate_id, 999_999]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["blocked"], json!([existing_id, candidate_id]));
+    assert_eq!(result["deleted"], json!([]));
+    assert_eq!(result["missing"], json!([999_999]));
+    assert_eq!(server.save_count(user_id).await, 2);
+
+    // Per-id access check: another user cannot delete these rows.
+    server.create_user(&token, "batch-other", "user").await;
+    let other = server.login("batch-other").await;
+    let (status, result) = server
+        .post(
+            "/api/saves/delete",
+            Some(&other),
+            json!({"ids": [candidate_id]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["missing"], json!([candidate_id]));
+    assert_eq!(result["deleted"], json!([]));
+    assert_eq!(server.save_count(user_id).await, 2);
+
+    // Once resolved, the losing side can be deleted.
+    let (_, conflicts) = server
+        .get(&format!("/api/games/{game}/saves/conflicts"), Some(&token))
+        .await;
+    let conflict_id = conflicts[0]["id"].as_i64().expect("conflict id");
+    let (status, _) = server
+        .post(
+            &format!("/api/games/{game}/saves/conflicts/{conflict_id}/resolve"),
+            Some(&token),
+            json!({"strategy": "keep_remote"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, result) = server
+        .post(
+            "/api/saves/delete",
+            Some(&token),
+            json!({"ids": [candidate_id]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["deleted"], json!([candidate_id]));
+    assert_eq!(result["blocked"], json!([]));
+    assert_eq!(server.save_count(user_id).await, 1);
+    assert!(
+        !server
+            .snapshot_path(user_id, game, candidate_id, "laptop.zip")
+            .exists(),
+        "batch delete removes the archive from disk"
+    );
+
+    // The body is bounded.
+    let too_many: Vec<i64> = (1..=101).collect();
+    let (status, error) = server
+        .post("/api/saves/delete", Some(&token), json!({"ids": too_many}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "too_many_ids");
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn batch_delete_clears_the_primary_pointer() {
+    let server = TestServer::start().await;
+    let token = server.admin_token();
+    let user_id = server.current_user_id(&token).await;
+    let game = server.insert_game("Pointer Delete").await;
+
+    let (status, first) = server
+        .upload(game, &token, "first.zip", b"first".to_vec(), None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first_id = first["id"].as_i64().expect("id");
+    let (status, second) = server
+        .upload(game, &token, "second.zip", b"second".to_vec(), None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let second_id = second["id"].as_i64().expect("id");
+
+    let (status, _) = server
+        .post(
+            &format!("/api/saves/{first_id}/promote"),
+            Some(&token),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        server.primary_slot(user_id, game).await,
+        Some(Some(first_id))
+    );
+
+    let (status, result) = server
+        .post(
+            "/api/saves/delete",
+            Some(&token),
+            json!({"ids": [first_id]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["deleted"], json!([first_id]));
+    // The pointer row survives with a cleared target, not a dangling id.
+    assert_eq!(server.primary_slot(user_id, game).await, Some(None));
+
+    let (_, list) = server
+        .get(&format!("/api/saves?gameId={game}"), Some(&token))
+        .await;
+    let items = list["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{list}");
+    assert_eq!(items[0]["id"], second_id);
+    assert_eq!(items[0]["isLatest"], true);
+    assert_eq!(items[0]["isPrimary"], false);
+    assert_eq!(items[0]["pinned"], false);
+    assert!(
+        !server
+            .snapshot_path(user_id, game, first_id, "first.zip")
+            .exists(),
+        "deleted snapshot archive is removed"
+    );
+
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn archive_streams_a_zip_and_enforces_the_caps() {
+    let server = TestServer::start().await;
+    let token = server.admin_token();
+    let user_id = server.current_user_id(&token).await;
+    let first_game = server.insert_game("Archive One").await;
+    let second_game = server.insert_game("Archive Two").await;
+    let (status, first) = server
+        .upload(first_game, &token, "one.zip", b"one".to_vec(), None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let first_id = first["id"].as_i64().expect("id");
+    let (status, second) = server
+        .upload(second_game, &token, "two.zip", b"two-two".to_vec(), None)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{second}");
+    let second_id = second["id"].as_i64().expect("id");
+
+    let response = server
+        .client
+        .post(format!("{}/api/saves/archive", server.url))
+        .bearer_auth(&token)
+        .json(&json!({"ids": [first_id, second_id]}))
+        .send()
+        .await
+        .expect("archive request");
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/zip")
+    );
+    assert!(
+        response.headers().get(CONTENT_LENGTH).is_none(),
+        "the streamed archive must not announce a length"
+    );
+    let bytes = response.bytes().await.expect("archive bytes");
+    let mut zip =
+        zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).expect("valid zip archive");
+    let mut names: Vec<String> = (0..zip.len())
+        .map(|index| {
+            zip.by_index(index)
+                .expect("zip entry")
+                .name()
+                .expect("entry name")
+                .to_string()
+        })
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            format!("{first_game}/{first_id}-one.zip"),
+            format!("{second_game}/{second_id}-two.zip"),
+        ]
+    );
+    let mut entry = zip
+        .by_name(&format!("{first_game}/{first_id}-one.zip"))
+        .expect("first entry");
+    let mut content = Vec::new();
+    entry.read_to_end(&mut content).expect("read entry");
+    assert_eq!(content, b"one");
+
+    // Bounds: at most 50 ids, non-empty, 8 GiB declared in total.
+    let too_many: Vec<i64> = (1..=51).collect();
+    let (status, error) = server
+        .post("/api/saves/archive", Some(&token), json!({"ids": too_many}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "too_many_ids");
+
+    let (status, error) = server
+        .post("/api/saves/archive", Some(&token), json!({"ids": []}))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_ids");
+
+    let huge = server
+        .insert_snapshot_row(user_id, first_game, 9 * 1024 * 1024 * 1024)
+        .await;
+    let (status, error) = server
+        .post(
+            "/api/saves/archive",
+            Some(&token),
+            json!({"ids": [first_id, huge]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "archive_too_large");
+
+    // Reads never cross accounts, even when the caller knows the id.
+    server.create_user(&token, "archive-other", "user").await;
+    let other = server.login("archive-other").await;
+    let (status, error) = server
+        .post(
+            "/api/saves/archive",
+            Some(&other),
+            json!({"ids": [first_id]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+    assert_eq!(error["error"]["code"], "save_not_found");
+
     server.stop().await;
 }
