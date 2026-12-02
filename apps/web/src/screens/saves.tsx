@@ -24,6 +24,7 @@ import {
   SAVE_ARCHIVE_MAX,
   SAVE_DELETE_MAX,
   SAVE_FILTERS,
+  openConflictCount,
   promoteRows,
   saveFilterParams,
   savePageStats,
@@ -382,13 +383,7 @@ export function SavesScreen() {
     queryFn: () => api.listGlobalSaves({ conflict: "open", limit: 50 }),
     staleTime: 30_000,
   });
-  const conflictCases = useMemo(() => {
-    const ids = new Set<number>();
-    for (const item of conflicts.data?.items ?? []) {
-      if (item.openConflictId !== null) ids.add(item.openConflictId);
-    }
-    return ids.size;
-  }, [conflicts.data]);
+  const conflictCases = useMemo(() => openConflictCount(conflicts.data), [conflicts.data]);
   const conflictCount = conflicts.data
     ? `${conflictCases}${conflicts.data.nextCursor ? "+" : ""}`
     : undefined;

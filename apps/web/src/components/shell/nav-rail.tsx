@@ -15,6 +15,7 @@ import {
   type NavContext,
   type NavDestination,
 } from "@/lib/navigation";
+import { openConflictCount } from "@/lib/saves";
 import { useActiveCount, useActiveJobs, useQueueSummary, useTitleFor } from "@/state/downloads";
 import { useAuth } from "@/state/auth";
 import { GameCover } from "@/components/art/cover";
@@ -298,6 +299,15 @@ export function NavRail({ context, onOpenHelp }: { context: NavContext; onOpenHe
   const { setup } = useAuth();
   const activeDownloads = useActiveCount();
   const { data: stats } = useQuery({ queryKey: qk.stats, queryFn: () => api.stats(), staleTime: 30_000 });
+  // Same cache entry as the save manager screen: the Saves badge is the number
+  // of open conflicts, a decision still owed to the user. A pinned save with no
+  // conflict is not one, and zero hides the badge (RailLink drops count <= 0).
+  const { data: conflicts } = useQuery({
+    queryKey: qk.saves.conflicts,
+    queryFn: () => api.listGlobalSaves({ conflict: "open", limit: 50 }),
+    staleTime: 30_000,
+  });
+  const openConflicts = useMemo(() => openConflictCount(conflicts), [conflicts]);
   const [collapsed, setCollapsed] = useState<string[]>(() => readCollapsedGroups());
 
   const toggle = (id: string) => {
@@ -312,6 +322,7 @@ export function NavRail({ context, onOpenHelp }: { context: NavContext; onOpenHe
   const footerLinks = systemNav(context);
   const counts: Record<string, number | undefined> = {
     library: stats?.games,
+    saves: openConflicts,
     downloads: activeDownloads,
   };
 

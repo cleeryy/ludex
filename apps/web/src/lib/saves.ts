@@ -3,11 +3,9 @@ import type { GlobalSave, GlobalSavePage, GlobalSavesQuery } from "@/lib/types";
 /**
  * Account-wide save manager rules (#393).
  *
- * The server owns search, source, pinned and conflict filtering plus keyset
- * paging. "Primary" is a derived per-game flag with no query parameter, so the
- * list narrows it to pinned rows on the server and keeps only the pointer
- * targets here. Everything in this module is pure: the screen renders what
- * these functions return, and the tests pin the behaviour.
+ * The server owns search, source, pinned, primary and conflict filtering plus
+ * keyset paging, so each chip is one query parameter. The tests pin the
+ * mapping and the optimistic cache edits.
  */
 
 export type SaveFilter = "all" | "manual" | "auto" | "primary" | "conflicts";
@@ -19,19 +17,20 @@ export const SAVE_ARCHIVE_MAX = 50;
 export const SAVE_DELETE_MAX = 100;
 
 /**
- * Server-side narrowing for a filter. `primary` asks for pinned rows because
- * promoting pins the snapshot; the pointer check happens in `visibleSaves`.
+ * Server-side narrowing for a filter. `primary` asks for the rows named by the
+ * per-game `save_primary` pointer; `pinned` is a different set, since a
+ * restore point can be pinned without being the primary save.
  */
 export function saveFilterParams(
   filter: SaveFilter,
-): Pick<GlobalSavesQuery, "source" | "pinned" | "conflict"> {
+): Pick<GlobalSavesQuery, "source" | "pinned" | "primary" | "conflict"> {
   switch (filter) {
     case "manual":
       return { source: "manual" };
     case "auto":
       return { source: "auto" };
     case "primary":
-      return { pinned: true };
+      return { primary: true };
     case "conflicts":
       return { conflict: "open" };
     case "all":
@@ -39,7 +38,11 @@ export function saveFilterParams(
   }
 }
 
-/** Rows of one filter, in server order. The server handled every other facet. */
+/**
+ * Rows of the primary filter. The server already returned only pointer
+ * targets; this pass keeps the cache coherent while an optimistic promote or
+ * unpromote is in flight.
+ */
 export function matchesSaveFilter(item: Pick<GlobalSave, "isPrimary">, filter: SaveFilter): boolean {
   return filter === "primary" ? item.isPrimary : true;
 }
@@ -68,6 +71,19 @@ export function visibleSaves(
   filter: SaveFilter,
 ): GlobalSave[] {
   return flattenSavePages(pages).filter((item) => matchesSaveFilter(item, filter));
+}
+
+/**
+ * Distinct open conflicts named by one page of the conflict filter. Shared by
+ * the screen and the rail badge so both read the same `qk.saves.conflicts`
+ * entry and neither invents a total the API does not expose.
+ */
+export function openConflictCount(page: GlobalSavePage | undefined): number {
+  const ids = new Set<number>();
+  for (const item of page?.items ?? []) {
+    if (item.openConflictId !== null) ids.add(item.openConflictId);
+  }
+  return ids.size;
 }
 
 export interface SavePageStats {

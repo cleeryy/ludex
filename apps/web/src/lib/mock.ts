@@ -2733,6 +2733,7 @@ export const mockApi = {
       }
       if (query.source && row.source !== query.source) return false;
       if (query.pinned !== null && query.pinned !== undefined && row.pinned !== query.pinned) return false;
+      if (query.primary !== null && query.primary !== undefined && row.isPrimary !== query.primary) return false;
       if (query.conflict === "open" && row.openConflictId === null) return false;
       if (query.conflict === "none" && row.openConflictId !== null) return false;
       return true;

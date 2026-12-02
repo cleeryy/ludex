@@ -1092,6 +1092,7 @@ export const api = {
         q: query.q?.trim() || undefined,
         source: query.source ?? undefined,
         pinned: query.pinned === null || query.pinned === undefined ? undefined : String(query.pinned),
+        primary: query.primary === null || query.primary === undefined ? undefined : String(query.primary),
         conflict: query.conflict ?? undefined,
         sort: query.sort,
         cursor: query.cursor ?? undefined,

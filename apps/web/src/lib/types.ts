@@ -230,6 +230,8 @@ export interface GlobalSavesQuery {
   q?: string;
   source?: "manual" | "auto" | null;
   pinned?: boolean | null;
+  /** Rows named by the per-game primary pointer; independent of `pinned`. */
+  primary?: boolean | null;
   conflict?: "open" | "none" | null;
   sort?: GlobalSaveSort;
   cursor?: string | null;

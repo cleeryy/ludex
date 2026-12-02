@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   flattenSavePages,
   matchesSaveFilter,
+  openConflictCount,
   promoteRows,
   saveFilterParams,
   savePageStats,
@@ -47,18 +48,39 @@ describe("save filters", () => {
     expect(saveFilterParams("all")).toEqual({});
     expect(saveFilterParams("manual")).toEqual({ source: "manual" });
     expect(saveFilterParams("auto")).toEqual({ source: "auto" });
-    // The pointer has no query parameter: pinned is the closest server narrowing.
-    expect(saveFilterParams("primary")).toEqual({ pinned: true });
+    // The pointer is its own server filter: `pinned` is a different set, since
+    // a restore point can be pinned without being the primary save.
+    expect(saveFilterParams("primary")).toEqual({ primary: true });
     expect(saveFilterParams("conflicts")).toEqual({ conflict: "open" });
   });
 
   it("keeps only pointer targets for the primary filter", () => {
-    const rows = [save({ id: 1, isPrimary: true }), save({ id: 2 })];
+    const rows = [
+      save({ id: 1, isPrimary: true }),
+      save({ id: 2 }),
+      // Pinned but not promoted: a restore point, not the primary save.
+      save({ id: 3, pinned: true, isPrimary: false }),
+    ];
     const filters: SaveFilter[] = ["all", "manual", "auto", "conflicts"];
     for (const filter of filters) {
-      expect(rows.filter((row) => matchesSaveFilter(row, filter))).toHaveLength(2);
+      expect(rows.filter((row) => matchesSaveFilter(row, filter))).toHaveLength(3);
     }
-    expect(rows.filter((row) => matchesSaveFilter(row, "primary"))).toHaveLength(1);
+    expect(rows.filter((row) => matchesSaveFilter(row, "primary")).map((row) => row.id)).toEqual([1]);
+  });
+
+  it("counts distinct open conflicts in one page", () => {
+    expect(openConflictCount(undefined)).toBe(0);
+    expect(openConflictCount(page([]))).toBe(0);
+    expect(
+      openConflictCount(
+        page([
+          save({ id: 1, openConflictId: 9 }),
+          save({ id: 2, openConflictId: 9 }),
+          save({ id: 3, openConflictId: 4 }),
+          save({ id: 4 }),
+        ]),
+      ),
+    ).toBe(2);
   });
 });
 

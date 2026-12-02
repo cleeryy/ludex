@@ -1618,6 +1618,82 @@ async fn global_list_filters_paginates_and_enriches() {
     assert_eq!(filtered["items"][0]["id"], manual_id);
     assert_eq!(filtered["items"][0]["isPrimary"], true);
 
+    // `primary` is the pointer, not the pin: restoring the auto upload pins it
+    // without making it the primary save of its game.
+    let (status, restored) = server
+        .post(
+            &format!("/api/saves/{auto_id}/restore"),
+            Some(&token),
+            json!({"kind": "server"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{restored}");
+    // A second game has its own pointer target, so the account has two.
+    let (status, _) = server
+        .post(
+            &format!("/api/saves/{celeste_id}/promote"),
+            Some(&token),
+            json!({}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // primary=true keeps only the pointer targets, and keyset pagination still
+    // walks them one page at a time.
+    let (status, first_primary) = server
+        .get("/api/saves?primary=true&limit=1", Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{first_primary}");
+    let first_primary_items = first_primary["items"].as_array().expect("items");
+    assert_eq!(first_primary_items.len(), 1, "{first_primary}");
+    assert_eq!(first_primary_items[0]["id"], celeste_id, "{first_primary}");
+    assert_eq!(first_primary_items[0]["isPrimary"], true);
+    let cursor = first_primary["nextCursor"]
+        .as_str()
+        .expect("primary next cursor")
+        .to_string();
+    let (status, second_primary) = server
+        .get(
+            &format!("/api/saves?primary=true&limit=1&cursor={cursor}"),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{second_primary}");
+    let second_primary_items = second_primary["items"].as_array().expect("items");
+    assert_eq!(second_primary_items.len(), 1, "{second_primary}");
+    assert_eq!(second_primary_items[0]["id"], manual_id, "{second_primary}");
+    assert_eq!(second_primary["nextCursor"], Value::Null);
+
+    // primary=false excludes every pointer target, including the pinned
+    // restore point that is not primary.
+    let (status, not_primary) = server.get("/api/saves?primary=false", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{not_primary}");
+    let not_primary_items = not_primary["items"].as_array().expect("items");
+    assert_eq!(
+        not_primary_items
+            .iter()
+            .map(|item| item["id"].as_i64().expect("id"))
+            .collect::<Vec<_>>(),
+        vec![auto_id],
+        "{not_primary}"
+    );
+    assert_eq!(page_item(not_primary_items, auto_id)["pinned"], true);
+
+    // Unpromoting leaves the pin in place: a pinned row is not primary.
+    let (status, _) = server
+        .delete(&format!("/api/saves/{celeste_id}/promote"), &token)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, filtered) = server.get("/api/saves?primary=true", Some(&token)).await;
+    assert_eq!(filtered["items"].as_array().expect("items").len(), 1);
+    assert_eq!(filtered["items"][0]["id"], manual_id);
+    let (_, filtered) = server.get("/api/saves?primary=false", Some(&token)).await;
+    assert_eq!(
+        filtered["items"].as_array().expect("items").len(),
+        2,
+        "the pinned restore point and the pinned Celeste save: {filtered}"
+    );
+
     // Invalid query values are refused, not silently ignored.
     let (status, error) = server.get("/api/saves?sort=bogus", Some(&token)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
@@ -1625,6 +1701,9 @@ async fn global_list_filters_paginates_and_enriches() {
     let (status, error) = server.get("/api/saves?pinned=maybe", Some(&token)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
     assert_eq!(error["error"]["code"], "invalid_pinned");
+    let (status, error) = server.get("/api/saves?primary=maybe", Some(&token)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_primary");
     let (status, error) = server
         .get("/api/saves?cursor=not-a-cursor", Some(&token))
         .await;

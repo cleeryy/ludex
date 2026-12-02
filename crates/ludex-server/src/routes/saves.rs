@@ -1298,6 +1298,8 @@ struct GlobalSavesQuery {
     q: Option<String>,
     source: Option<String>,
     pinned: Option<String>,
+    /// Rows named by the per-game `save_primary` pointer, independent of `pinned`.
+    primary: Option<String>,
     conflict: Option<String>,
     sort: Option<String>,
     cursor: Option<String>,
@@ -1342,6 +1344,16 @@ impl GlobalSaveSort {
         }
     }
 }
+
+/// Predicate matching the snapshot named by the game's primary pointer.
+///
+/// The pointer is the user's chosen save, not the `pinned` restore-point flag:
+/// promoting a row pins it, but a pinned restore point is not necessarily the
+/// primary save.
+const PRIMARY_EXISTS: &str = "EXISTS (
+    SELECT 1 FROM save_primary p
+    WHERE p.user_id = s.user_id AND p.game_id = s.game_id AND p.snapshot_id = s.id
+)";
 
 /// Predicate matching snapshots named by an open conflict.
 const OPEN_CONFLICT_EXISTS: &str = "EXISTS (
@@ -1507,6 +1519,28 @@ async fn list_global(
             return Err(ApiError::bad_request(
                 "invalid_pinned",
                 "pinned must be 'true' or 'false'",
+            ))
+        }
+    }
+
+    match query
+        .primary
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        None => {}
+        Some(value @ ("true" | "false")) => {
+            clauses.push(if value == "true" {
+                PRIMARY_EXISTS.to_string()
+            } else {
+                format!("NOT {PRIMARY_EXISTS}")
+            });
+        }
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "invalid_primary",
+                "primary must be 'true' or 'false'",
             ))
         }
     }
@@ -2242,6 +2276,10 @@ pub(crate) const DOCS: &[RouteDoc] = &[
             ("q", "Case-insensitive title or label contains"),
             ("source", "'manual' or 'auto'"),
             ("pinned", "'true' or 'false'"),
+            (
+                "primary",
+                "'true' or 'false': rows named by the per-game primary pointer",
+            ),
             ("conflict", "'open' or 'none'"),
             (
                 "sort",
