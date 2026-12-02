@@ -627,6 +627,9 @@ pub struct SaveSnapshot {
     /// Snapshot this row was kept aside from as the losing conflict side
     /// (#296). Such a row is a restore point, never "the latest save".
     pub conflict_of: Option<i64>,
+    /// Whether the per-game `save_primary` pointer targets this snapshot
+    /// (#393): the save the user chose, which a sync treats as the current one.
+    pub is_primary: bool,
 }
 
 /// Scanner status exposed by `GET /api/library/scan`.

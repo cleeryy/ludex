@@ -2953,6 +2953,7 @@ dependencies = [
  "utoipa",
  "uuid 1.29.3",
  "walkdir",
+ "zip",
 ]
 
 [[package]]

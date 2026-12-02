@@ -1128,6 +1128,8 @@ interface SaveSnapshot {
   saveSeq?: number | null;
   /** Losing side of a conflict: a restore point, never "the latest save". */
   conflictOf?: number | null;
+  /** Target of the per-game `save_primary` pointer (#393). */
+  isPrimary?: boolean;
 }
 ```
 
@@ -1136,7 +1138,7 @@ interface SaveSnapshot {
 | GET | `/api/games/{id}/saves` | current user's snapshots, newest first |
 | POST | `/api/games/{id}/saves` | multipart `file`, optional `label`, `source` (`manual` \| `auto`), optional `deviceId`; max 2 GiB. An `auto` upload whose SHA-256 already exists for the user and game returns `200` with the existing snapshot; a new one returns `201` |
 | GET | `/api/games/{id}/saves/history` | snapshots with `pinned` (newest first), restore receipts and `autoRetention` (#295) |
-| GET | `/api/games/{id}/saves` | current user's snapshots, newest first; conflict copies are included and marked by `conflictOf` |
+| GET | `/api/games/{id}/saves` | current user's snapshots, newest first; conflict copies are included and marked by `conflictOf`, and the `save_primary` target is marked by `isPrimary` |
 | POST | `/api/games/{id}/saves` | multipart `file`, optional `label`, `source` (`manual` \| `auto`), `deviceId`, `deviceLabel`, `clientMtime`, `clientSentAt`, `saveSeq`; max 2 GiB. An `auto` upload whose SHA-256 already exists returns `200`. Before an `auto` upload becomes latest, the shared conflict policy (#296) runs: same hash is a no-op, a strict descendant fast-forwards, same-device/no-device uploads continue the line, and otherwise the upload is kept aside with `conflictOf`/`save (conflict <device> <date>)` and an open `save_conflicts` row. A new snapshot returns `201` |
 | GET | `/api/games/{id}/saves/policy` | `{ policy: "ask" \| "prefer_device", deviceId }`; per-game override (#296) |
 | PUT | `/api/games/{id}/saves/policy` | `{ policy, deviceId? }` → same shape. `prefer_device` requires `deviceId`; `ask` clears it. Requires write scope |

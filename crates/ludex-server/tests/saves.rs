@@ -1738,23 +1738,63 @@ async fn promote_is_idempotent_and_latest_follows_the_pointer() {
         "{conflicts}"
     );
 
-    // The per-game endpoints keep their shape and show the pin.
+    // The per-game endpoints keep their shape and flag the promoted row, even
+    // though the list stays newest first.
     let (_, per_game) = server
         .get(&format!("/api/games/{game}/saves"), Some(&token))
         .await;
-    let pinned = per_game
-        .as_array()
-        .expect("array")
+    let rows = per_game.as_array().expect("array");
+    assert_eq!(
+        rows.iter().filter(|row| row["isPrimary"] == true).count(),
+        1,
+        "exactly one row is primary: {per_game}"
+    );
+    let promoted_row = rows
         .iter()
         .find(|row| row["id"] == first_id)
-        .expect("pinned row");
-    assert_eq!(pinned["pinned"], true);
+        .expect("promoted row");
+    assert_eq!(promoted_row["isPrimary"], true, "{per_game}");
+    assert_eq!(promoted_row["pinned"], true);
+    assert_eq!(rows[0]["id"], third_id, "list stays newest first");
+    assert_eq!(rows[0]["isPrimary"], false);
+
+    let (_, history) = server
+        .get(&format!("/api/games/{game}/saves/history"), Some(&token))
+        .await;
+    let history_rows = history["snapshots"].as_array().expect("snapshots");
+    assert_eq!(
+        history_rows
+            .iter()
+            .filter(|row| row["isPrimary"] == true)
+            .count(),
+        1,
+        "history marks the same row: {history}"
+    );
+    assert_eq!(
+        history_rows
+            .iter()
+            .find(|row| row["id"] == first_id)
+            .expect("history row")["isPrimary"],
+        true,
+        "{history}"
+    );
 
     // Clearing the pointer leaves the pin and falls back to created_at.
     let (status, _) = server
         .delete(&format!("/api/saves/{first_id}/promote"), &token)
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, per_game) = server
+        .get(&format!("/api/games/{game}/saves"), Some(&token))
+        .await;
+    assert!(
+        per_game
+            .as_array()
+            .expect("array")
+            .iter()
+            .all(|row| row["isPrimary"] == false),
+        "unpromote clears every flag: {per_game}"
+    );
     let (_, list) = server
         .get(&format!("/api/saves?gameId={game}"), Some(&token))
         .await;

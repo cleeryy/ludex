@@ -124,8 +124,14 @@ async fn list(
     .fetch_all(&state.core.pool)
     .await
     .map_err(ApiError::from)?;
+    let primary = primary_snapshot_id(&state, user.id, game_id).await?;
     Ok(Json(
-        rows.into_iter().map(SaveSnapshotRow::to_public).collect(),
+        rows.into_iter()
+            .map(|row| {
+                let is_primary = primary == Some(row.id);
+                row.to_public_with_primary(is_primary)
+            })
+            .collect(),
     ))
 }
 
@@ -428,6 +434,7 @@ async fn upload(
             clock_offset_secs,
             save_seq: meta.save_seq,
             conflict_of,
+            is_primary: false,
         }),
     ))
 }
@@ -952,6 +959,26 @@ async fn latest_snapshot(
     .map_err(ApiError::from)
 }
 
+/// Snapshot the per-game `save_primary` pointer targets, when the pointer was
+/// not cleared by a batch delete. This is the raw pointer: the same value the
+/// global list reports as `isPrimary`, even when it names a conflict copy that
+/// [`latest_snapshot`] would ignore.
+async fn primary_snapshot_id(
+    state: &AppState,
+    user_id: i64,
+    game_id: i64,
+) -> Result<Option<i64>, ApiError> {
+    db::query_scalar::<Option<i64>>(
+        "SELECT snapshot_id FROM save_primary WHERE user_id = ? AND game_id = ?",
+    )
+    .bind(user_id)
+    .bind(game_id)
+    .fetch_optional(&state.core.pool)
+    .await
+    .map_err(ApiError::from)
+    .map(Option::flatten)
+}
+
 async fn policy_device(
     state: &AppState,
     user_id: i64,
@@ -1243,11 +1270,15 @@ async fn history(
     .fetch_all(&state.core.pool)
     .await
     .map_err(ApiError::from)?;
+    let primary = primary_snapshot_id(&state, user.id, game_id).await?;
 
     Ok(Json(SaveHistory {
         snapshots: snapshots
             .into_iter()
-            .map(SaveSnapshotRow::to_public)
+            .map(|row| {
+                let is_primary = primary == Some(row.id);
+                row.to_public_with_primary(is_primary)
+            })
             .collect(),
         receipts: receipts
             .into_iter()

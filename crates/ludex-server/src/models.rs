@@ -225,8 +225,19 @@ pub struct SaveSnapshotRow {
 
 impl SaveSnapshotRow {
     /// Public representation, hiding the owning account and version metadata.
+    ///
+    /// `isPrimary` is only known when the caller looked the `save_primary`
+    /// pointer up; use [`Self::to_public_with_primary`] for the list and
+    /// history endpoints, which do.
     #[must_use]
     pub fn to_public(self) -> SaveSnapshot {
+        self.to_public_with_primary(false)
+    }
+
+    /// Public representation, carrying whether the per-game pointer targets
+    /// this row (#393).
+    #[must_use]
+    pub fn to_public_with_primary(self, is_primary: bool) -> SaveSnapshot {
         SaveSnapshot {
             id: self.id,
             game_id: self.game_id,
@@ -243,6 +254,7 @@ impl SaveSnapshotRow {
             clock_offset_secs: self.clock_offset_secs,
             save_seq: self.save_seq,
             conflict_of: self.conflict_of,
+            is_primary,
         }
     }
 }

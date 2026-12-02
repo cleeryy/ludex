@@ -174,15 +174,30 @@ pub struct SaveSnapshotSummary {
     /// a restore point, never the latest save.
     #[serde(default)]
     pub conflict_of: Option<i64>,
+    /// The per-game `save_primary` pointer targets this row (#393): the save
+    /// the user promoted, preferred over `created_at` when picking the
+    /// canonical snapshot.
+    #[serde(default)]
+    pub is_primary: bool,
 }
 
 impl SaveSnapshotSummary {
-    /// The canonical save among `snapshots` (newest first): conflict copies are
-    /// restore points and never become "latest".
+    /// The canonical save among `snapshots`: the row the server's
+    /// `save_primary` pointer targets, else the newest one.
+    ///
+    /// Conflict copies are restore points and never become "latest", so a
+    /// pointer left on one is ignored, matching the server's `latest_snapshot`.
+    /// The list arrives newest first, which is why the fallback is simply the
+    /// first conflict-free row.
     pub fn latest_of(snapshots: &[Self]) -> Option<&Self> {
         snapshots
             .iter()
-            .find(|snapshot| snapshot.conflict_of.is_none())
+            .find(|snapshot| snapshot.is_primary && snapshot.conflict_of.is_none())
+            .or_else(|| {
+                snapshots
+                    .iter()
+                    .find(|snapshot| snapshot.conflict_of.is_none())
+            })
     }
 }
 
@@ -3220,8 +3235,12 @@ mod tests {
     }
 
     fn snapshot(sha: &str, created_at: &str) -> SaveSnapshotSummary {
+        snapshot_row(5, sha, created_at, false)
+    }
+
+    fn snapshot_row(id: i64, sha: &str, created_at: &str, is_primary: bool) -> SaveSnapshotSummary {
         SaveSnapshotSummary {
-            id: 5,
+            id,
             game_id: 1,
             version_id: None,
             label: "auto".into(),
@@ -3235,7 +3254,49 @@ mod tests {
             clock_offset_secs: 0,
             save_seq: None,
             conflict_of: None,
+            is_primary,
         }
+    }
+
+    #[test]
+    fn latest_of_prefers_the_primary_row_over_the_newest() {
+        // List order is newest first, but the promoted row is older: the
+        // pointer wins so the next restore and sync comparison use it.
+        let snapshots = vec![
+            snapshot_row(9, "newest", "2026-11-10T12:00:00Z", false),
+            snapshot_row(7, "promoted", "2026-11-09T12:00:00Z", true),
+            snapshot_row(5, "oldest", "2026-11-08T12:00:00Z", false),
+        ];
+        let latest = SaveSnapshotSummary::latest_of(&snapshots).expect("latest");
+        assert_eq!(latest.id, 7);
+        assert_eq!(latest.sha256, "promoted");
+
+        // No pointer: fall back to the newest conflict-free row.
+        let snapshots: Vec<_> = snapshots
+            .iter()
+            .map(|snapshot| SaveSnapshotSummary {
+                is_primary: false,
+                ..snapshot.clone()
+            })
+            .collect();
+        let latest = SaveSnapshotSummary::latest_of(&snapshots).expect("latest");
+        assert_eq!(latest.id, 9);
+        assert_eq!(latest.sha256, "newest");
+    }
+
+    #[test]
+    fn latest_of_ignores_a_pointer_left_on_a_conflict_copy() {
+        // The server's `latest_snapshot` only honours the pointer for
+        // conflict-free rows; a stale pointer must not resurrect the loser.
+        let mut promoted = snapshot_row(7, "loser", "2026-11-11T12:00:00Z", true);
+        promoted.conflict_of = Some(6);
+        let snapshots = vec![
+            promoted,
+            snapshot_row(9, "canonical", "2026-11-10T12:00:00Z", false),
+        ];
+        let latest = SaveSnapshotSummary::latest_of(&snapshots).expect("latest");
+        assert_eq!(latest.id, 9);
+        assert_eq!(latest.sha256, "canonical");
     }
 
     fn prefs(hash: Option<&str>, uploaded_at: Option<&str>) -> CloudSavePrefs {

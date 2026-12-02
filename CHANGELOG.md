@@ -14,9 +14,11 @@ All notable changes to Ludex are documented here. The format is based on
   /api/saves/{id}/promote` (and `DELETE .../promote`) maintains a per-game
   `save_primary` pointer (migration 0038) that `latest_snapshot` and the prune
   window now honour, so a promoted save is the one the next sync compares
-  against. `POST /api/saves/delete` batches up to 100 ids and refuses members
-  of an open conflict; `POST /api/saves/archive` streams a zip of up to 50
-  snapshots.
+  against. The per-game list and history mark the pointer target with
+  `isPrimary`, and the desktop restore/sync picks that row instead of the newest
+  one, so a promotion changes the next restore. `POST /api/saves/delete` batches
+  up to 100 ids and refuses members of an open conflict; `POST
+  /api/saves/archive` streams a zip of up to 50 snapshots.
 
 ### Changed
 

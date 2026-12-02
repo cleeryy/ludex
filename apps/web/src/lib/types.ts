@@ -199,6 +199,8 @@ export interface SaveSnapshot {
   saveSeq?: number | null;
   /** Losing side of a conflict: a restore point, never the latest save (#296). */
   conflictOf?: number | null;
+  /** Target of the per-game `save_primary` pointer (#393). */
+  isPrimary?: boolean;
 }
 
 /** Effective automatic cloud-save state for one game (#108). */
