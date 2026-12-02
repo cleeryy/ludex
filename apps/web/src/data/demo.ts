@@ -1,4 +1,4 @@
-import type { Activity, Collection, GameDetail, GameVideo, GameVersion, NewsPost, ProgressState, PublicProfile, User } from "@/lib/types";
+import type { Activity, Collection, GameDetail, GameVideo, GameVersion, NewsPost, NupIdentity, ProgressState, PublicProfile, User } from "@/lib/types";
 import { demoBackdrop, demoCover, demoStill } from "@/lib/art";
 
 /**
@@ -36,6 +36,12 @@ interface Seed {
   kind?: "game" | "rom";
   /** Platform slug for a ROM entry. */
   platform?: string;
+  /** Dump file name; defaults to the generated archive name. */
+  fileName?: string;
+  /** Dump format label; defaults to `zip` (older versions use `rar`). */
+  archiveFormat?: string;
+  /** `.nup` header identity for a Switch 2 dump. */
+  nup?: NupIdentity;
 }
 
 const seeds: Seed[] = [
@@ -413,6 +419,60 @@ const seeds: Seed[] = [
     tags: ["Co-op", "Chill", "Driving"],
     executable: "OverTheHill.exe",
   },
+  {
+    slug: "zelda-ocarina-of-time-switch2",
+    title: "The Legend of Zelda: Ocarina of Time",
+    year: "2026",
+    rating: 96,
+    genres: ["Adventure", "Action"],
+    state: "planToPlay",
+    minutes: 0,
+    age: 12,
+    sizeGb: 7.2,
+    version: "1.0.2",
+    description:
+      "The Switch 2 remake, kept as a .nup container. The server reads the build id from the dump, so the page can say whether a native port compiles from this exact file.",
+    developers: ["Nintendo"],
+    publishers: ["Nintendo"],
+    tags: ["Switch 2", "ROM", "Native port"],
+    executable: "",
+    kind: "rom",
+    platform: "switch2",
+    fileName: "ocarina-of-time-switch2.nup",
+    archiveFormat: "nup",
+    nup: {
+      formatMajor: 1,
+      buildId: "e0f3ccfa9b1d4c7a2f6e8d0b3c5a7e9f1d2c4b6a8e0f2c4d6b8a0e2f4c6d8b0a",
+      titles: [{ kind: 0, id: "0400486024DEC000", version: 0 }],
+    },
+  },
+  {
+    slug: "pokemon-pokopia",
+    title: "Pokémon Pokopia",
+    year: "2026",
+    rating: 82,
+    genres: ["Simulation", "Adventure"],
+    state: "unplayed",
+    minutes: 0,
+    age: 3,
+    sizeGb: 4.8,
+    version: "2.0.1a",
+    description:
+      "A life sim where the town grows around the Pokémon you keep. This dump is a later build than the one its native port was written for.",
+    developers: ["The Pokémon Company"],
+    publishers: ["Nintendo"],
+    tags: ["Switch 2", "ROM", "Life sim"],
+    executable: "",
+    kind: "rom",
+    platform: "switch2",
+    fileName: "pokemon-pokopia-switch2.nup",
+    archiveFormat: "nup",
+    nup: {
+      formatMajor: 1,
+      buildId: "4d1c0a73e5b9f2a6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2c4d6e8f0a2",
+      titles: [{ kind: 0, id: "0400A3A01EE4C000", version: 655360 }],
+    },
+  },
 ];
 
 const normalizeSort = (title: string) => title.toLowerCase().replace(/^(the|a|an)\s+/, "");
@@ -420,12 +480,12 @@ const normalizeSort = (title: string) => title.toLowerCase().replace(/^(the|a|an
 function buildVersions(seed: Seed, id: number): GameVersion[] {
   const base: GameVersion = {
     id: id * 10 + 1,
-    fileName: `${seed.title} (${seed.year}) v${seed.version}.zip`,
+    fileName: seed.fileName ?? `${seed.title} (${seed.year}) v${seed.version}.zip`,
     size: Math.round(seed.sizeGb * GB),
     version: seed.version,
     releaseDate: `${seed.year}-03-14T00:00:00Z`,
     earlyAccess: Boolean(seed.earlyAccess),
-    archiveFormat: "zip",
+    archiveFormat: seed.archiveFormat ?? "zip",
     downloadUrl: `/api/games/${id}/download?versionId=${id * 10 + 1}`,
   };
   if (!seed.versionCount || seed.versionCount < 2) return [base];
@@ -502,6 +562,7 @@ export const DEMO_GAMES: GameDetail[] = seeds.map((seed, i) => {
     kind: seed.kind ?? "game",
     platform: seed.platform ?? null,
     emulatorId: null,
+    nupIdentity: seed.nup ?? null,
     versions,
     defaultVersionId: versions[0]?.id ?? null,
     launch: {

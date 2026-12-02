@@ -47,6 +47,7 @@ import { useDownloadsActions, useJob } from "@/state/downloads";
 import { useInstallAction } from "@/lib/use-install-action";
 import { AchievementsPanel } from "@/components/game/achievements";
 import { RomPanel } from "@/components/game/rom-panel";
+import { NativePortPanel } from "@/components/game/native-port";
 import { ControllerPanel } from "@/components/settings/controller-panel";
 import { CloudSaves } from "@/components/game/cloud-saves";
 import { ArtworkDialog } from "@/components/game/artwork-dialog";
@@ -519,6 +520,9 @@ export function GameDetailScreen() {
       case "overview":
         return (
           <div className="flex flex-col gap-8">
+            {/* #393: a dump with a native port leads the overview; no match
+                draws nothing, so a plain ROM page never grows an empty block. */}
+            {game.kind === "rom" && <NativePortPanel game={game} />}
             <GameOverview
               game={game}
               installed={isInstalled}

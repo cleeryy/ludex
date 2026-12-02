@@ -4252,6 +4252,67 @@ export interface NupIdentity {
   titles: Array<{ kind: number; id: string; version: number }>;
 }
 
+/* --------------------------- native ports (recomp) ------------------------ */
+
+/** Upstream project behind a native port. */
+export interface RecompProject {
+  name: string;
+  /** Git host (`git.magicbean.dev`, `github.com`). */
+  host: string;
+  /** `owner/repo` path on that host. */
+  repo: string;
+  /** SPDX license identifier as published by the project. */
+  license: string;
+}
+
+/** Fingerprints one project accepts. At least one field is set. */
+export interface RecompMatchRule {
+  /** Accepted `.nup` build id prefix, lowercase hex. */
+  buildIdPrefix: string | null;
+  /** Accepted cartridge game code (`NBKE`, `NZSE`). */
+  gameCode: string | null;
+  /** Accepted canonical dump SHA-256, lowercase hex. */
+  canonicalSha256: string | null;
+  /** Accepted Switch program id, uppercase hex. */
+  titleId: string | null;
+}
+
+/** How the port reaches the user. */
+export interface RecompToolchain {
+  kind: "builder" | "launcher" | "runtime-extract" | string;
+  /** Support-check command; `{game}` is the dump path. Empty when undocumented. */
+  check: string[];
+  /** Build command; `{game}` and `{profile}` are placeholders. */
+  build: string[];
+  /** Human prerequisites (GPU API, RAM, disk, dump form). */
+  requirements: string[];
+}
+
+/** One verified project from the vendored catalog (`GET /api/games/{id}/recomp`). */
+export interface RecompEntry {
+  id: string;
+  title: string;
+  platform: string;
+  project: RecompProject;
+  match: RecompMatchRule;
+  toolchain: RecompToolchain;
+  notes: string;
+}
+
+/** Whether the stored dump is a build the project supports. */
+export type RecompVerdict = "supported" | "differentBuild" | "unknown";
+
+/** One catalog entry that concerns a dump, with the reason for the verdict. */
+export interface RecompCandidate {
+  entry: RecompEntry;
+  verdict: RecompVerdict;
+  reason: string;
+}
+
+export interface RecompCandidatesResponse {
+  candidates: RecompCandidate[];
+}
+
 export interface UploadPartResponse {
   id: string;
   part: number;

@@ -113,6 +113,8 @@ import type {
   PresenceHeartbeat,
   PresenceStateResponse,
   Device,
+  RecompCandidate,
+  RecompCandidatesResponse,
   RemoteInstall,
   RecoveryCodes,
   ResetPasswordResult,
@@ -1721,6 +1723,86 @@ function demoCandidates(game: GameDetail): MetadataCandidate[] {
 
 let mockServerLocale = "";
 
+/* --------------------------- native port (recomp) ------------------------ */
+
+/**
+ * Native-port fixtures for the demo library (#393). The facts mirror the
+ * vendored catalog in `crates/ludex-core/data/recomp-catalog.json`; the demo
+ * dump of Ocarina of Time carries the build Longshot publishes, the Pokopia
+ * dump is one build later than the one Recompia targets.
+ *
+ * Keyed by title so appending a demo seed cannot point a fixture at the wrong
+ * game. Every other demo title answers with an empty list, like the server
+ * does for a ROM nobody has catalogued.
+ */
+const DEMO_RECOMP: Record<string, RecompCandidate[]> = {
+  // The empty case: an identified SNES dump with no catalogued port.
+  "Chrono Trigger": [],
+  "The Legend of Zelda: Ocarina of Time": [
+    {
+      entry: {
+        id: "longshot-oot-switch2",
+        title: "The Legend of Zelda: Ocarina of Time (Switch 2)",
+        platform: "switch2",
+        project: {
+          name: "Longshot",
+          host: "git.magicbean.dev",
+          repo: "MagicBeanDev/Longshot",
+          license: "GPL-3.0-or-later",
+        },
+        match: {
+          buildIdPrefix: "e0f3ccfa",
+          gameCode: null,
+          canonicalSha256: null,
+          titleId: "0400486024DEC000",
+        },
+        toolchain: {
+          kind: "builder",
+          check: ["longshot-builder", "check", "--game", "{game}"],
+          build: ["longshot-builder", "build", "--profile", "{profile}", "--game", "{game}"],
+          requirements: ["Vulkan 1.3", "16 GB RAM", "~5 GB free disk", "x86-64-v3 CPU"],
+        },
+        notes:
+          "Static recompilation of the Switch 2 remake, pinned to update v131072 and build id e0f3ccfa; other builds are refused.",
+      },
+      verdict: "supported",
+      reason: "the build id matches the supported e0f3ccfa build",
+    },
+  ],
+  "Pokémon Pokopia": [
+    {
+      entry: {
+        id: "recompia-pokopia-switch2",
+        title: "Pokémon Pokopia (Switch 2)",
+        platform: "switch2",
+        project: {
+          name: "Recompia",
+          host: "github.com",
+          repo: "Dittobyte/Recompia",
+          license: "GPL-3.0",
+        },
+        match: {
+          buildIdPrefix: "76a489f3bd3642fa5e18bd83d32c98bacc5f7d0e",
+          gameCode: null,
+          canonicalSha256: null,
+          titleId: "0400A3A01EE4C000",
+        },
+        toolchain: {
+          kind: "launcher",
+          check: [],
+          build: [],
+          requirements: ["Vulkan", "local build from your own dump", "launcher only (no CLI)"],
+        },
+        notes:
+          "Per-game static recompilation pinned to version 2.0.1a (update 655360). The launcher checks the main NSO build id, the five ExeFS SHA-256 values and the romfs file count/size.",
+      },
+      verdict: "differentBuild",
+      reason:
+        "build id 4d1c0a73e5b9f2a6c8d0e2f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2c4d6e8f0a2 does not start with 76a489f3bd3642fa5e18bd83d32c98bacc5f7d0e",
+    },
+  ],
+};
+
 export const mockApi = {
   async setupStatus(): Promise<SetupStatus> {
     await latency();
@@ -1869,6 +1951,15 @@ export const mockApi = {
     const game = visibleGames().find((g) => g.id === id);
     if (!game) fail(404, "game_not_found", "That game is not in the library");
     return clone(game);
+  },
+
+  async gameRecomp(id: number): Promise<RecompCandidatesResponse> {
+    await latency();
+    const game = games.find((g) => g.id === id);
+    if (!game) fail(404, "game_not_found", "That game is not in the library");
+    // Mirrors the server: a non-ROM game never answers with candidates.
+    const candidates = game.kind === "rom" ? DEMO_RECOMP[game.title] ?? [] : [];
+    return clone({ candidates });
   },
 
   async randomGame(query: GameListQuery): Promise<GameSummary> {

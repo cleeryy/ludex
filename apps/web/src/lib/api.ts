@@ -94,6 +94,7 @@ import type {
   ProviderTestResult,
   PublicProfile,
   PublicProfileResponse,
+  RecompCandidatesResponse,
   RemoteInstall,
   RecoveryCodes,
   ResetPasswordResult,
@@ -716,6 +717,12 @@ export const api = {
   },
   getGame(id: number): Promise<GameDetail> {
     return USING_MOCKS ? mockApi.getGame(id) : request<GameDetail>(`/games/${id}`);
+  },
+  /** Native ports that target this dump, supported builds first. */
+  gameRecomp(id: number): Promise<RecompCandidatesResponse> {
+    return USING_MOCKS
+      ? mockApi.gameRecomp(id)
+      : request<RecompCandidatesResponse>(`/games/${id}/recomp`);
   },
   randomGame(q: GameListQuery = {}): Promise<GameSummary> {
     return USING_MOCKS ? mockApi.randomGame(q) : request<GameSummary>("/games/random", { query: query(q) });

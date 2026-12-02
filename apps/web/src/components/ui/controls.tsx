@@ -71,6 +71,45 @@ export function IconButton({ label, ...props }: ButtonProps & { label: string })
   return <Button size="icon" aria-label={label} title={label} {...props} />;
 }
 
+export type ButtonLinkProps = ComponentProps<"a"> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  icon?: ReactNode;
+  iconRight?: ReactNode;
+};
+
+/**
+ * An anchor with the button geometry (a primary action that navigates must
+ * stay a link: middle-click, copy address and "open in new tab" keep working).
+ */
+export function ButtonLink({
+  variant = "outline",
+  size = "md",
+  icon,
+  iconRight,
+  className,
+  children,
+  ...rest
+}: ButtonLinkProps) {
+  return (
+    <a
+      className={cn(
+        "inline-flex select-none items-center justify-center rounded-[var(--r-sm)] font-medium",
+        "transition-[background-color,border-color,color,filter,opacity,transform] duration-[120ms]",
+        "active:scale-[0.98] motion-reduce:active:scale-100",
+        buttonVariants[variant],
+        buttonSizes[size],
+        className,
+      )}
+      {...rest}
+    >
+      {icon}
+      {children}
+      {iconRight}
+    </a>
+  );
+}
+
 /* --------------------------------- inputs -------------------------------- */
 
 export function Input({ className, ...rest }: ComponentProps<"input">) {

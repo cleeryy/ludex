@@ -38,6 +38,11 @@ export const qk = {
     versions: {
       forGame: (gameId: number) => key("game-versions", gameId),
     },
+    /** Native-port candidates for one dump (`GET /games/{id}/recomp`). */
+    recomp: {
+      root: ["game-recomp"] as const,
+      forGame: (gameId: number) => key("game-recomp", gameId),
+    },
   },
 
   installed: ["installed"] as const,
