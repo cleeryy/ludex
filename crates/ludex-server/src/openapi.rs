@@ -428,6 +428,8 @@ pub fn document() -> OpenApi {
         .schema_from::<ludex_core::models::GameDetail>()
         .schema_from::<ludex_core::models::GameVersion>()
         .schema_from::<ludex_core::models::RomIdentityInfo>()
+        .schema_from::<ludex_core::models::NupIdentityInfo>()
+        .schema_from::<ludex_core::models::NupTitleInfo>()
         .schema_from::<ludex_core::models::LatestVersion>()
         .schema_from::<crate::models::GameVersionInfo>()
         .schema_from::<crate::models::GameVersionsResponse>()

@@ -15,8 +15,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use ludex_core::archive::is_archive_path;
-use ludex_core::models::RomIdentityInfo;
+use ludex_core::models::{NupIdentityInfo, NupTitleInfo, RomIdentityInfo};
 use ludex_core::naming::{grouping_key, parse_filename, ParsedName};
+use ludex_core::nup::{self, NupIdentity};
 use ludex_core::rom::{
     clean_rom_title, detect_platform, is_rom_path, parse_gamelist, rom_group_key, rom_rank,
     GamelistEntry,
@@ -975,9 +976,11 @@ async fn publish_archive(state: &AppState, candidate: &Candidate, version_id: i6
     }
 }
 
-/// Reads the cartridge/disc header of one ROM version and stores its
-/// `rom_identities` row (v1.0 ROM identification).
+/// Reads the header or container of one ROM version and stores its identity
+/// row (v1.0 ROM identification, `.nup` containers).
 ///
+/// Cartridge and disc formats fill `rom_identities`; a `.nup` — recognised by
+/// its extension or by the `NUP\x01` magic — fills `nup_identities` instead.
 /// Runs after the version row is committed, off the async runtime, and only
 /// when the bytes may have changed: a steady-state rescan of an unchanged file
 /// reads nothing. A truncated or unrecognised file writes no row and drops a
@@ -985,27 +988,35 @@ async fn publish_archive(state: &AppState, candidate: &Candidate, version_id: i6
 /// can fail the scan.
 ///
 /// Shared by the scanner and the ROM upload path, which both need the row and
-/// the identity it returns for their response.
+/// the identity it returns for their response. A `.nup` has no
+/// [`RomIdentityInfo`], so the return value is `None` for one.
 async fn record_rom_identity(
     state: &AppState,
     path: &Path,
     version_id: i64,
     changed: bool,
 ) -> Option<RomIdentityInfo> {
-    let existing =
-        db::query_scalar::<String>("SELECT identified_at FROM rom_identities WHERE version_id = ?")
-            .bind(version_id)
-            .fetch_optional(&state.core.pool)
-            .await
-            .ok()
-            .flatten();
+    // Both tables are checked: a file replaced by the other format must be
+    // re-identified even though its version row did not move.
+    let existing = db::query_scalar::<String>(
+        "SELECT identified_at FROM rom_identities WHERE version_id = ?
+         UNION ALL
+         SELECT identified_at FROM nup_identities WHERE version_id = ?
+         LIMIT 1",
+    )
+    .bind(version_id)
+    .bind(version_id)
+    .fetch_optional(&state.core.pool)
+    .await
+    .ok()
+    .flatten();
     if !changed && existing.is_some() {
         return None;
     }
 
     let relative = path.display().to_string();
     let owned = path.to_path_buf();
-    let identified = match tokio::task::spawn_blocking(move || identify_rom_file(&owned)).await {
+    let identified = match tokio::task::spawn_blocking(move || identify_indexed_rom(&owned)).await {
         Ok(Ok(identified)) => identified,
         Ok(Err(error)) => {
             tracing::debug!(path = %relative, %error, "could not read the ROM header");
@@ -1016,22 +1027,52 @@ async fn record_rom_identity(
             return None;
         }
     };
-    let Some((identity, canonical_sha256, size)) = identified else {
-        // The extension matched but the header is not plausible (truncated or
+    let Some(identified) = identified else {
+        // The extension matched but the bytes are not plausible (truncated or
         // forged): no row beats a row that lies, and a stale row must not
         // survive a replacement.
-        if let Err(error) = db::query("DELETE FROM rom_identities WHERE version_id = ?")
-            .bind(version_id)
-            .execute(&state.core.pool)
-            .await
-        {
-            tracing::warn!(version = version_id, %error, "could not drop a stale ROM identity");
-        }
+        drop_identity_rows(state, version_id).await;
         return None;
     };
+    match identified {
+        IdentifiedRom::Nup(identity) => {
+            if let Err(error) = db::query("DELETE FROM rom_identities WHERE version_id = ?")
+                .bind(version_id)
+                .execute(&state.core.pool)
+                .await
+            {
+                tracing::warn!(version = version_id, %error, "could not drop a stale ROM identity");
+            }
+            store_nup_identity(state, version_id, &identity).await;
+            None
+        }
+        IdentifiedRom::Cartridge {
+            identity,
+            canonical_sha256,
+            size,
+        } => {
+            if let Err(error) = db::query("DELETE FROM nup_identities WHERE version_id = ?")
+                .bind(version_id)
+                .execute(&state.core.pool)
+                .await
+            {
+                tracing::warn!(version = version_id, %error, "could not drop a stale NUP identity");
+            }
+            store_cartridge_identity(state, version_id, &identity, canonical_sha256, size).await
+        }
+    }
+}
 
+/// Stores the header identity of a cartridge/disc ROM version.
+async fn store_cartridge_identity(
+    state: &AppState,
+    version_id: i64,
+    identity: &RomIdentity,
+    canonical_sha256: Option<String>,
+    size: u64,
+) -> Option<RomIdentityInfo> {
     if let Some(digest) = canonical_sha256.as_deref() {
-        if canonical_is_raw(&identity, size) {
+        if canonical_is_raw(identity, size) {
             // The canonical digest IS the SHA-256 of the stored bytes here, so
             // the background content-hash job can skip this row instead of
             // reading the whole ROM a second time.
@@ -1084,11 +1125,86 @@ async fn record_rom_identity(
     .await;
 
     match stored {
-        Ok(_) => Some(rom_identity_info(&identity, canonical_sha256)),
+        Ok(_) => Some(rom_identity_info(identity, canonical_sha256)),
         Err(error) => {
             tracing::warn!(version = version_id, %error, "could not store the ROM identity");
             None
         }
+    }
+}
+
+/// Stores the `.nup` identity of one version.
+async fn store_nup_identity(
+    state: &AppState,
+    version_id: i64,
+    identity: &NupIdentity,
+) -> Option<NupIdentityInfo> {
+    let info = nup_identity_info(identity);
+    let titles = match serde_json::to_string(&info.titles) {
+        Ok(titles) => titles,
+        Err(error) => {
+            tracing::warn!(version = version_id, %error, "could not serialise NUP titles");
+            return None;
+        }
+    };
+    let now = db::db_time(db::now());
+    let stored = db::query(
+        "INSERT INTO nup_identities
+            (version_id, format_major, build_id, titles, identified_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (version_id) DO UPDATE SET
+            format_major = excluded.format_major,
+            build_id = excluded.build_id,
+            titles = excluded.titles,
+            identified_at = excluded.identified_at",
+    )
+    .bind(version_id)
+    .bind(i64::from(info.format_major))
+    .bind(info.build_id.as_deref())
+    .bind(&titles)
+    .bind(&now)
+    .execute(&state.core.pool)
+    .await;
+
+    match stored {
+        Ok(_) => Some(info),
+        Err(error) => {
+            tracing::warn!(version = version_id, %error, "could not store the NUP identity");
+            None
+        }
+    }
+}
+
+/// Drops the identity rows of one version, in both tables.
+async fn drop_identity_rows(state: &AppState, version_id: i64) {
+    for statement in [
+        "DELETE FROM rom_identities WHERE version_id = ?",
+        "DELETE FROM nup_identities WHERE version_id = ?",
+    ] {
+        if let Err(error) = db::query(statement)
+            .bind(version_id)
+            .execute(&state.core.pool)
+            .await
+        {
+            tracing::warn!(version = version_id, %error, "could not drop a stale identity");
+        }
+    }
+}
+
+/// Public shape of a `.nup` identity, shared by the API and the scan path.
+fn nup_identity_info(identity: &NupIdentity) -> NupIdentityInfo {
+    NupIdentityInfo {
+        format_major: identity.format_major,
+        build_id: identity.build_id.clone(),
+        titles: identity
+            .titles
+            .iter()
+            .map(|title| NupTitleInfo {
+                kind: title.kind,
+                id: title.id_hex.clone(),
+                version: title.version,
+            })
+            .collect(),
     }
 }
 
@@ -1105,6 +1221,57 @@ fn rom_identity_info(identity: &RomIdentity, canonical_sha256: Option<String>) -
             .map(|order| byte_order_label(order).to_string()),
         canonical_sha256,
         confidence: confidence_label(identity.confidence).to_string(),
+    }
+}
+
+/// One ROM file that was successfully identified.
+enum IdentifiedRom {
+    /// Cartridge or disc image read from its header.
+    Cartridge {
+        identity: RomIdentity,
+        canonical_sha256: Option<String>,
+        size: u64,
+    },
+    /// Format 1 `.nup` container.
+    Nup(NupIdentity),
+}
+
+/// Identifies one ROM file, choosing the NUP reader or the cartridge header
+/// reader from the extension or the bytes themselves.
+fn identify_indexed_rom(path: &Path) -> std::io::Result<Option<IdentifiedRom>> {
+    if is_nup_container(path)? {
+        return Ok(nup::identify(path)?.map(IdentifiedRom::Nup));
+    }
+    Ok(
+        identify_rom_file(path)?.map(|(identity, canonical_sha256, size)| {
+            IdentifiedRom::Cartridge {
+                identity,
+                canonical_sha256,
+                size,
+            }
+        }),
+    )
+}
+
+/// Whether `path` is a `.nup`, by extension or by its `NUP\x01` magic.
+///
+/// The content is the authority: a container renamed to another ROM extension
+/// is still read as one, and a `.nup` that is not a container is rejected by
+/// the reader rather than guessed from its name.
+fn is_nup_container(path: &Path) -> std::io::Result<bool> {
+    if path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("nup"))
+    {
+        return Ok(true);
+    }
+    let mut magic = [0_u8; 4];
+    let mut file = File::open(path)?;
+    match file.read_exact(&mut magic) {
+        Ok(()) => Ok(magic == *b"NUP\x01"),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => Ok(false),
+        Err(error) => Err(error),
     }
 }
 

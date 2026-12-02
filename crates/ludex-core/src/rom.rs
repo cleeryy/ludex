@@ -105,6 +105,12 @@ pub const PLATFORMS: &[Platform] = &[
         retroarch_core: None,
     },
     Platform {
+        id: "switch2",
+        label: "Nintendo Switch 2",
+        extensions: &["nup"],
+        retroarch_core: None,
+    },
+    Platform {
         id: "genesis",
         label: "Sega Genesis / Mega Drive",
         extensions: &["md", "gen", "smd"],
@@ -216,7 +222,7 @@ pub fn rom_rank(file_name: &str) -> u8 {
     let lower = file_name.to_ascii_lowercase();
     let extension = lower.rsplit_once('.').map(|(_, extension)| extension);
     match extension {
-        Some("cue" | "gdi" | "chd" | "rvz" | "wbfs" | "nsp" | "xci") => 0,
+        Some("cue" | "gdi" | "chd" | "rvz" | "wbfs" | "nsp" | "xci" | "nup") => 0,
         Some("iso" | "pbp" | "cso" | "3ds" | "cia" | "nds") => 1,
         Some("sfc" | "smc" | "nes" | "gba" | "gb" | "gbc" | "n64" | "z64" | "md" | "gen") => 1,
         Some("bin") => 3,
@@ -587,6 +593,11 @@ mod tests {
         // scanner decides that, not the extension alone.
         assert!(detect_platform("readme.txt").is_none());
         assert!(is_rom_path("Zelda.nsp"));
+        assert_eq!(
+            detect_platform("Mario Kart World.nup").unwrap().id,
+            "switch2"
+        );
+        assert!(is_rom_path("Mario Kart World.NUP"));
     }
 
     #[test]

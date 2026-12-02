@@ -119,6 +119,23 @@ interface RomIdentityInfo {
   confidence: "guess" | "likely" | "certain";
 }
 
+/** Identity of a `.nup` container (Nintendo Switch 2), read from its bytes. */
+interface NupIdentityInfo {
+  /** NUP format major from the fourth magic byte (always 1 today). */
+  formatMajor: number;
+  /** NSO module id of the chosen `exefs/main`, 64 lowercase hex digits. */
+  buildId: string | null;
+  /** Every package, in table-of-contents order. */
+  titles: Array<{
+    /** Package kind: 0 base, 1 update, 2 add-on. */
+    kind: number;
+    /** 64-bit title id, uppercase hex, zero-padded to 16 digits. */
+    id: string;
+    /** Raw package version, opaque: never split into major/minor/micro. */
+    version: number;
+  }>;
+}
+
 interface GameVideo {
   title: string;
   url: string;
@@ -145,6 +162,9 @@ interface GameDetail extends GameSummary {
   /** Header identity for `kind = "rom"`; null for archives and for ROMs the
    *  scanner could not identify (truncated/forged header). */
   romIdentity: RomIdentityInfo | null;
+  /** `.nup` identity for a Nintendo Switch 2 `kind = "rom"`; null for
+   *  archives, cartridges and containers the scanner could not identify. */
+  nupIdentity: NupIdentityInfo | null;
   /** Pinned version for downloads, installs and update checks; null = newest. */
   defaultVersionId: number | null;
   launch: {
@@ -524,7 +544,7 @@ payload are ignored. New and existing accounts default to
 |---|---|---|
 | GET | `/api/games` | query: `q`, `genre`, `state`, `bookmarked`, `earlyAccess`, `yearFrom`, `yearTo`, `players`, `playtimeMin`, `playtimeMax`, `minRating`, `provider`, `platform`, `kind` (`game\|rom`), `status` (`available` default, `missing`, `partial`, `all`; #210), `sort` (`title\|releaseDate\|rating\|addedAt\|lastPlayed\|playtime`), `order` (`asc\|desc`), `page` (1), `limit` (48, max 200) → `{ items, total, page, limit }`. The default hides games with zero available versions; `status=all` is the "show missing" view, `status=missing` its count/listing. |
 | GET | `/api/games/suggest` | query: `q`, `limit` (8, max 20) → `{ query, suggestions: [{ id, title, year, coverUrl, matchedField, matchedTitle, score }] }`; top matches, best first |
-| GET | `/api/games/{id}` | `GameDetail`; a `kind = "rom"` entry carries `romIdentity` (header platform, game code, title, region, revision, dump byte order, canonical SHA-256, confidence) or `null` when the file could not be identified |
+| GET | `/api/games/{id}` | `GameDetail`; a `kind = "rom"` entry carries `romIdentity` (header platform, game code, title, region, revision, dump byte order, canonical SHA-256, confidence) — or `nupIdentity` (`formatMajor`, `buildId`, `titles`) for a `.nup` container — and `null` in the other field. Both are `null` when the file could not be identified |
 | GET | `/api/games/random` | same filters as list → `GameSummary`; 404 when empty |
 | PATCH | `/api/games/{id}` | editor; editable metadata fields (`altTitles`, `players`) + `launch` object; returns `GameDetail` |
 | POST | `/api/games/{id}/refresh-metadata` | editor; 202 `{ queued: true }`. The job fetches the stored provider id when one is set instead of searching by title again (#135) |
@@ -4906,11 +4926,13 @@ interface UploadSession {
   selected ROM root (collision suffix `Name (2).z64`), is indexed as one
   `kind = "rom"` game/version with the extension-detected platform, receives
   the verified SHA-256 in `content_sha256`, and records its `rom_identities`
-  row with the same header helper the scanner uses. Both return
-  `{ id, gameId, versionId, fileName, size, sha256, romIdentity }` where
-  `romIdentity` is the public `RomIdentityInfo` for a ROM (null for archives or
-  an unrecognised header). Calling it again on a completed upload is
-  idempotent. Errors: 400 `upload_incomplete` / `invalid_part_size`, 422
+  row with the same header helper the scanner uses; a `.nup` records its
+  `nup_identities` row instead (its `nupIdentity` appears on `GameDetail`).
+  Both return `{ id, gameId, versionId, fileName, size, sha256, romIdentity }`
+  where `romIdentity` is the public `RomIdentityInfo` for a cartridge ROM
+  (null for archives, an unrecognised header or a `.nup`). Calling it again on
+  a completed upload is idempotent. Errors: 400 `upload_incomplete` /
+  `invalid_part_size`, 422
   `size_mismatch` / `hash_mismatch`, 409 `root_unavailable` when a ROM root was
   deleted or changed to `game` after the session started.
 - `DELETE /api/uploads/{id}` abandons the upload and removes its chunks.

@@ -5,7 +5,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::TestServer;
+use common::{nup_fixture, TestServer};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -506,6 +506,43 @@ async fn rom_upload_lands_in_the_rom_root_and_is_identified() {
         .as_i64()
         .unwrap_or(0);
     assert_eq!(before, after, "a re-upload must not duplicate the game");
+    server.stop().await;
+}
+
+/// Uploading a `.nup` into a `rom` root indexes it as a Switch 2 ROM and the
+/// container identity is exposed on the game detail.
+#[tokio::test]
+async fn nup_upload_lands_in_the_rom_root_and_is_identified() {
+    let server = TestServer::start_with(|config| config.upload_chunk_bytes = CHUNK).await;
+    let (token, _) = server.setup().await;
+    let (rom_dir, root_id) = create_rom_root(&server, &token).await;
+    let build_id = [0x3C_u8; 32];
+    let bytes = nup_fixture(build_id);
+
+    let (_upload_id, completed) =
+        upload_rom(&server, &token, "Mario Kart World.nup", &bytes, root_id).await;
+    let game_id = completed["gameId"].as_i64().expect("gameId");
+    assert_eq!(completed["fileName"], "Mario Kart World.nup");
+    assert!(completed["romIdentity"].is_null(), "{completed}");
+    assert!(rom_dir.join("Mario Kart World.nup").is_file());
+
+    let (status, detail) = server
+        .get(&format!("/api/games/{game_id}"), Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["kind"], "rom", "{detail}");
+    assert_eq!(detail["platform"], "switch2", "{detail}");
+    assert!(detail["romIdentity"].is_null(), "{detail}");
+    assert_eq!(detail["nupIdentity"]["formatMajor"], 1, "{detail}");
+    assert_eq!(
+        detail["nupIdentity"]["buildId"].as_str(),
+        Some(hex::encode(build_id).as_str()),
+        "{detail}"
+    );
+    assert_eq!(
+        detail["nupIdentity"]["titles"][0]["id"], "0100000000000000",
+        "{detail}"
+    );
     server.stop().await;
 }
 

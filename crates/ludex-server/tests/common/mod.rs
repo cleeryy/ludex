@@ -7,6 +7,7 @@ use std::time::Duration;
 use ludex_server::{start, Config, ServerHandle};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 pub const ADMIN_PASSWORD: &str = "password123";
@@ -250,4 +251,116 @@ pub async fn run_scan(server: &TestServer, token: &str) {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("manual scan did not finish");
+}
+
+/// Builds a format 1 `.nup` container holding one base package whose
+/// `exefs/main` NSO carries `build_id`.
+///
+/// Mirrors the writer helper in `ludex_core::nup` tests, trimmed to the one
+/// package the server needs: superblock, TOC (`root/exefs/main`), one raw NSO
+/// extent.
+pub fn nup_fixture(build_id: [u8; 32]) -> Vec<u8> {
+    const SUPERBLOCK: usize = 0x80;
+    const TOC_HEADER: u64 = 0x30;
+    const PACKAGE_RECORD: u64 = 0x40;
+    const DIR_RECORD: u64 = 0x18;
+    const FILE_RECORD: u64 = 0x50;
+
+    fn put_u16(bytes: &mut [u8], at: usize, value: u16) {
+        bytes[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    fn put_u32(bytes: &mut [u8], at: usize, value: u32) {
+        bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    fn put_u64(bytes: &mut [u8], at: usize, value: u64) {
+        bytes[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    fn align16(value: u64) -> u64 {
+        (value + 15) & !15
+    }
+    fn push_name(pool: &mut Vec<u8>, name: &str) -> (u32, u32) {
+        let offset = pool.len() as u32;
+        pool.extend_from_slice(name.as_bytes());
+        (offset, name.len() as u32)
+    }
+
+    let mut nso = vec![0_u8; 0x100];
+    nso[..4].copy_from_slice(b"NSO0");
+    nso[0x40..0x60].copy_from_slice(&build_id);
+
+    let mut pool = Vec::new();
+    let root = push_name(&mut pool, "root");
+    let exefs = push_name(&mut pool, "exefs");
+    let main = push_name(&mut pool, "main");
+
+    let dir_count = 2_u64;
+    let file_count = 1_u64;
+    let packages_at = TOC_HEADER;
+    let dirs_at = packages_at + PACKAGE_RECORD;
+    let files_at = dirs_at + dir_count * DIR_RECORD;
+    let children_at = files_at + file_count * FILE_RECORD;
+    let pool_at = children_at + dir_count * 4;
+    let toc_size = pool_at + pool.len() as u64;
+
+    let blob_at = align16(SUPERBLOCK as u64 + toc_size);
+    let file_size = blob_at + nso.len() as u64;
+
+    let mut toc = vec![0_u8; toc_size as usize];
+    toc[..4].copy_from_slice(b"TOC\x01");
+    put_u32(&mut toc, 0x04, 1);
+    put_u64(&mut toc, 0x08, dir_count);
+    put_u64(&mut toc, 0x10, file_count);
+    put_u64(&mut toc, 0x18, pool_at);
+    put_u64(&mut toc, 0x20, pool.len() as u64);
+
+    // Package 0: base title, exefs = directory 1, no RomFS.
+    let package_at = packages_at as usize;
+    put_u64(&mut toc, package_at, 0x0100_0000_0000_0000);
+    put_u32(&mut toc, package_at + 0x08, 0);
+    put_u32(&mut toc, package_at + 0x0C, 1);
+    put_u32(&mut toc, package_at + 0x10, u32::MAX);
+    put_u32(&mut toc, package_at + 0x14, 655_360);
+    toc[package_at + 0x18] = 0;
+
+    // root -> exefs directory.
+    let root_at = dirs_at as usize;
+    put_u32(&mut toc, root_at, root.0);
+    put_u32(&mut toc, root_at + 0x04, root.1);
+    put_u32(&mut toc, root_at + 0x08, 0);
+    put_u32(&mut toc, root_at + 0x0C, 1);
+    put_u32(&mut toc, children_at as usize, 1);
+
+    // exefs -> file 0.
+    let exefs_at = (dirs_at + DIR_RECORD) as usize;
+    put_u32(&mut toc, exefs_at, exefs.0);
+    put_u32(&mut toc, exefs_at + 0x04, exefs.1);
+    put_u32(&mut toc, exefs_at + 0x08, 1);
+    put_u32(&mut toc, exefs_at + 0x0C, 1);
+    put_u32(&mut toc, children_at as usize + 4, dir_count as u32);
+
+    // main file record: raw (codec 0) NSO extent at blob_at.
+    let main_at = files_at as usize;
+    put_u32(&mut toc, main_at, main.0);
+    put_u32(&mut toc, main_at + 0x04, main.1);
+    put_u64(&mut toc, main_at + 0x08, nso.len() as u64);
+    put_u64(&mut toc, main_at + 0x10, blob_at);
+    put_u64(&mut toc, main_at + 0x18, nso.len() as u64);
+    toc[main_at + 0x20..main_at + 0x40].copy_from_slice(&Sha256::digest(&nso));
+    toc[main_at + 0x40] = 0;
+    toc[pool_at as usize..].copy_from_slice(&pool);
+
+    let mut out = vec![0_u8; blob_at as usize];
+    out[SUPERBLOCK..SUPERBLOCK + toc.len()].copy_from_slice(&toc);
+    out.extend_from_slice(&nso);
+
+    out[..4].copy_from_slice(b"NUP\x01");
+    put_u16(&mut out, 0x04, 0x80);
+    put_u16(&mut out, 0x06, 1);
+    put_u64(&mut out, 0x08, 0x80);
+    put_u64(&mut out, 0x10, toc_size);
+    out[0x18..0x38].copy_from_slice(&Sha256::digest(&toc));
+    put_u64(&mut out, 0x38, blob_at);
+    put_u64(&mut out, 0x40, file_size);
+    put_u32(&mut out, 0x48, 1);
+    out
 }

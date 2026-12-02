@@ -1,9 +1,12 @@
 //! HTTP tests for multiple library roots (#45), the folder watcher status
 //! (#44), integrity checks (#43) and media cache garbage collection (#18).
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use common::nup_fixture;
 use ludex_server::{start, Config, ServerHandle};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
@@ -772,5 +775,104 @@ async fn rom_root_headers_are_identified_and_exposed_on_the_game_detail() {
         .await
         .expect("identity count");
     assert_eq!(identities, 1, "a rescan must update, not duplicate");
+    pool.close().await;
+}
+
+/// A `.nup` dropped into a `rom` root is identified as a Switch 2 container:
+/// `nupIdentity` carries the build id and packages while `romIdentity` stays
+/// null, cartridges keep `romIdentity` with `nupIdentity: null`, and a rescan
+/// never duplicates a row.
+#[tokio::test]
+async fn nup_container_is_identified_and_exposed_alongside_cartridge_headers() {
+    let server = TestServer::start().await;
+    let token = server.setup().await;
+    wait_for_scan(&server, &token).await;
+
+    let roms = server.temp.path().join("roms");
+    std::fs::create_dir_all(&roms).expect("mkdir");
+    let build_id = [0x5A_u8; 32];
+    std::fs::write(roms.join("Mario Kart World.nup"), nup_fixture(build_id)).expect("nup");
+    std::fs::write(roms.join("Mystery Quest.z64"), n64_fixture(2)).expect("n64");
+
+    let (status, created) = server
+        .post(
+            "/api/library/roots",
+            Some(&token),
+            Some(json!({
+                "path": roms.display().to_string(),
+                "label": "Switch 2",
+                "kind": "rom"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let root_id = created["id"].as_i64().expect("root id");
+    trigger_root_scan(&server, &token, root_id).await;
+
+    let (status, games) = server
+        .get("/api/games?kind=rom&limit=50", Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{games}");
+    let games = games["items"].as_array().expect("items");
+    assert_eq!(games.len(), 2, "{games:?}");
+
+    let container = games
+        .iter()
+        .find(|game| game["title"] == "Mario Kart World")
+        .expect("switch 2 container");
+    let (status, detail) = server
+        .get(
+            &format!("/api/games/{}", container["id"].as_i64().expect("id")),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["platform"], "switch2", "{detail}");
+    assert!(detail["romIdentity"].is_null(), "{detail}");
+    let identity = &detail["nupIdentity"];
+    assert_eq!(identity["formatMajor"], 1, "{detail}");
+    assert_eq!(
+        identity["buildId"].as_str(),
+        Some(hex::encode(build_id).as_str()),
+        "{detail}"
+    );
+    let titles = identity["titles"].as_array().expect("titles");
+    assert_eq!(titles.len(), 1, "{detail}");
+    assert_eq!(titles[0]["kind"], 0, "{detail}");
+    assert_eq!(titles[0]["id"], "0100000000000000", "{detail}");
+    assert_eq!(titles[0]["version"], 655_360, "{detail}");
+
+    // Cartridges are untouched by the NUP path: header identity only.
+    let cartridge = games
+        .iter()
+        .find(|game| game["title"] == "Mystery Quest")
+        .expect("n64 cartridge");
+    let (status, detail) = server
+        .get(
+            &format!("/api/games/{}", cartridge["id"].as_i64().expect("id")),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["romIdentity"]["gameCode"], "NZLE", "{detail}");
+    assert!(detail["nupIdentity"].is_null(), "{detail}");
+
+    // A rescan updates in place: one NUP identity, one ROM identity.
+    trigger_root_scan(&server, &token, root_id).await;
+    let pool = ludex_server::db::connect(&ludex_server::config::default_database_url(
+        &server.data_dir,
+    ))
+    .await
+    .expect("test database");
+    let nup_identities: i64 = ludex_server::db::query_scalar("SELECT COUNT(*) FROM nup_identities")
+        .fetch_one(&pool)
+        .await
+        .expect("nup identity count");
+    assert_eq!(nup_identities, 1, "a rescan must update, not duplicate");
+    let rom_identities: i64 = ludex_server::db::query_scalar("SELECT COUNT(*) FROM rom_identities")
+        .fetch_one(&pool)
+        .await
+        .expect("rom identity count");
+    assert_eq!(rom_identities, 1, "a cartridge must stay in rom_identities");
     pool.close().await;
 }

@@ -15,12 +15,12 @@ pub use ludex_core::models::{
     CreateApiKeyResponse, CreateWebhookResponse, CreatedInvitation, DeleteVersionResponse, Device,
     DeviceCapabilities, FeatureFlags, GameSuggestion, GameVersionInfo, GameVersionsResponse,
     InstalledReportResponse, IntegrityCheckResponse, Invitation, InvitationPreview,
-    InvitationStatus, LibraryFolders, LocalPathResponse, MfaStatus, PublicProfile,
-    PublicProfileResponse, PublicStats, RecoveryCodes, RefreshResponse, ResetPasswordResult,
-    RomIdentityInfo, RootScanResponse, SaveSnapshot, ScanResponse, ScanStatus, ServerConfig,
-    SetupStatus, SmartRule, SmartRules, SuggestResponse, TicketResponse, TotpActivated,
-    TotpEnrollment, UpdateWebhookResponse, UploadPartResponse, UploadSession, User, UserResponse,
-    UserSource, Webhook, WebhookTestResponse,
+    InvitationStatus, LibraryFolders, LocalPathResponse, MfaStatus, NupIdentityInfo, NupTitleInfo,
+    PublicProfile, PublicProfileResponse, PublicStats, RecoveryCodes, RefreshResponse,
+    ResetPasswordResult, RomIdentityInfo, RootScanResponse, SaveSnapshot, ScanResponse, ScanStatus,
+    ServerConfig, SetupStatus, SmartRule, SmartRules, SuggestResponse, TicketResponse,
+    TotpActivated, TotpEnrollment, UpdateWebhookResponse, UploadPartResponse, UploadSession, User,
+    UserResponse, UserSource, Webhook, WebhookTestResponse,
 };
 
 /// Row returned by the game list/random queries.
@@ -158,6 +158,32 @@ impl RomIdentityRow {
             byte_order: self.byte_order.clone(),
             canonical_sha256: self.canonical_sha256.clone(),
             confidence: self.confidence.clone(),
+        })
+    }
+}
+
+/// Row of the `nup_identities` table (`.nup` container identification).
+#[derive(Debug, sqlx::FromRow)]
+pub struct NupIdentityRow {
+    /// Version the container was read from.
+    pub version_id: i64,
+    /// NUP format major (always 1 today).
+    pub format_major: i64,
+    /// NSO module id of the chosen `exefs/main`, lowercase hex.
+    pub build_id: Option<String>,
+    /// JSON array of `{ kind, id, version }`, in TOC order.
+    pub titles: String,
+}
+
+impl NupIdentityRow {
+    /// Public representation; `None` when the stored JSON is unreadable.
+    #[must_use]
+    pub fn to_public(&self) -> Option<NupIdentityInfo> {
+        let titles = serde_json::from_str::<Vec<NupTitleInfo>>(&self.titles).ok()?;
+        Some(NupIdentityInfo {
+            format_major: u8::try_from(self.format_major).ok()?,
+            build_id: self.build_id.clone(),
+            titles,
         })
     }
 }

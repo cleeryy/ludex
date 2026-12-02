@@ -818,6 +818,7 @@ export type GameDetail = GameSummary & {
   developers: string[];
   launch: LaunchInfo;
   missingVersions?: GameVersion[];
+  nupIdentity?: NupIdentityInfo | null;
   provider?: ProviderRef | null;
   publishers: string[];
   romIdentity?: RomIdentityInfo | null;
@@ -1397,6 +1398,18 @@ export interface NotificationPrefsPatch {
 export interface NotificationReadResponse {
   unreadCount: number;
   updated: number;
+}
+
+export interface NupIdentityInfo {
+  buildId?: string | null;
+  formatMajor: number;
+  titles: NupTitleInfo[];
+}
+
+export interface NupTitleInfo {
+  id: string;
+  kind: number;
+  version: number;
 }
 
 export interface ObservabilityActive {

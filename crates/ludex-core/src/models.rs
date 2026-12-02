@@ -381,6 +381,39 @@ pub struct RomIdentityInfo {
     pub confidence: String,
 }
 
+/// One package listed inside a `.nup` container.
+///
+/// Package kinds follow the NUP format: `0` base, `1` update, `2` add-on
+/// (DLC); `3` and `4` are reserved. `version` is the raw `u32` from the
+/// package record, widened and never decoded into major/minor/micro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NupTitleInfo {
+    /// Package kind: `0` base, `1` update, `2` add-on.
+    pub kind: u8,
+    /// 64-bit title id, uppercase hex, zero-padded to 16 digits.
+    pub id: String,
+    /// Raw package version. Opaque: do not split it.
+    pub version: u64,
+}
+
+/// Identity of a `.nup` container (Nintendo Switch 2), read from the file
+/// without unpacking it.
+///
+/// Only present for `kind = "rom"` entries whose bytes are a format 1 NUP
+/// container. The titles come from the checksum-verified table of contents and
+/// the build id from `exefs/main`, never from the file name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NupIdentityInfo {
+    /// NUP format major from the fourth magic byte. Always `1` today.
+    pub format_major: u8,
+    /// NSO module id of the chosen `exefs/main`, 64 lowercase hex digits.
+    pub build_id: Option<String>,
+    /// Every package, in table-of-contents order.
+    pub titles: Vec<NupTitleInfo>,
+}
+
 /// Full game payload, extending [`GameSummary`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -420,6 +453,10 @@ pub struct GameDetail {
     /// ROMs the scanner could not identify.
     #[serde(default)]
     pub rom_identity: Option<RomIdentityInfo>,
+    /// `.nup` identity for a Nintendo Switch 2 ROM entry, `null` for archives,
+    /// cartridges and containers the scanner could not identify.
+    #[serde(default)]
+    pub nup_identity: Option<NupIdentityInfo>,
     /// Version used by downloads, fresh installs and the update check. When
     /// `null`, the newest available version is used (#168).
     #[serde(default)]
@@ -1757,6 +1794,7 @@ mod tests {
             }],
             missing_versions: Vec::new(),
             rom_identity: None,
+            nup_identity: None,
             default_version_id: Some(7),
             launch: LaunchInfo {
                 executable: Some("HITMAN3.exe".into()),

@@ -174,6 +174,8 @@ export interface GameDetail extends GameSummary {
   missingVersions?: GameVersion[];
   /** Pinned version for downloads, installs and update checks (#168). */
   defaultVersionId: number | null;
+  /** `.nup` identity for a Nintendo Switch 2 ROM; null for cartridges. */
+  nupIdentity?: NupIdentity | null;
   launch: GameLaunchOptions;
 }
 
@@ -4241,6 +4243,13 @@ export interface RomIdentity {
   byteOrder: string | null;
   canonicalSha256: string | null;
   confidence: "guess" | "likely" | "certain" | string;
+}
+
+/** Identity of a `.nup` container, mirroring `NupIdentityInfo`. */
+export interface NupIdentity {
+  formatMajor: number;
+  buildId: string | null;
+  titles: Array<{ kind: number; id: string; version: number }>;
 }
 
 export interface UploadPartResponse {

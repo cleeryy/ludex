@@ -3,15 +3,17 @@
 use axum::extract::State;
 use axum::Json;
 use ludex_core::models::{
-    GameDetail, GameSummary, GameVersion, LaunchInfo, Paginated, ProviderRef, RomIdentityInfo,
-    Trailer,
+    GameDetail, GameSummary, GameVersion, LaunchInfo, NupIdentityInfo, Paginated, ProviderRef,
+    RomIdentityInfo, Trailer,
 };
 
 use crate::auth::AuthUser;
 use crate::db;
 use crate::error::ApiError;
 use crate::extract::{ApiPath, ApiQuery};
-use crate::models::{GameDetailRow, GameListRow, GameQuery, RomIdentityRow, VersionRow};
+use crate::models::{
+    GameDetailRow, GameListRow, GameQuery, NupIdentityRow, RomIdentityRow, VersionRow,
+};
 use crate::sql::{bind_query_as, bind_query_scalar, Bind};
 use crate::state::AppState;
 
@@ -446,10 +448,13 @@ pub(crate) async fn fetch_detail(
         uninstaller_executable: row.uninstaller_executable.clone(),
         uninstaller_parameters: row.uninstaller_parameters.clone(),
     };
-    let rom_identity = if row.kind == "rom" {
-        fetch_rom_identity(&state.core.pool, id, row.default_version_id).await?
+    let (rom_identity, nup_identity) = if row.kind == "rom" {
+        (
+            fetch_rom_identity(&state.core.pool, id, row.default_version_id).await?,
+            fetch_nup_identity(&state.core.pool, id, row.default_version_id).await?,
+        )
     } else {
-        None
+        (None, None)
     };
 
     Ok(GameDetail {
@@ -467,6 +472,7 @@ pub(crate) async fn fetch_detail(
         versions: available_versions,
         missing_versions,
         rom_identity,
+        nup_identity,
         default_version_id: row.default_version_id,
         launch,
     })
@@ -497,4 +503,30 @@ async fn fetch_rom_identity(
     .await
     .map_err(ApiError::from)?;
     Ok(rows.first().and_then(RomIdentityRow::to_public))
+}
+
+/// `.nup` identity shown on a Nintendo Switch 2 ROM game detail.
+///
+/// Picks the pinned version when it has one, otherwise the newest available
+/// version that was identified. Missing versions are ignored: an identity read
+/// from a vanished container would describe a file the user can no longer play.
+async fn fetch_nup_identity(
+    pool: &db::Database,
+    game_id: i64,
+    default_version_id: Option<i64>,
+) -> Result<Option<NupIdentityInfo>, ApiError> {
+    let rows = db::query_as::<NupIdentityRow>(
+        "SELECT i.version_id, i.format_major, i.build_id, i.titles
+         FROM nup_identities i
+         JOIN game_versions v ON v.id = i.version_id
+         WHERE v.game_id = ? AND v.missing = 0 AND v.root_unavailable = 0
+         ORDER BY CASE WHEN i.version_id = ? THEN 0 ELSE 1 END,
+                  COALESCE(v.release_date, v.indexed_at) DESC, v.id DESC",
+    )
+    .bind(game_id)
+    .bind(default_version_id.unwrap_or(-1))
+    .fetch_all(pool)
+    .await
+    .map_err(ApiError::from)?;
+    Ok(rows.first().and_then(NupIdentityRow::to_public))
 }
