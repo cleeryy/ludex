@@ -9,6 +9,8 @@
 //! - [`archive`]: ZIP/RAR/7z detection, verification and streaming extraction.
 //! - [`exe`]: game executable discovery after extraction.
 //! - [`fingerprint`]: cheap archive fingerprints used for update detection.
+//! - [`rom`]: platform detection, `gamelist.xml` parsing and launch commands.
+//! - [`rom_identity`]: byte-level header identification and canonical hashes.
 //! - [`save_conflict`]: the multi-device save conflict policy (#296).
 //!
 //! ```
@@ -32,6 +34,7 @@ pub mod mount;
 pub mod naming;
 pub mod redact;
 pub mod rom;
+pub mod rom_identity;
 pub mod save_conflict;
 pub mod slug;
 
