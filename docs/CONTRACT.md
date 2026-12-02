@@ -143,6 +143,10 @@ interface RecompEntry {
   title: string;
   /** Platform slug (`n64`, `switch2`). */
   platform: string;
+  /** `cli` when the project publishes a check/build command line the desktop
+   *  can drive, `guide` when only manual steps are documented. Only `cli`
+   *  entries may offer an automated setup (`docs/RECOMP-BUILD.md`). */
+  automation: "cli" | "guide";
   project: { name: string; host: string; repo: string; license: string };
   /** Accepted fingerprints; at least one is set. */
   match: {
@@ -610,8 +614,13 @@ verified against the project's own repository, documentation or release API
 Edition port, and the N64 decompilation ports matched by US game code).
 `RecompMatch.verdict` is a verdict on the stored dump, not on the game: a
 different `.nup` build of the right program is `differentBuild`, not
-`supported`. The matcher is pure and lives in `ludex_core::recomp`; `validate`
-checks ids, required fields and command vectors before a catalog update ships.
+`supported`. `automation` separates what the desktop may drive from what only a
+guide can describe: `cli` requires `toolchain.check` and `toolchain.build`
+(Longshot today), `guide` covers every project with no supported command line.
+Only `cli` entries may offer an automated setup; the desktop flow is frozen in
+`docs/RECOMP-BUILD.md`. The matcher is pure and lives in `ludex_core::recomp`;
+`validate` checks ids, required fields, the automation mode and command vectors
+before a catalog update ships.
 
 ### Version management and rollback (#168)
 

@@ -1743,6 +1743,7 @@ export interface RecompCandidatesResponse {
 }
 
 export interface RecompEntry {
+  automation: string;
   id: string;
   match: RecompMatchRule;
   notes: string;

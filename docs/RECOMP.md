@@ -6,6 +6,10 @@ native-port builds running against a user-supplied ROM. Roadmap intent:
 item 1; this file is authoritative and supersedes that entry's mods folder
 placement.
 
+The catalog-driven build flow (capability model, dump picker, verified tool
+download, output and registration) is frozen in
+[`RECOMP-BUILD.md`](RECOMP-BUILD.md).
+
 ## The assumption this breaks
 
 1. Every indexable game is a file the scanner found in a library root.

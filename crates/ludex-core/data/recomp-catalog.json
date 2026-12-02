@@ -6,6 +6,7 @@
       "id": "longshot-oot-switch2",
       "title": "The Legend of Zelda: Ocarina of Time (Switch 2)",
       "platform": "switch2",
+      "automation": "cli",
       "project": {
         "name": "Longshot",
         "host": "git.magicbean.dev",
@@ -22,12 +23,13 @@
         "build": ["longshot-builder", "build", "--profile", "{profile}", "--game", "{game}"],
         "requirements": ["Vulkan 1.3", "16 GB RAM", "~5 GB free disk", "x86-64-v3 CPU"]
       },
-      "notes": "Static recompilation of the Switch 2 remake, pinned to update v131072 and build id e0f3ccfa; other builds are refused. Ships a launcher that downloads longshot-builder and compiles locally from your own .nup or a romfs/ + exefs/ folder. No game-file SHA-256 is published: support is checked by build id only, so the catalog can confirm the program but not the dump bytes."
+      "notes": "Static recompilation of the Switch 2 remake, pinned to update v131072 and build id e0f3ccfa; other builds are refused. Ships a launcher that downloads longshot-builder and compiles locally from your own .nup or a romfs/ + exefs/ folder. No game-file SHA-256 is published: support is checked by build id only, so the catalog can confirm the program but not the dump bytes. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "recompia-pokopia-switch2",
       "title": "Pokémon Pokopia (Switch 2)",
       "platform": "switch2",
+      "automation": "guide",
       "project": {
         "name": "Recompia",
         "host": "github.com",
@@ -44,12 +46,13 @@
         "build": [],
         "requirements": ["Vulkan", "local build from your own dump", "launcher only (no CLI)"]
       },
-      "notes": "Per-game static recompilation pinned to version 2.0.1a (update 655360). The launcher checks the main NSO build id, the five ExeFS SHA-256 values and the romfs file count/size, then compiles pkp.exe on your machine. No documented CLI: dump detection is automatable, the build is launcher-driven."
+      "notes": "Per-game static recompilation pinned to version 2.0.1a (update 655360). The launcher checks the main NSO build id, the five ExeFS SHA-256 values and the romfs file count/size, then compiles pkp.exe on your machine. No documented CLI: dump detection is automatable, the build is launcher-driven. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "xc2-ns2-recomp",
       "title": "Xenoblade Chronicles 2 — Switch 2 Edition",
       "platform": "switch2",
+      "automation": "guide",
       "project": {
         "name": "xc2-ns2-recomp",
         "host": "github.com",
@@ -65,12 +68,13 @@
         "build": [],
         "requirements": ["local build from your own dump", "launcher only (no CLI)"]
       },
-      "notes": "Port of the retail 3.0.1 Switch 2 Edition (base title 0100E95004038000, update 1114112, program 1 0400E95004038001). No game-file hash is published, so the catalog can confirm the program id but not the build; the launcher must verify the rest."
+      "notes": "Port of the retail 3.0.1 Switch 2 Edition (base title 0100E95004038000, update 1114112, program 1 0400E95004038001). No game-file hash is published, so the catalog can confirm the program id but not the build; the launcher must verify the rest. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "2ship2harkinian-majoras-mask",
       "title": "The Legend of Zelda: Majora's Mask (N64)",
       "platform": "n64",
+      "automation": "guide",
       "project": {
         "name": "2 Ship 2 Harkinian",
         "host": "github.com",
@@ -86,12 +90,13 @@
         "build": [],
         "requirements": ["Own NTSC-U 1.0 or GameCube dump", "first-run asset extraction"]
       },
-      "notes": "Decompilation port of Majora's Mask. The project lists the NTSC-U 1.0 (SHA-1 d6133ace5afaa0882cf214cf88daba39e266c078) and NTSC-U GameCube (SHA-1 9743aa026e9269b339eb0e3044cd5830a440c1fd) dumps as supported and rejects PAL and JP. The catalog matches the US game code; the port re-checks the file at first run."
+      "notes": "Decompilation port of Majora's Mask. The project lists the NTSC-U 1.0 (SHA-1 d6133ace5afaa0882cf214cf88daba39e266c078) and NTSC-U GameCube (SHA-1 9743aa026e9269b339eb0e3044cd5830a440c1fd) dumps as supported and rejects PAL and JP. The catalog matches the US game code; the port re-checks the file at first run. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "lighthouse-banjo-kazooie",
       "title": "Banjo-Kazooie (N64)",
       "platform": "n64",
+      "automation": "guide",
       "project": {
         "name": "Lighthouse",
         "host": "github.com",
@@ -107,12 +112,13 @@
         "build": [],
         "requirements": ["Own US .z64 dump", "first-run asset extraction"]
       },
-      "notes": "Decompilation port of Banjo-Kazooie. The project lists US 1.0 (SHA-1 1fe1632098865f639e22c11b9a81ee8f29c75d7a) and US 1.1 (SHA-1 ded6ee166e740ad1bc810fd678a84b48e245ab80), which share the US game code; JP and PAL are different regional builds and are rejected."
+      "notes": "Decompilation port of Banjo-Kazooie. The project lists US 1.0 (SHA-1 1fe1632098865f639e22c11b9a81ee8f29c75d7a) and US 1.1 (SHA-1 ded6ee166e740ad1bc810fd678a84b48e245ab80), which share the US game code; JP and PAL are different regional builds and are rejected. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "starship-star-fox-64",
       "title": "Star Fox 64 (N64)",
       "platform": "n64",
+      "automation": "guide",
       "project": {
         "name": "Starship",
         "host": "github.com",
@@ -128,12 +134,13 @@
         "build": [],
         "requirements": ["Own US dump", "first-run asset extraction"]
       },
-      "notes": "Decompilation port of Star Fox 64. The project lists US 1.0 (SHA-1 D8B1088520F7C5F81433292A9258C1184AFA1457) and US 1.1 (SHA-1 09F0D105F476B00EFA5303A3EBC42E60A7753B7A); JP and EU exist only as optional voice packs, not as base assets."
+      "notes": "Decompilation port of Star Fox 64. The project lists US 1.0 (SHA-1 D8B1088520F7C5F81433292A9258C1184AFA1457) and US 1.1 (SHA-1 09F0D105F476B00EFA5303A3EBC42E60A7753B7A); JP and EU exist only as optional voice packs, not as base assets. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "conker-bfd-reloaded",
       "title": "Conker's Bad Fur Day (N64)",
       "platform": "n64",
+      "automation": "guide",
       "project": {
         "name": "Conker's Bad Fur Day Reloaded",
         "host": "github.com",
@@ -149,12 +156,13 @@
         "build": [],
         "requirements": ["Own US ROM", "ROM picked on first run"]
       },
-      "notes": "Static recompilation of the US ROM; the project publishes SHA-1 4cbadd3c4e0729dec46af64ad018050eada4f47a. ROM hacks that keep the game code are accepted."
+      "notes": "Static recompilation of the US ROM; the project publishes SHA-1 4cbadd3c4e0729dec46af64ad018050eada4f47a. ROM hacks that keep the game code are accepted. See `docs/RECOMP-BUILD.md`."
     },
     {
       "id": "snap64-pokemon-snap",
       "title": "Pokémon Snap (N64)",
       "platform": "n64",
+      "automation": "guide",
       "project": {
         "name": "Snap64Recomp",
         "host": "github.com",
@@ -170,7 +178,7 @@
         "build": [],
         "requirements": ["Own US cartridge dump", "ROM checked on first run"]
       },
-      "notes": "Static recompilation of the US cartridge; the project publishes SHA-1 edc7c49cc568c045fe48be0d18011c30f393cbaf and refuses a wrong file with both checksums shown. .z64, .v64 and .n64 are accepted."
+      "notes": "Static recompilation of the US cartridge; the project publishes SHA-1 edc7c49cc568c045fe48be0d18011c30f393cbaf and refuses a wrong file with both checksums shown. .z64, .v64 and .n64 are accepted. See `docs/RECOMP-BUILD.md`."
     }
   ]
 }

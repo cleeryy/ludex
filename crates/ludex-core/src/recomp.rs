@@ -52,6 +52,11 @@ const CATALOG_VERSION: u32 = 1;
 /// Toolchain kinds the catalog may declare.
 const TOOLCHAIN_KINDS: &[&str] = &["builder", "launcher", "runtime-extract"];
 
+/// Automation modes the catalog may declare. `cli` means the project
+/// publishes a check/build command line Ludex can drive; `guide` means manual
+/// steps only.
+const AUTOMATION_MODES: &[&str] = &["cli", "guide"];
+
 /// The vendored catalog: every verified recomp / native-port project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -74,6 +79,10 @@ pub struct RecompEntry {
     pub title: String,
     /// Platform slug from [`crate::rom::PLATFORMS`] (`n64`, `switch2`).
     pub platform: String,
+    /// `cli` when the project publishes a check/build command line Ludex can
+    /// drive, `guide` when only manual steps are documented. Only `cli`
+    /// entries may offer an automated setup; see `docs/RECOMP-BUILD.md`.
+    pub automation: String,
     /// Upstream repository and license.
     pub project: RecompProject,
     /// Fingerprints this entry accepts. At least one field is set.
@@ -435,6 +444,20 @@ pub fn validate(catalog: &RecompCatalog) -> Result<(), Vec<String>> {
 
         validate_match_rule(&label, &entry.match_rule, &mut problems);
         validate_toolchain(&label, &entry.toolchain, &mut problems);
+
+        if !AUTOMATION_MODES.contains(&entry.automation.as_str()) {
+            problems.push(format!(
+                "{label}: unknown automation {:?}",
+                entry.automation
+            ));
+        }
+        if entry.automation == "cli"
+            && (entry.toolchain.check.is_empty() || entry.toolchain.build.is_empty())
+        {
+            problems.push(format!(
+                "{label}: automation cli needs both check and build commands"
+            ));
+        }
     }
 
     if problems.is_empty() {
@@ -567,8 +590,10 @@ mod tests {
     fn validation_rejects_duplicates_and_empty_commands() {
         let mut broken = catalog().clone();
         broken.entries[0].toolchain.check.push(String::new());
+        broken.entries[0].toolchain.build.clear();
         broken.entries[1].id = broken.entries[0].id.clone();
         broken.entries[2].match_rule = RecompMatchRule::default();
+        broken.entries[2].automation = "magic".to_string();
 
         let problems = validate(&broken).expect_err("catalog must be rejected");
         assert!(
@@ -588,6 +613,36 @@ mod tests {
                 .iter()
                 .any(|problem| problem.contains("no fingerprint")),
             "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("unknown automation")),
+            "{problems:?}"
+        );
+        assert!(
+            problems
+                .iter()
+                .any(|problem| problem.contains("automation cli needs")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn only_longshot_is_driven_by_a_cli() {
+        let cli: Vec<&str> = catalog()
+            .entries
+            .iter()
+            .filter(|entry| entry.automation == "cli")
+            .map(|entry| entry.id.as_str())
+            .collect();
+        assert_eq!(cli, ["longshot-oot-switch2"]);
+        assert!(
+            catalog()
+                .entries
+                .iter()
+                .all(|entry| AUTOMATION_MODES.contains(&entry.automation.as_str())),
+            "every entry declares a known automation mode"
         );
     }
 

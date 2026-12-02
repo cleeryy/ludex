@@ -1744,6 +1744,7 @@ const DEMO_RECOMP: Record<string, RecompCandidate[]> = {
         id: "longshot-oot-switch2",
         title: "The Legend of Zelda: Ocarina of Time (Switch 2)",
         platform: "switch2",
+        automation: "cli",
         project: {
           name: "Longshot",
           host: "git.magicbean.dev",
@@ -1775,6 +1776,7 @@ const DEMO_RECOMP: Record<string, RecompCandidate[]> = {
         id: "recompia-pokopia-switch2",
         title: "Pokémon Pokopia (Switch 2)",
         platform: "switch2",
+        automation: "guide",
         project: {
           name: "Recompia",
           host: "github.com",

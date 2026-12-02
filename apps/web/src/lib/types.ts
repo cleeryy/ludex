@@ -4293,6 +4293,9 @@ export interface RecompEntry {
   id: string;
   title: string;
   platform: string;
+  /** `cli` when the desktop may drive the project's check/build CLI, `guide`
+   *  when only manual steps are documented (see `docs/RECOMP-BUILD.md`). */
+  automation: "cli" | "guide" | string;
   project: RecompProject;
   match: RecompMatchRule;
   toolchain: RecompToolchain;

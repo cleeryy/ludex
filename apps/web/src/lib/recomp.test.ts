@@ -14,6 +14,7 @@ function entry(patch: Partial<RecompEntry> = {}): RecompEntry {
     id: "longshot-oot-switch2",
     title: "The Legend of Zelda: Ocarina of Time (Switch 2)",
     platform: "switch2",
+    automation: "cli",
     project: {
       name: "Longshot",
       host: "git.magicbean.dev",

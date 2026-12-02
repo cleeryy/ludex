@@ -36,6 +36,7 @@ const SUPPORTED: RecompCandidate = {
     id: "longshot-oot-switch2",
     title: "The Legend of Zelda: Ocarina of Time (Switch 2)",
     platform: "switch2",
+    automation: "cli",
     project: {
       name: "Longshot",
       host: "git.magicbean.dev",
@@ -64,6 +65,7 @@ const DIFFERENT: RecompCandidate = {
   entry: {
     ...SUPPORTED.entry,
     id: "recompia-pokopia-switch2",
+    automation: "guide",
     project: { name: "Recompia", host: "github.com", repo: "Dittobyte/Recompia", license: "GPL-3.0" },
     match: {
       buildIdPrefix: "76a489f3bd3642fa5e18bd83d32c98bacc5f7d0e",
