@@ -49,6 +49,10 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Fixed
 
+- Security: bumped `sevenz-rust2` to 0.21.6 (RUSTSEC path traversal during
+  extraction, fixed in 0.21.1) with a `../escape.txt` regression test. Ludex
+  streams entries and applies its own entry-path guards, which stay the
+  enforcement on that path.
 - Console poster slots only take portrait art: a Steam app image resolves to the
   portrait capsule (`library_600x900.jpg`) and any landscape bitmap is measured
   on load and rejected in favour of the generated plate, so a 2:3 card can no

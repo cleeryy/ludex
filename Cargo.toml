@@ -30,7 +30,11 @@ jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 argon2 = "0.5"
 password-hash = { version = "0.5", features = ["rand_core"] }
 zip = "9"
-sevenz-rust2 = "0.13"
+# 0.21.1 fixes the extraction path traversal (an entry name with `..` could
+# land outside the destination). 0.21 turns bzip2 + ppmd on by default; keep
+# 0.13's effective feature set (compress, util, aes256) so no codec is linked
+# without a decision.
+sevenz-rust2 = { version = "0.21", default-features = false, features = ["compress", "util"] }
 unrar = "0.5"
 walkdir = "2"
 tempfile = "3"

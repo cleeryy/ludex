@@ -2194,19 +2194,19 @@ fn write_manifest_zip(path: &Path) {
 }
 
 fn write_test_7z(path: &Path) {
-    let mut writer = sevenz_rust2::SevenZWriter::create(path).expect("create 7z");
+    let mut writer = sevenz_rust2::ArchiveWriter::create(path).expect("create 7z");
     for (name, data) in [
         ("Seven/game.exe", b"MZ seven stream".as_slice()),
         ("Seven/data.txt", b"seven data".as_slice()),
     ] {
-        let entry = sevenz_rust2::SevenZArchiveEntry::new_file(name);
+        let entry = sevenz_rust2::ArchiveEntry::new_file(name);
         writer
             .push_archive_entry(entry, Some(Cursor::new(data.to_vec())))
             .expect("7z entry");
     }
     let mut pad = vec![0_u8; 1024 * 1024 + 1];
     rand::thread_rng().fill_bytes(&mut pad);
-    let entry = sevenz_rust2::SevenZArchiveEntry::new_file("Seven/pad.bin");
+    let entry = sevenz_rust2::ArchiveEntry::new_file("Seven/pad.bin");
     writer
         .push_archive_entry(entry, Some(Cursor::new(pad)))
         .expect("7z pad");

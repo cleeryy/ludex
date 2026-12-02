@@ -41,7 +41,7 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sevenz_rust2::{Archive as SevenZipArchive, Password, SevenZArchiveEntry, SevenZReader};
+use sevenz_rust2::{Archive as SevenZipArchive, ArchiveEntry, ArchiveReader, Password};
 use sha2::{Digest, Sha256};
 use zip::read::{ZipArchive, ZipFile};
 use zip::result::ZipError;
@@ -520,10 +520,13 @@ fn open_seven_zip_metadata(
 }
 
 fn seven_zip_is_encrypted(archive: &SevenZipArchive) -> bool {
-    archive.folders.iter().any(|folder| {
-        folder.coders.iter().any(|coder| {
-            coder.decompression_method_id() == sevenz_rust2::SevenZMethod::ID_AES256SHA256
-        })
+    // 0.21 renamed `folders` to `blocks` and `decompression_method_id()` to
+    // `encoder_method_id()`; the AES marker is now a plain byte slice.
+    archive.blocks.iter().any(|block| {
+        block
+            .coders
+            .iter()
+            .any(|coder| coder.encoder_method_id() == sevenz_rust2::EncoderMethod::ID_AES256_SHA256)
     })
 }
 
@@ -1404,8 +1407,8 @@ fn extract_seven_zip(
     for password in password_candidates(opts) {
         sink.reset();
         let reader_result = match password {
-            Some(password) => SevenZReader::open(path, Password::from(password)),
-            None => SevenZReader::open(path, Password::empty()),
+            Some(password) => ArchiveReader::open(path, Password::from(password)),
+            None => ArchiveReader::open(path, Password::empty()),
         };
         let mut reader = match reader_result {
             Ok(reader) => reader,
@@ -1814,7 +1817,7 @@ fn hash_file_sha256(path: &Path) -> Result<String, ArchiveError> {
 }
 
 fn extract_seven_zip_entry(
-    entry: &SevenZArchiveEntry,
+    entry: &ArchiveEntry,
     reader: &mut dyn Read,
     dest: &Path,
     opts: &ExtractOptions,
@@ -2852,7 +2855,7 @@ fn skip_exact<R: Read + ?Sized>(reader: &mut R, count: u64) -> Result<(), Archiv
 }
 
 fn seven_zip_tar_size(path: &Path) -> Result<u64, ArchiveError> {
-    let reader = SevenZReader::open(path, Password::empty()).map_err(map_seven_zip_error)?;
+    let reader = ArchiveReader::open(path, Password::empty()).map_err(map_seven_zip_error)?;
     let entries = collect_seven_zip_tar_entries(reader.archive())?;
     Ok(tar_total_len(entries.iter()))
 }
@@ -2861,7 +2864,7 @@ fn stream_seven_zip_as_tar<W: Write>(
     path: &Path,
     writer: &mut W,
 ) -> Result<TarStreamReport, ArchiveError> {
-    let mut reader = SevenZReader::open(path, Password::empty()).map_err(map_seven_zip_error)?;
+    let mut reader = ArchiveReader::open(path, Password::empty()).map_err(map_seven_zip_error)?;
     let expected = collect_seven_zip_tar_entries(reader.archive())?;
     let expected_bytes = expected
         .iter()
@@ -3194,9 +3197,9 @@ mod tests {
     }
 
     fn write_seven_zip(path: &Path, entries: &[(&str, &[u8])]) {
-        let mut writer = sevenz_rust2::SevenZWriter::create(path).expect("create 7z");
+        let mut writer = sevenz_rust2::ArchiveWriter::create(path).expect("create 7z");
         for (name, data) in entries {
-            let entry = SevenZArchiveEntry::new_file(name);
+            let entry = ArchiveEntry::new_file(name);
             writer
                 .push_archive_entry(entry, Some(Cursor::new(data.to_vec())))
                 .expect("push 7z entry");
@@ -3498,6 +3501,60 @@ mod tests {
         assert!(dest.join("Game/empty.txt").exists());
         let last = snapshots.last().expect("snapshot");
         assert_eq!(last.entries_done, 3);
+    }
+
+    #[test]
+    fn extract_seven_zip_rejects_traversal() {
+        // A malicious archive: one benign entry first, then a name that walks
+        // up from the destination. The archive layer must refuse it before the
+        // first write, and the benign entry must not be written either (the
+        // whole entry list is validated up front).
+        let _guard = seven_zip_env_lock();
+        std::env::set_var(SEVEN_ZIP_ENV, "crate");
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let archive_path = temp.path().join("evil.7z");
+        write_seven_zip(
+            &archive_path,
+            &[("Game/keep.txt", b"ok"), ("../escape.txt", b"nope")],
+        );
+
+        // The fixture really carries the traversal name: a writer that silently
+        // sanitised it would make the assertions below pass for the wrong
+        // reason.
+        let metadata = open_seven_zip_metadata(&archive_path, None).expect("open evil 7z");
+        assert!(
+            metadata
+                .files
+                .iter()
+                .any(|entry| entry.name() == "../escape.txt"),
+            "fixture must contain the raw traversal entry name"
+        );
+
+        let dest = temp.path().join("out");
+        let error = extract_archive(
+            &archive_path,
+            &dest,
+            &ExtractOptions::default(),
+            &mut |_| {},
+        )
+        .expect_err("must reject a traversing 7z entry");
+        assert!(matches!(error, ArchiveError::UnsafeEntry(_)));
+
+        // Nothing escaped, and nothing was written at all.
+        assert!(!temp.path().join("escape.txt").exists());
+        assert!(!dest.join("../escape.txt").exists());
+        assert_eq!(
+            fs::read_dir(&dest).expect("read dest").count(),
+            0,
+            "no entry may be written before validation"
+        );
+
+        // The streaming-install path validates the same entry list.
+        assert!(matches!(
+            stream_archive_as_tar(&archive_path, &mut Vec::new()),
+            Err(ArchiveError::UnsafeEntry(_))
+        ));
     }
 
     #[test]
