@@ -28,6 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
@@ -539,6 +540,147 @@ pub fn ensure_disk_space(
         ));
     }
     Ok(free)
+}
+
+/// The canonical `{appData}/recomp` root.
+///
+/// # Errors
+///
+/// Returns an error when the root does not exist or cannot be resolved. A
+/// missing root means no recomp build exists, which the uninstall path treats
+/// as a no-op; the launch path reports it.
+pub fn build_root(app_data: &Path) -> Result<PathBuf, String> {
+    let root = app_data.join(RECOMP_DIR);
+    std::fs::canonicalize(&root).map_err(|error| {
+        format!(
+            "The recomp build root {} is unavailable: {error}",
+            root.display()
+        )
+    })
+}
+
+/// Derive the `<entry-id>/<game-id>` build folder that owns `executable`.
+///
+/// The executable is canonicalized first. It must be a file below
+/// `{appData}/recomp`, with `<entry-id>/<game-id>/` as its first two relative
+/// components; the returned folder is those two components. This is the
+/// path-derived build root used at launch, so no entry-id column is needed.
+///
+/// # Errors
+///
+/// Returns a clear error when the executable is missing, is not a file, is
+/// outside `{appData}/recomp`, or is not nested under `<entry-id>/<game-id>/`.
+pub fn build_folder_for_executable(app_data: &Path, executable: &Path) -> Result<PathBuf, String> {
+    let root = build_root(app_data)?;
+    let canonical = std::fs::canonicalize(executable).map_err(|error| {
+        format!(
+            "The recomp executable {} is missing or unreadable: {error}",
+            executable.display()
+        )
+    })?;
+    if !canonical.is_file() {
+        return Err(format!(
+            "The recomp executable {} is not a file.",
+            canonical.display()
+        ));
+    }
+    let relative = canonical.strip_prefix(&root).map_err(|_| {
+        format!(
+            "The recomp executable {} is outside the recomp build root {}.",
+            canonical.display(),
+            root.display()
+        )
+    })?;
+    let mut components = relative.components();
+    let entry = components.next();
+    let game = components.next();
+    let nested = components.next();
+    match (entry, game, nested) {
+        (Some(Component::Normal(entry)), Some(Component::Normal(game)), Some(_)) => {
+            Ok(root.join(entry).join(game))
+        }
+        _ => Err(format!(
+            "The recomp executable {} is not inside a <entry-id>/<game-id> build folder.",
+            canonical.display()
+        )),
+    }
+}
+
+/// Delete a recomp `<entry-id>/<game-id>` build folder, confined to
+/// `{appData}/recomp`.
+///
+/// A missing root or folder is a no-op. Any existing path outside the root, any
+/// path that is not exactly two components below it, and the entry folder
+/// itself are refused before anything is deleted.
+///
+/// # Errors
+///
+/// Returns the refusal message when the folder is outside the root or cannot be
+/// resolved for a reason other than "not found".
+pub fn remove_build_folder(app_data: &Path, install_path: &str) -> Result<(), String> {
+    let root_path = app_data.join(RECOMP_DIR);
+    let root = match std::fs::canonicalize(&root_path) {
+        Ok(root) => root,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(format!(
+                "Could not resolve the recomp build root {}: {error}",
+                root_path.display()
+            ))
+        }
+    };
+    let requested = Path::new(install_path.trim());
+    let target = match std::fs::canonicalize(requested) {
+        Ok(target) => target,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(format!(
+                "Could not resolve the recomp build folder {}: {error}",
+                requested.display()
+            ))
+        }
+    };
+    let relative = target.strip_prefix(&root).map_err(|_| {
+        format!(
+            "Refusing to delete {} because it is outside the recomp build root {}.",
+            target.display(),
+            root.display()
+        )
+    })?;
+    let components: Vec<Component<'_>> = relative.components().collect();
+    if components.len() != 2
+        || !components
+            .iter()
+            .all(|part| matches!(part, Component::Normal(_)))
+    {
+        return Err(format!(
+            "Refusing to delete {}: it is not a <entry-id>/<game-id> folder under {}.",
+            target.display(),
+            root.display()
+        ));
+    }
+    crate::paths::remove_installed_dir(&root, &target)
+}
+
+/// Remove a recomp build folder, then its install row and local side tables.
+///
+/// The folder goes first: a refused path returns before the row is touched, so
+/// a row whose `install_path` points outside the build root stays intact.
+///
+/// # Errors
+///
+/// Returns the folder refusal, or a database error from the row cleanup.
+pub fn uninstall_build(
+    connection: &Connection,
+    app_data: &Path,
+    installed: &InstalledGame,
+) -> Result<(), String> {
+    remove_build_folder(app_data, &installed.install_path)?;
+    db::remove_installed(connection, installed.game_id)?;
+    db::remove_manifest(connection, installed.game_id)?;
+    db::delete_save_paths(connection, installed.game_id)?;
+    db::delete_save_detection(connection, installed.game_id)?;
+    Ok(())
 }
 
 /// The title recorded for the install: the catalog title when the build folder
@@ -1160,6 +1302,84 @@ mod tests {
                 "/dumps/OoT.nup",
             ]
         );
+    }
+
+    fn recomp_row(game_id: i64, install_path: &str) -> InstalledGame {
+        InstalledGame {
+            game_id,
+            version_id: 0,
+            title: "The Legend of Zelda: Ocarina of Time (Switch 2)".to_string(),
+            version: None,
+            install_path: install_path.to_string(),
+            executable: Some(format!("{install_path}/longshot")),
+            size_bytes: 0,
+            installed_at: now_rfc3339(),
+            last_launched_at: None,
+            archive_hash: None,
+            install_root: Some(install_path.to_string()),
+            source: db::SOURCE_RECOMP.to_string(),
+            launch_uri: Some(format!("{install_path}/longshot")),
+        }
+    }
+
+    #[test]
+    fn a_recomp_build_folder_is_only_removed_inside_the_root() {
+        let root = std::env::temp_dir().join(format!(
+            "ludex-recomp-uninstall-{}",
+            crate::util::short_id(&uuid::Uuid::new_v4().to_string())
+        ));
+        let entry = root.join(RECOMP_DIR).join("longshot-oot-switch2");
+        let game = entry.join("42");
+        std::fs::create_dir_all(&game).unwrap();
+        std::fs::write(game.join("longshot"), b"binary").unwrap();
+
+        remove_build_folder(&root, &game.to_string_lossy()).unwrap();
+        assert!(!game.exists(), "the <game-id> folder is removed");
+        assert!(entry.exists(), "the entry folder is kept");
+
+        let outside = root.join("elsewhere");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("longshot"), b"binary").unwrap();
+        let error = remove_build_folder(&root, &outside.to_string_lossy()).unwrap_err();
+        assert!(error.contains("outside the recomp build root"), "{error}");
+        assert!(outside.exists(), "nothing outside the root is deleted");
+
+        let error = remove_build_folder(&root, &entry.to_string_lossy()).unwrap_err();
+        assert!(error.contains("<entry-id>/<game-id>"), "{error}");
+        assert!(entry.exists(), "the shared entry folder is never deleted");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_refused_uninstall_leaves_the_install_row_intact() {
+        let root = std::env::temp_dir().join(format!(
+            "ludex-recomp-uninstall-row-{}",
+            crate::util::short_id(&uuid::Uuid::new_v4().to_string())
+        ));
+        std::fs::create_dir_all(root.join(RECOMP_DIR)).unwrap();
+        let outside = root.join("elsewhere");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("longshot"), b"binary").unwrap();
+
+        let connection = db::open_in_memory_for_tests();
+        let refused = recomp_row(7, &outside.to_string_lossy());
+        db::insert_recomp_install(&connection, &refused).unwrap();
+        let error = uninstall_build(&connection, &root, &refused).unwrap_err();
+        assert!(error.contains("outside the recomp build root"), "{error}");
+        assert!(db::get_installed(&connection, 7).unwrap().is_some());
+        assert!(outside.exists());
+
+        let inside = root.join(RECOMP_DIR).join("longshot-oot-switch2").join("8");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::write(inside.join("longshot"), b"binary").unwrap();
+        let accepted = recomp_row(8, &inside.to_string_lossy());
+        db::insert_recomp_install(&connection, &accepted).unwrap();
+        uninstall_build(&connection, &root, &accepted).unwrap();
+        assert!(!inside.exists());
+        assert!(db::get_installed(&connection, 8).unwrap().is_none());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     struct FakeCapacity(Option<u64>);

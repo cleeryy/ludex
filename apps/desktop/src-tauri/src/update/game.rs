@@ -106,13 +106,10 @@ pub async fn check(app: &AppHandle) -> Result<Vec<GameUpdate>, String> {
     let mut updates = Vec::new();
     let mut consecutive_errors = 0usize;
     for game in installed {
-        // Steam imports (#13) are not managed by the Ludex server.
-        if game.source == db::SOURCE_STEAM || game.game_id <= 0 {
-            continue;
-        }
-        // Adopted folders (#129) are not updated in place: Ludex does not own
-        // their files, and an update would replace the user's folder.
-        if game.source == db::SOURCE_ADOPTED {
+        // Steam imports (#13), adopted folders (#129) and local recomp builds
+        // (`docs/RECOMP-BUILD.md`) have no server version to update: skipping
+        // them avoids offering a library archive over files Ludex built.
+        if game.game_id <= 0 || !is_server_managed(&game.source) {
             continue;
         }
         match latest_version(&state, game.game_id).await {
@@ -149,6 +146,25 @@ pub async fn check(app: &AppHandle) -> Result<Vec<GameUpdate>, String> {
     Ok(updates)
 }
 
+/// True when the Ludex server owns the install and can update it.
+///
+/// Steam imports, adopted folders and local recomp builds are device-local:
+/// none of them has a `game_versions` row to download.
+fn is_server_managed(source: &str) -> bool {
+    source != db::SOURCE_STEAM && source != db::SOURCE_ADOPTED && source != db::SOURCE_RECOMP
+}
+
+/// Refuse to run the server update path over a local recomp build.
+fn update_block(game: &InstalledGame) -> Option<String> {
+    if game.source == db::SOURCE_RECOMP {
+        return Some(format!(
+            "“{}” is a local recomp build and has no server version to update. Rebuild it from the recomp setup instead.",
+            game.title
+        ));
+    }
+    None
+}
+
 /// Decide whether `latest` is an update over `installed`.
 fn compare(
     installed: &InstalledGame,
@@ -177,6 +193,10 @@ pub async fn update_game(app: &AppHandle, game_id: i64) -> Result<InstallJob, St
         db::get_installed(&connection, game_id)?
     }
     .ok_or_else(|| format!("Game {game_id} is not installed on this device."))?;
+
+    if let Some(message) = update_block(&installed) {
+        return Err(message);
+    }
 
     // Updating an adopted folder would replace files Ludex does not own (#129).
     if installed.source == db::SOURCE_ADOPTED {
@@ -264,6 +284,24 @@ mod tests {
             early_access: false,
             download_url: "/api/games/1/download?versionId=2".into(),
         }
+    }
+
+    #[test]
+    fn a_recomp_build_is_never_server_managed() {
+        assert!(!is_server_managed(db::SOURCE_RECOMP));
+        assert!(!is_server_managed(db::SOURCE_STEAM));
+        assert!(!is_server_managed(db::SOURCE_ADOPTED));
+        assert!(is_server_managed(db::SOURCE_LUDEX));
+        assert!(is_server_managed("gog"));
+    }
+
+    #[test]
+    fn the_update_install_path_refuses_a_recomp_build() {
+        let mut row = installed(1, None);
+        row.source = db::SOURCE_RECOMP.into();
+        let message = update_block(&row).expect("a recomp build is refused");
+        assert!(message.contains("recomp"), "{message}");
+        assert!(update_block(&installed(1, None)).is_none());
     }
 
     #[test]

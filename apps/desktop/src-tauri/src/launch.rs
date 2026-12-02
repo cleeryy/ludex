@@ -286,8 +286,26 @@ pub async fn launch(
         }
         (installed, options)
     };
-    let installed =
+    let mut installed =
         installed.ok_or_else(|| format!("Game {game_id} is not installed on this device."))?;
+
+    // A recomp row stores the built binary in `launch_uri`, but every other
+    // source uses that field for an external URI. Resolve and confine the
+    // executable here, then clear the field so the rest of the flow treats the
+    // row as a local native install.
+    let is_recomp = installed.source == db::SOURCE_RECOMP;
+    let recomp_executable = if is_recomp {
+        Some(resolve_recomp_executable(
+            &state.app_data,
+            &installed,
+            executable.as_deref(),
+        )?)
+    } else {
+        None
+    };
+    if is_recomp {
+        installed.launch_uri = None;
+    }
 
     let stored_install_path = PathBuf::from(&installed.install_path);
     // #187: a stored verbatim path (`\\?\D:\…`) must never reach `Command::new`
@@ -316,18 +334,24 @@ pub async fn launch(
     }
     // #290: the first launch of a freshly moved install verifies its files
     // before the game starts. A damaged copy stops here, with Repair offered.
-    if external_uri.is_none() && install_path.is_dir() {
+    // A recomp build is not a server archive and has no manifest to verify.
+    if external_uri.is_none() && install_path.is_dir() && !is_recomp {
         crate::maintenance::verify_moved_install(app, game_id, &installed, &install_path).await?;
     }
-    let prefix = match external_uri {
-        Some(_) => PathBuf::new(),
-        None => crate::linux_gaming::prefix_for(&install_path, &options.prefix_path)?,
+    // A recomp binary is native: no Proton/UMU selection and no prefix.
+    let prefix = if is_recomp {
+        PathBuf::new()
+    } else {
+        match external_uri {
+            Some(_) => PathBuf::new(),
+            None => crate::linux_gaming::prefix_for(&install_path, &options.prefix_path)?,
+        }
     };
 
     // #148: a game can opt into keeping its language and player name in sync
     // with Ludex. Apply them before the process starts, without a dialog; a
     // config that cannot be written is logged and never blocks the launch.
-    if external_uri.is_none() {
+    if external_uri.is_none() && !is_recomp {
         apply_config_sync(app, game_id, &install_path);
     }
 
@@ -341,15 +365,18 @@ pub async fn launch(
         }
     }
 
-    let executable_path = match external_uri {
-        Some(_) => None,
-        None => Some(resolve_executable(
-            &install_path,
-            Some(&prefix),
-            executable.as_deref(),
-            installed.executable.as_deref(),
-            &installed.title,
-        )?),
+    let executable_path = match recomp_executable {
+        Some(path) => Some(path),
+        None => match external_uri {
+            Some(_) => None,
+            None => Some(resolve_executable(
+                &install_path,
+                Some(&prefix),
+                executable.as_deref(),
+                installed.executable.as_deref(),
+                &installed.title,
+            )?),
+        },
     };
     // #160: adopted folders often wrap the game in an edition/version folder,
     // so a nested executable runs from its own folder (see the rule on
@@ -400,7 +427,7 @@ pub async fn launch(
     // #297: on Linux the rules engine decides the launch. An imported launcher
     // URI has no compatibility decision, so it is skipped.
     #[cfg(all(unix, not(target_os = "macos")))]
-    let auto = if external_uri.is_none() {
+    let auto = if external_uri.is_none() && !is_recomp {
         let settings = state.settings_snapshot();
         let scan = crate::compat::scan(&settings);
         Some(
@@ -464,6 +491,7 @@ pub async fn launch(
         &prefix,
         args.as_deref(),
         &options,
+        is_recomp,
     )?;
     let tool = prepared.tool;
     let launch_log = prepared.launch_log;
@@ -690,6 +718,7 @@ fn prepare_launch(
     prefix: &Path,
     args: Option<&str>,
     options: &crate::linux_gaming::LaunchOptions,
+    direct: bool,
 ) -> Result<PreparedLaunch, String> {
     if let Some(uri) = installed
         .launch_uri
@@ -723,6 +752,7 @@ fn prepare_launch(
         &settings,
         game_id,
         &log_path,
+        direct,
     )
 }
 
@@ -740,6 +770,7 @@ fn prepare_launch(
     _prefix: &Path,
     args: Option<&str>,
     _options: &crate::linux_gaming::LaunchOptions,
+    direct: bool,
 ) -> Result<PreparedLaunch, String> {
     if let Some(uri) = installed
         .launch_uri
@@ -759,6 +790,21 @@ fn prepare_launch(
     let executable =
         executable.ok_or_else(|| "No executable was found for this game.".to_string())?;
     let working_dir = working_dir.unwrap_or(install_path);
+    if direct {
+        let resolved = crate::launch_recovery::ResolvedPlan::native(
+            executable,
+            &args.map(paths::split_args).unwrap_or_default(),
+            None,
+            None,
+        );
+        return Ok(PreparedLaunch {
+            command: build_direct_command(executable, working_dir, args)?,
+            tool: None,
+            launch_log: None,
+            resolved: Some(resolved),
+            virtual_pad: None,
+        });
+    }
     let resolved = crate::launch_recovery::ResolvedPlan::native(
         executable,
         &args.map(paths::split_args).unwrap_or_default(),
@@ -795,6 +841,7 @@ fn linux_prepare_launch(
     settings: &crate::settings::LocalSettings,
     game_id: i64,
     log_path: &Path,
+    direct: bool,
 ) -> Result<PreparedLaunch, String> {
     use crate::compat;
     use crate::linux_gaming::{self, DisplayMode, LaunchMode};
@@ -852,6 +899,39 @@ fn linux_prepare_launch(
         tracing::info!(game_id, summary, "virtual gamepad applied");
     }
     let controllers = virtual_pad.controllers;
+
+    // A local recomp build is a native binary: no Proton/UMU selection, no
+    // prefix, no Gamescope/GameMode wrapper. The controller environment and the
+    // virtual pad prepared above still apply, and the caller's cwd (the
+    // binary's folder) is used as-is.
+    if direct {
+        let mut command = build_direct_command(executable, working_dir, args)?;
+        if !controllers.is_empty() {
+            command.envs(controllers.env.iter());
+        }
+        let program = PathBuf::from(command.get_program());
+        let direct_args: Vec<String> = command
+            .get_args()
+            .map(|argument| argument.to_string_lossy().to_string())
+            .collect();
+        tracing::info!(
+            program = %program.display(),
+            working_dir = %working_dir.display(),
+            "launching a local recomp build directly"
+        );
+        return Ok(PreparedLaunch {
+            command,
+            tool: None,
+            launch_log: None,
+            resolved: Some(crate::launch_recovery::ResolvedPlan::native(
+                &program,
+                &direct_args,
+                None,
+                None,
+            )),
+            virtual_pad: virtual_pad.bridge,
+        });
+    }
 
     // #287: probe Gamescope only when the per-game profile asks for it, so an
     // ordinary launch pays nothing and never depends on the wrapper.
@@ -1108,6 +1188,7 @@ pub(crate) fn prepare_warm_start(
         &prefix,
         None,
         options,
+        false,
     )?;
     Ok(prep_command_from(prepared.command, &install_path))
 }
@@ -1376,6 +1457,59 @@ const STALE_EXECUTABLE_SCAN_DEPTH: usize = crate::bridge::exe::MAX_SCAN_DEPTH;
 /// inside the install folder or the Wine prefix of the same game; a folder or a
 /// path outside the folder is never launched. Only a *missing* path falls
 /// through, so moving or renaming the game's folder does not brick Play.
+/// Resolve the native binary of a local recomp build.
+///
+/// `launch_uri` and `executable` both hold the produced binary for a recomp
+/// row (see `recomp_register`). The selected path is canonicalized, confined to
+/// `{appData}/recomp/<entry-id>/<game-id>/` by
+/// [`crate::recomp::build_folder_for_executable`], and required to sit in the
+/// row's own build folder. A missing or escaping path is a hard error: unlike a
+/// stale `ludex` executable there is no scan that could find a safe replacement.
+fn resolve_recomp_executable(
+    app_data: &Path,
+    installed: &db::InstalledGame,
+    requested: Option<&str>,
+) -> Result<PathBuf, String> {
+    let install_path = PathBuf::from(&installed.install_path);
+    let chosen = non_empty(requested)
+        .or_else(|| non_empty(installed.executable.as_deref()))
+        .or_else(|| non_empty(installed.launch_uri.as_deref()))
+        .ok_or_else(|| {
+            format!(
+                "“{}” has no recomp executable recorded. Rebuild it or register the binary again.",
+                installed.title
+            )
+        })?;
+    let candidate = PathBuf::from(chosen);
+    let full = if candidate.is_absolute() {
+        candidate
+    } else {
+        install_path.join(candidate)
+    };
+    let folder = crate::recomp::build_folder_for_executable(app_data, &full)?;
+    let row_folder = std::fs::canonicalize(&install_path).map_err(|error| {
+        format!(
+            "The recomp build folder {} is missing or unreadable: {error}",
+            install_path.display()
+        )
+    })?;
+    if folder != row_folder {
+        return Err(format!(
+            "The recomp executable {} belongs to {}, not to the registered build folder {}. Register the build again.",
+            full.display(),
+            folder.display(),
+            row_folder.display()
+        ));
+    }
+    let canonical = std::fs::canonicalize(&full).map_err(|error| {
+        format!(
+            "The recomp executable {} is missing or unreadable: {error}",
+            full.display()
+        )
+    })?;
+    Ok(paths::normalize_native_path(&canonical))
+}
+
 fn resolve_executable(
     install_path: &Path,
     extra_root: Option<&Path>,
@@ -1615,6 +1749,8 @@ fn missing_executable_message(
 ///   executable's own folder. Adopted GameVault folders wrap the game in a
 ///   version/edition folder and the game loads its data relative to the binary;
 ///   running from the linked parent made it exit immediately (Uncharted).
+/// - a **recomp** build always runs from the binary's folder: the builder
+///   writes its assets next to the produced executable.
 /// - a **root-level** executable runs from the install root, which is also the
 ///   executable's folder.
 /// - `ludex` installs keep the historical install-root behaviour (#129) so a
@@ -1629,7 +1765,7 @@ pub(crate) fn launch_working_directory(
 ) -> PathBuf {
     let install_path = paths::normalize_native_path(install_path);
     let executable = paths::normalize_native_path(executable);
-    if source == db::SOURCE_ADOPTED {
+    if source == db::SOURCE_ADOPTED || source == db::SOURCE_RECOMP {
         if let Some(parent) = executable.parent() {
             if !parent.as_os_str().is_empty() && !same_path(parent, &install_path) {
                 return parent.to_path_buf();
@@ -1688,6 +1824,38 @@ fn build_command(
     // created. The normalizer is a parameter so tests can drive the Windows
     // table on any host.
     build_command_with(executable, working_dir, args, paths::normalize_native_path)
+}
+
+/// Build a native command with no compatibility or URI wrapper.
+///
+/// This is the recomp path: the produced binary is spawned directly even when
+/// its name ends in `.exe`, because the builder targets the host and a Linux
+/// build must never be routed through Wine. `platform_command` (used by
+/// [`build_command`]) applies that extension rule; this helper deliberately
+/// does not.
+fn build_direct_command(
+    executable: &Path,
+    working_dir: &Path,
+    args: Option<&str>,
+) -> Result<Command, String> {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    ensure_executable_permission(executable)?;
+
+    let program = paths::normalize_native_path(executable);
+    let working_dir = paths::normalize_native_path(working_dir);
+    // #181 user-visible: the game keeps its own window.
+    let mut command = Command::new(&program);
+    command
+        .current_dir(&working_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Some(args) = args {
+        for argument in paths::split_args(args) {
+            command.arg(argument);
+        }
+    }
+    Ok(command)
 }
 
 /// Build the process with an explicit path normalizer.
@@ -3279,6 +3447,100 @@ shift
         assert!(remaining.contains(&"launch-14-newest.log".to_string()));
         assert!(dir.join("ludex.log").is_file());
         assert!(dir.join("notes.txt").is_file());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn recomp_installed(build: &Path, executable: &Path) -> db::InstalledGame {
+        db::InstalledGame {
+            game_id: 42,
+            version_id: 0,
+            title: "The Legend of Zelda: Ocarina of Time (Switch 2)".to_string(),
+            version: None,
+            install_path: build.to_string_lossy().to_string(),
+            executable: Some(executable.to_string_lossy().to_string()),
+            size_bytes: 0,
+            installed_at: "2026-12-02T00:00:00Z".to_string(),
+            last_launched_at: None,
+            archive_hash: None,
+            install_root: Some(build.to_string_lossy().to_string()),
+            source: db::SOURCE_RECOMP.to_string(),
+            launch_uri: Some(executable.to_string_lossy().to_string()),
+        }
+    }
+
+    #[test]
+    fn a_recomp_launch_spawns_the_binary_directly_from_its_folder() {
+        let root = temp_root("recomp-direct");
+        let build = root.join("recomp/longshot-oot-switch2/42");
+        std::fs::create_dir_all(&build).unwrap();
+        // Deliberately `.exe`: on Linux `platform_command` would route that
+        // through Wine; the recomp path must not.
+        let executable = build.join("longshot.exe");
+        std::fs::write(&executable, b"#!/bin/sh\n").unwrap();
+
+        let installed = recomp_installed(&build, &executable);
+        let resolved = resolve_recomp_executable(&root, &installed, None).unwrap();
+        assert_eq!(resolved, canonical(&executable));
+
+        let cwd = launch_working_directory(&build, &resolved, db::SOURCE_RECOMP);
+        assert_eq!(canonical(&cwd), canonical(&build));
+
+        let command = build_direct_command(&resolved, &cwd, None).unwrap();
+        assert_eq!(PathBuf::from(command.get_program()), canonical(&executable));
+        assert_ne!(command.get_program(), std::ffi::OsStr::new("wine"));
+        assert_eq!(
+            command.get_current_dir().map(canonical),
+            Some(canonical(&build))
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_missing_recomp_executable_is_refused() {
+        let root = temp_root("recomp-missing");
+        let build = root.join("recomp/longshot-oot-switch2/42");
+        std::fs::create_dir_all(&build).unwrap();
+        let installed = recomp_installed(&build, &build.join("gone"));
+        let error = resolve_recomp_executable(&root, &installed, None).unwrap_err();
+        assert!(error.contains("missing or unreadable"), "{error}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_recomp_executable_outside_the_build_root_is_refused() {
+        let root = temp_root("recomp-outside");
+        let build = root.join("recomp/longshot-oot-switch2/42");
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::write(build.join("longshot"), b"binary").unwrap();
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("longshot"), b"binary").unwrap();
+
+        let installed = recomp_installed(&build, &outside.join("longshot"));
+        let error = resolve_recomp_executable(&root, &installed, None).unwrap_err();
+        assert!(error.contains("outside the recomp build root"), "{error}");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_recomp_executable_in_another_build_folder_is_refused() {
+        let root = temp_root("recomp-other-game");
+        let build = root.join("recomp/longshot-oot-switch2/42");
+        let other = root.join("recomp/longshot-oot-switch2/7");
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("longshot"), b"binary").unwrap();
+
+        let installed = recomp_installed(&build, &other.join("longshot"));
+        let error = resolve_recomp_executable(&root, &installed, None).unwrap_err();
+        assert!(
+            error.contains("not to the registered build folder"),
+            "{error}"
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -536,6 +536,25 @@ pub async fn uninstall_game(app: AppHandle, game_id: i64) -> Result<(), String> 
         }
     }
 
+    // A local recomp build owns exactly one folder, `<appData>/recomp/<entry-id>/
+    // <game-id>`. Deletion is confined to that root and the row is removed only
+    // after the folder check passed (docs/RECOMP-BUILD.md).
+    if installed.source == db::SOURCE_RECOMP {
+        let handle = app.clone();
+        let record = installed.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            let state = handle.state::<AppState>();
+            let connection = state
+                .db
+                .lock()
+                .map_err(|_| "The local database is unavailable; restart Ludex.".to_string())?;
+            crate::recomp::uninstall_build(&connection, &state.app_data, &record)
+        })
+        .await
+        .map_err(|error| format!("The uninstall task failed: {error}"))?;
+        return result;
+    }
+
     let install_root = installed
         .install_root
         .clone()
