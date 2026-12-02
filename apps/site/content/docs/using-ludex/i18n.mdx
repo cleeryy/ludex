@@ -1,6 +1,6 @@
 ---
 title: "Internationalisation and themes"
-description: "Ludex ships English and French as official locales and the top-10 target set"
+description: "Ludex ships English and French as official locales and the top-10 target set from #139 (Simplified Chinese, Russian, Spanish, Portuguese (Brazil), German, Ja…"
 ---
 Ludex ships English and French as official locales and the top-10 target set
 from #139 (Simplified Chinese, Russian, Spanish, Portuguese (Brazil), German,
@@ -17,7 +17,7 @@ English copy; locale JSON files map that id to a translation. Missing entries
 fall back to the English id, which means a partially translated locale is
 always usable and never shows a raw key.
 
-The runtime lives in [`apps/web/src/lib/i18n.tsx`](../apps/web/src/lib/i18n.tsx).
+The runtime lives in [`apps/web/src/lib/i18n.tsx`](https://github.com/cleeryy/ludex/blob/main/apps/web/src/lib/i18n.tsx).
 `apps/web/scripts/i18n.mjs` owns the catalog: it extracts every message id from
 `t()`, `tn()` and `tr()` calls, writes `en.json`, checks key parity, duplicate
 ids, placeholders, plural categories, RTL coherence, coverage thresholds and the

@@ -1,6 +1,6 @@
 ---
 title: "Installing Ludex"
-description: "Ludex is two things: a self-hosted server and a desktop client. This page"
+description: "Ludex is two things: a self-hosted server and a desktop client. This page covers the client on every channel and what each one leaves on disk."
 ---
 Ludex is two things: a self-hosted **server** and a desktop **client**. This page
 covers the client on every channel and what each one leaves on disk. The server
@@ -90,7 +90,7 @@ minisign -Vm Ludex_0.4.22_amd64.deb -P 'RWTYJYRvfR/fZ7gvqJswoVBRjOGygHbRCgCkyUEF
 ```
 
 The scripts do the same checks; read them before piping them into a shell.
-[`install/linux.md`](install/linux.md) and [`install/windows.md`](install/windows.md)
+[`install/linux.md`](https://github.com/cleeryy/ludex/blob/main/docs/install/linux.md) and [`install/windows.md`](https://github.com/cleeryy/ludex/blob/main/docs/install/windows.md)
 document their flags and paths.
 
 ## Linux runtime dependencies
@@ -150,7 +150,7 @@ the folder you picked for the library, and no uninstaller touches them.
 | Channel | Remove the app | Remove the data |
 |---|---|---|
 | AUR `ludex-bin` | `pacman -Rns ludex-bin` | delete `~/.local/share/cloud.cleeryy.ludex` |
-| Linux script | see [`install/linux.md`](install/linux.md) | as above |
+| Linux script | see [`install/linux.md`](https://github.com/cleeryy/ludex/blob/main/docs/install/linux.md) | as above |
 | Linux `.deb` | `sudo apt remove ludex` | as above |
 | AppImage | delete the file | as above |
 | Windows setup | Settings → Apps → Ludex → Uninstall | delete `%APPDATA%\cloud.cleeryy.ludex` |
@@ -168,9 +168,9 @@ upgrades and backups are in [DEPLOY.md](/docs/deployment/docker-and-proxy/).
 
 ## See also
 
-- [`install/linux.md`](install/linux.md) — the Linux script: flags, install
+- [`install/linux.md`](https://github.com/cleeryy/ludex/blob/main/docs/install/linux.md) — the Linux script: flags, install
   prefix, uninstall.
-- [`install/windows.md`](install/windows.md) — the Windows script and per-user
+- [`install/windows.md`](https://github.com/cleeryy/ludex/blob/main/docs/install/windows.md) — the Windows script and per-user
   paths.
 - [RELEASING.md](/docs/development/releasing/) — how a release, its digests and its signature are
   produced.

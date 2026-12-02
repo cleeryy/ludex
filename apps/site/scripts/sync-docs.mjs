@@ -103,40 +103,30 @@ const SECTIONS = [
 
 /** Landing page + OG images copied from `docs/assets/`. */
 const EXTRA_ASSETS = [
-  ["docs/assets/banner.svg", "images/banner.svg"],
   ["docs/assets/social-preview.png", "og.png"],
-  ["docs/assets/desktop-first-run.png", "images/desktop-first-run.png"],
   [
     "docs/assets/screenshots/design-333/library-speranza-desktop.png",
     "images/screenshots/design-333/library-speranza-desktop.png",
   ],
   [
-    "docs/assets/screenshots/design-333/library-bauhaus-desktop.png",
-    "images/screenshots/design-333/library-bauhaus-desktop.png",
+    "docs/assets/screenshots/mobile/library.jpg",
+    "images/screenshots/mobile/library.jpg",
   ],
   [
     "docs/assets/screenshots/design-333/home-speranza-desktop.png",
     "images/screenshots/design-333/home-speranza-desktop.png",
   ],
   [
+    "docs/assets/screenshots/mobile/home.jpg",
+    "images/screenshots/mobile/home.jpg",
+  ],
+  [
     "docs/assets/screenshots/design-333/downloads-speranza-desktop.png",
     "images/screenshots/design-333/downloads-speranza-desktop.png",
   ],
   [
-    "docs/assets/screenshots/design-333/admin-health-speranza-desktop.png",
-    "images/screenshots/design-333/admin-health-speranza-desktop.png",
-  ],
-  [
-    "docs/assets/screenshots/console/stage-1080.png",
-    "images/screenshots/console/stage-1080.png",
-  ],
-  [
     "docs/assets/screenshots/console/wall-1080.png",
     "images/screenshots/console/wall-1080.png",
-  ],
-  [
-    "docs/assets/screenshots/readme/game-page.png",
-    "images/screenshots/readme/game-page.png",
   ],
 ];
 
@@ -184,15 +174,22 @@ function extractTitleAndDescription(markdown, fallbackTitle) {
     break;
   }
 
-  let description = "";
+  // The first prose paragraph, joined across source line breaks. Taking a
+  // single line produced descriptions that ended mid-sentence.
+  const paragraph = [];
   let inFence = false;
   for (let i = bodyStart; i < lines.length; i++) {
     const line = lines[i].trim();
-    if (line.startsWith("```")) {
+    if (line.startsWith("```") || line.startsWith("~~~")) {
+      if (paragraph.length > 0) break;
       inFence = !inFence;
       continue;
     }
-    if (inFence || !line) continue;
+    if (inFence) continue;
+    if (!line) {
+      if (paragraph.length > 0) break;
+      continue;
+    }
     if (
       line.startsWith("#") ||
       line.startsWith("|") ||
@@ -200,18 +197,39 @@ function extractTitleAndDescription(markdown, fallbackTitle) {
       line.startsWith("<") ||
       line.startsWith(">") ||
       line.startsWith("- ") ||
-      line.startsWith("* ")
+      line.startsWith("* ") ||
+      /^\d+[.)]\s/.test(line)
     ) {
+      if (paragraph.length > 0) break;
       continue;
     }
-    description = line
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      .replace(/[`*_]/g, "")
-      .trim();
+    paragraph.push(line);
+  }
+
+  let description = "";
+  const prose = paragraph
+    .join(" ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[`*_]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (prose) {
+    // Prefer whole sentences that fit the 160-character budget.
+    const sentences = prose.match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [];
+    let assembled = "";
+    for (const sentence of sentences) {
+      // Ignore tails of filenames/abbreviations such as the "md." left after
+      // stripping a link label, and stop before the budget is exceeded.
+      const candidate = sentence.trim();
+      if (candidate.length < 12) continue;
+      if ((assembled ? `${assembled} ${candidate}` : candidate).length > 160) break;
+      assembled = assembled ? `${assembled} ${candidate}` : candidate;
+    }
+    description = (assembled || prose).trim();
     if (description.length > 160) {
       description = `${description.slice(0, 157).trimEnd()}…`;
     }
-    break;
   }
 
   const body = lines.slice(bodyStart).join("\n").replace(/^\n+/, "");
@@ -259,8 +277,17 @@ function rewriteLinkTarget(target, srcFileAbs, { rawHtml = false } = {}) {
  * code blocks and inline code spans untouched.
  */
 function sanitizeProseLine(line, srcFileAbs) {
+  // Links whose visible text is inline code (e.g. [`install/linux.md`](install/linux.md))
+  // break the segment split below, so rewrite their targets first.
+  const lineWithCodeLinks = line.replace(
+    /(!?\[[^\]]*`[^\]]*\]\()([^)\s]+)(\))/g,
+    (_, prefix, target, suffix) => {
+      return `${prefix}${rewriteLinkTarget(target, srcFileAbs)}${suffix}`;
+    },
+  );
+
   // Rewrite markdown links and images outside inline code.
-  const segments = line.split(/(`+[^`]*`+)/g);
+  const segments = lineWithCodeLinks.split(/(`+[^`]*`+)/g);
   return segments
     .map((seg, idx) => {
       if (idx % 2 === 1) return seg; // inline code span

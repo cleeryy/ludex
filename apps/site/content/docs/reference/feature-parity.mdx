@@ -1,6 +1,6 @@
 ---
 title: "Feature parity: GameVault vs Ludex"
-description: "This table compares the public feature set of GameVault (1.x and 2.x) with Ludex v0.4. It"
+description: "This table compares the public feature set of GameVault (1.x and 2.x) with Ludex v0.4. It is deliberately conservative: a row says Yes only when the feature…"
 ---
 This table compares the public feature set of GameVault (1.x and 2.x) with **Ludex v0.4**. It
 is deliberately conservative: a row says **Yes** only when the feature ships and is covered by
@@ -25,7 +25,7 @@ Legend:
 |---|---|---|---|
 | Recursive library scan of archives | Yes | Yes (v0.1) | `.zip`, `.rar`, `.7z`, portable `.exe`, depth 3; support folders and files under 1 MiB are skipped. |
 | Filename parsing (title, year, version, edition) | Yes | Yes (v0.1) | Conservative parser; manual edits win. |
-| Search, filters, sorting, pagination | Yes | Yes (v0.1) | Query params in [`CONTRACT.md`](CONTRACT.md). |
+| Search, filters, sorting, pagination | Yes | Yes (v0.1) | Query params in [`CONTRACT.md`](https://github.com/cleeryy/ludex/blob/main/docs/CONTRACT.md). |
 | Bookmarks / favorites | Yes | Yes (v0.1) | Per user. |
 | Progress states | Yes | Yes (v0.1) | unplayed, playing, completed, abandoned, on hold, plan to play. |
 | Playtime tracking | Yes | Yes (v0.1) | Reported by the desktop; aggregated per account. |
@@ -85,15 +85,15 @@ Legend:
 | Session / device list with revoke | Partial | Yes (v0.4) | Per-device sessions, revoke one or all; admin reset evicts devices (#166). |
 | Docker deployment | Yes | Yes (v0.1) | Single image, three volumes. |
 | Single binary, no external database | No | Yes (v0.1) | Rust + SQLite. Differentiator, not a parity gap. |
-| PostgreSQL backend | Yes | Yes (v0.3) | `LUDEX_DATABASE_URL=postgres://…`, SQLite stays the default ([`POSTGRES.md`](POSTGRES.md)). |
-| S3-compatible archive storage | Partial | Yes (v0.2) | `LUDEX_STORAGE_BACKEND=s3` ([`STORAGE.md`](STORAGE.md)). |
+| PostgreSQL backend | Yes | Yes (v0.3) | `LUDEX_DATABASE_URL=postgres://…`, SQLite stays the default ([`POSTGRES.md`](/docs/deployment/postgresql/)). |
+| S3-compatible archive storage | Partial | Yes (v0.2) | `LUDEX_STORAGE_BACKEND=s3` ([`STORAGE.md`](/docs/deployment/s3-storage/)). |
 | Backup and restore | Yes | Yes (v0.4) | Admin UI: create, verify, download, restore with a mandatory safety copy (#169), plus `ludex-backup`. |
 | Observability | Partial | Yes (v0.4) | Prometheus metrics, `/api/health/details`, bounded request/error dashboard (#170). |
-| Audit log, API keys, signed webhooks | Partial | Yes (v0.2–v0.4) | `ldx_` API keys, HMAC-SHA256 webhooks, audit events ([`INTEGRATIONS.md`](INTEGRATIONS.md)). |
+| Audit log, API keys, signed webhooks | Partial | Yes (v0.2–v0.4) | `ldx_` API keys, HMAC-SHA256 webhooks, audit events ([`INTEGRATIONS.md`](/docs/security/integrations/)). |
 | Library health report | No | Yes (v0.4) | Missing archives, orphaned media, duplicates, metadata gaps, explicit repairs (#165). |
 | Anonymous diagnostics | Unknown | Yes (v0.4) | Opt-in, default **off**, redacted, previewed before sending (#171). |
-| GameVault database import (metadata, progress, users) | n/a | No | Archive scan works today ([`MIGRATION.md`](MIGRATION.md)); a PostgreSQL importer is roadmap. |
-| JSON API | Yes | Yes (v0.1) | [`CONTRACT.md`](CONTRACT.md) is the source of truth; `docs/OPENAPI.md` describes the served schema. |
+| GameVault database import (metadata, progress, users) | n/a | No | Archive scan works today ([`MIGRATION.md`](/docs/reference/migration/)); a PostgreSQL importer is roadmap. |
+| JSON API | Yes | Yes (v0.1) | [`CONTRACT.md`](https://github.com/cleeryy/ludex/blob/main/docs/CONTRACT.md) is the source of truth; `docs/OPENAPI.md` describes the served schema. |
 | Generated API documentation | Yes | Partial | Hand-written contract plus an OpenAPI description; no Swagger UI served by default. |
 
 ## Clients
@@ -142,7 +142,7 @@ What is explicitly **not** in v0.4 and is being worked on, in rough order:
 2. Passkeys as a second factor alongside TOTP.
 3. Storefront library import beyond adoption of installed titles.
 4. File-manifest transport enabled by default once the 40 GB benchmark clears its gate
-   ([`DOWNLOADS.md`](DOWNLOADS.md)).
+   ([`DOWNLOADS.md`](/docs/using-ludex/downloads/)).
 
 Non-goals: server-side game streaming, DRM circumvention, bundled games, storefront or piracy
 features, telemetry.

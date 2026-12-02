@@ -32,6 +32,13 @@ pnpm --filter @ludex/site check:links
 node apps/site/scripts/smoke.mjs
 ```
 
+## Landing structure and asset slots
+
+- The landing is composed in `src/app/(home)/page.tsx` from `src/components/sections/`; it does not use the Fumadocs home layout.
+- Every product capture goes through `src/lib/media.ts` (`SHOTS`). Files are copied from `docs/assets/screenshots/` by `EXTRA_ASSETS` in `scripts/sync-docs.mjs`, so replacing a capture means updating the source file and the matching entry here. The console slot (`SHOTS.consoleWall`) is the swap point for the console redesign; no section hardcodes an image path.
+- Type is self-hosted under `src/fonts/` (SIL OFL 1.1, licences alongside the files) and loaded with `next/font/local`.
+- The docs routes still use Fumadocs. Shared tokens, the docs chrome and the site utilities live in `src/app/global.css`.
+
 ## Custom domain & base path
 
 The build reads `BASE_PATH` (default `/ludex`) and `SITE_URL` (default `https://cleeryy.github.io/ludex`).

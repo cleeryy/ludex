@@ -1,6 +1,6 @@
 ---
 title: "CI and supply chain"
-description: "Every gate that runs on a pull request, on main, on a tag or on a schedule —"
+description: "Every gate that runs on a pull request, on main, on a tag or on a schedule — what it protects, how to reproduce it locally, and how an accepted risk is recor…"
 ---
 Every gate that runs on a pull request, on `main`, on a tag or on a schedule —
 what it protects, how to reproduce it locally, and how an accepted risk is
@@ -193,7 +193,7 @@ scan that mostly re-checks the base image is not worth the wall clock.
 
 ### `cargo deny`
 
-Policy file: [`deny.toml`](../deny.toml). Four checks: `advisories` (RustSec),
+Policy file: [`deny.toml`](https://github.com/cleeryy/ludex/blob/main/deny.toml). Four checks: `advisories` (RustSec),
 `bans`, `licenses`, `sources`.
 
 ```bash
@@ -320,7 +320,7 @@ npx --yes @cyclonedx/cdxgen@12.9.2 -t pnpm -o ludex-web.cdx.json .
 ## Branch protection
 
 Required checks are documented here and applied by
-[`scripts/setup-branch-protection.sh`](../scripts/setup-branch-protection.sh),
+[`scripts/setup-branch-protection.sh`](https://github.com/cleeryy/ludex/blob/main/scripts/setup-branch-protection.sh),
 which is idempotent (a single `PUT` replaces the whole protection object):
 
 ```bash

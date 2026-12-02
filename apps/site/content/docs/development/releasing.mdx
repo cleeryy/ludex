@@ -277,7 +277,7 @@ Rules:
   `--prerelease`; `/releases/latest` skips it, exactly like `edge`.
 - `edge` is force-moved to the latest `main` commit. It may contain unreleased
   or breaking code. The CT258 updater follows it by default; pin a stable tag to
-  stop following edge (see [`GITOPS.md`](GITOPS.md)).
+  stop following edge (see [`GITOPS.md`](/docs/deployment/gitops/)).
 - One run owns a tag at a time: `concurrency` groups `release-<tag>` (stable),
   `edge-desktop-<platform>` (per-platform uploads) and `edge-release` (tag
   force-push) never interleave.
@@ -543,7 +543,7 @@ users depend on it, edit the release notes to mark it as withdrawn and publish a
 replacement tag.
 
 For CT258, the GitOps updater rolls back automatically on a failed health check;
-manual rollback steps are in [`GITOPS.md`](GITOPS.md). Pin the updater to the
+manual rollback steps are in [`GITOPS.md`](/docs/deployment/gitops/). Pin the updater to the
 previous stable tag if edge is the problem.
 
 ## Branch protection

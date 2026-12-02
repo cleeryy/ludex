@@ -14,8 +14,10 @@ export function SiteProvider({ children }: { children: ReactNode }) {
         },
       }}
       theme={{
-        defaultTheme: "dark",
-        enableSystem: true,
+        defaultTheme: "light",
+        enableSystem: false,
+        forcedTheme: "light",
+        disableTransitionOnChange: true,
       }}
     >
       {children}

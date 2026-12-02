@@ -115,6 +115,12 @@ try {
   }
   const brokenImages = await page.evaluate(() =>
     Array.from(document.querySelectorAll("img"))
+      // Hidden responsive variants have no layout box and are intentionally
+      // never fetched; only visible images have to be complete.
+      .filter((img) => {
+        const rect = img.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      })
       .filter((img) => getComputedStyle(img).display !== "none")
       .filter((img) => !img.complete || img.naturalWidth === 0)
       .map((img) => img.getAttribute("src")),

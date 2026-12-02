@@ -1,34 +1,78 @@
 import Link from "next/link";
+import { SiteFooter } from "@/components/site-footer";
+import { SiteHeader } from "@/components/site-header";
 
 export default function NotFound() {
   return (
-    <main className="mx-auto flex min-h-[70vh] w-full max-w-2xl flex-col justify-center px-6 py-16">
-      <div className="border-t border-[var(--ludex-line)] pt-8">
-        <p className="flex items-center gap-2.5 font-mono text-xs uppercase tracking-[0.14em] text-[var(--ludex-ink-3)]">
-          <span className="h-[2px] w-7 bg-[var(--ludex-signal)]" aria-hidden="true" />
-          Error 404
-        </p>
-        <h1 className="mt-4 text-4xl font-semibold tracking-[-0.03em] text-[var(--ludex-ink)]">
-          This shelf is empty.
-        </h1>
-        <p className="mt-3 text-sm leading-relaxed text-[var(--ludex-ink-2)]">
-          The documentation page or route you asked for does not exist on this site.
-        </p>
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            href="/"
-            className="inline-flex h-10 items-center rounded-sm bg-[var(--ludex-signal)] px-4 text-sm font-medium text-[var(--ludex-on-signal)] hover:opacity-90"
-          >
-            Back to home
-          </Link>
-          <Link
-            href="/docs"
-            className="inline-flex h-10 items-center rounded-sm border border-[var(--ludex-line)] bg-[var(--ludex-surface)] px-4 text-sm font-medium text-[var(--ludex-ink)] hover:border-[var(--ludex-line-2)]"
-          >
-            Browse docs
-          </Link>
+    <>
+      <SiteHeader />
+      <main id="main" className="flex-1">
+        <div className="shell py-16 sm:py-24">
+          <div className="grid gap-10 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <p className="label-mono border-b border-ink pb-3 text-ink">
+                <span className="text-signal-deep">404</span>
+                <span className="mx-2 text-ink-3" aria-hidden="true">
+                  /
+                </span>
+                No such shelf
+              </p>
+              <p
+                className="display mt-6 text-[clamp(6rem,18vw,13rem)] leading-[0.75] text-paper-3"
+                aria-hidden="true"
+              >
+                404
+              </p>
+              <h1 className="display-tight mt-4 text-[2.4rem] text-ink sm:text-[3rem]">
+                This shelf is empty.
+              </h1>
+              <p className="mt-4 max-w-[46ch] text-[15px] leading-[1.6] text-ink-2">
+                The page you asked for is not on this site. The library, the
+                documentation and the downloads are.
+              </p>
+              <div className="mt-7 flex flex-col gap-2.5 sm:flex-row">
+                <Link href="/" className="btn btn--primary">
+                  Back to the library
+                </Link>
+                <Link href="/docs/" className="btn btn--outline">
+                  Browse docs
+                </Link>
+              </div>
+            </div>
+
+            <aside className="border-t border-ink pt-4 lg:col-span-4 lg:col-start-9">
+              <p className="label-mono text-ink-3">Common routes</p>
+              <ul className="mt-3 space-y-3 text-[14px]">
+                <li className="flex justify-between gap-4 border-b border-rule pb-3">
+                  <Link href="/docs/getting-started/install/" className="link">
+                    Install the server
+                  </Link>
+                  <span className="label-mono text-ink-3">01</span>
+                </li>
+                <li className="flex justify-between gap-4 border-b border-rule pb-3">
+                  <Link href="/docs/deployment/docker-and-proxy/" className="link">
+                    Deployment
+                  </Link>
+                  <span className="label-mono text-ink-3">02</span>
+                </li>
+                <li className="flex justify-between gap-4 border-b border-rule pb-3">
+                  <Link href="/docs/security/overview/" className="link">
+                    Security model
+                  </Link>
+                  <span className="label-mono text-ink-3">03</span>
+                </li>
+                <li className="flex justify-between gap-4">
+                  <Link href="/#download" className="link">
+                    Downloads
+                  </Link>
+                  <span className="label-mono text-ink-3">04</span>
+                </li>
+              </ul>
+            </aside>
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+      <SiteFooter />
+    </>
   );
 }

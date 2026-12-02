@@ -1,6 +1,6 @@
 ---
 title: "GitOps: pull-based edge updates for CT258"
-description: "The homelab deployment on CT258 updates itself from a public, prerelease"
+description: "The homelab deployment on CT258 updates itself from a public, prerelease GitHub artifact. service only when the binary changed."
 ---
 The homelab deployment on **CT258** updates itself from a public, prerelease
 GitHub artifact. There is no self-hosted runner, no deploy key and no secret in
@@ -44,7 +44,7 @@ release channel.
 
 ## Timer and service on CT258
 
-The units live in [`deploy/gitops/`](../deploy/gitops/):
+The units live in [`deploy/gitops/`](https://github.com/cleeryy/ludex/blob/main/deploy/gitops):
 
 - `ludex-update.service` — one-shot, runs `/usr/local/bin/ludex-update`.
 - `ludex-update.timer` — every 2 minutes after boot, with up to 45 s of

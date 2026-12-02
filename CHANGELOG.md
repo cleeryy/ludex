@@ -6,8 +6,21 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Global save manager API (#393): `GET /api/saves` lists every snapshot for the
+  signed-in account with keyset pagination, game title, device label,
+  `isLatest`, `isPrimary` and the open conflict id. `POST
+  /api/saves/{id}/promote` (and `DELETE .../promote`) maintains a per-game
+  `save_primary` pointer (migration 0038) that `latest_snapshot` and the prune
+  window now honour, so a promoted save is the one the next sync compares
+  against. `POST /api/saves/delete` batches up to 100 ids and refuses members
+  of an open conflict; `POST /api/saves/archive` streams a zip of up to 50
+  snapshots.
+
 ### Changed
 
+- Rebuilt the GitHub Pages site (`apps/site`) as a product site: a new landing with real captures, quick-start install, browser/desktop/TV surfaces, honest GameVault/Playnite/Heroic differences, feature inventory and downloads; self-hosted Archivo, Instrument Sans and JetBrains Mono; a restyled Fumadocs shell; and fixed docs link rewriting plus paragraph-aware metadata descriptions. Canonical docs content is unchanged.
 - Console shell follows SteamOS Game Mode (`docs/console/REDESIGN-SPEC.md`): global destinations moved out of the bottom band into a system menu on Menu/Guide (`M`) — Home, Library, Search, Downloads, Notifications, Collections, Settings, Diagnostics, Power — with a running game injected at the top. The status strip is status only (no server/IP, version, pad profile or second wordmark), the footer is a two-ended button legend, the Home chip row is gone, and one inset focus ring (3u light line over the room's ink) replaces the outside bracket everywhere. `Down` at the end of the games is now a dead end instead of a destination row.
 - Dependency batch (Nov 30): `notify` 8.2.2 → 9.0.0 (workspace manifest, both
   lockfiles; the watcher API we use is unchanged), `zip` 9.8.1 → 9.8.2,

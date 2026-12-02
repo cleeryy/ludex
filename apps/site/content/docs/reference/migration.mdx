@@ -1,6 +1,6 @@
 ---
 title: "Migrating from GameVault"
-description: "Ludex can reuse a GameVault games volume as-is. In v0.1 it scans the same"
+description: "Ludex can reuse a GameVault games volume as-is."
 ---
 Ludex can reuse a GameVault **games volume as-is**. In v0.1 it scans the same
 archive files, so the risky part of a migration is small: run both servers side
@@ -225,7 +225,7 @@ the proxy upstream.
 ## 8. Import GameVault metadata and progress
 
 The importer reads the JSON document produced by
-[`scripts/gamevault-export.sql`](../scripts/gamevault-export.sql); it never
+[`scripts/gamevault-export.sql`](https://github.com/cleeryy/ludex/blob/main/scripts/gamevault-export.sql); it never
 connects to GameVault's PostgreSQL database. Export first, review the dump, run
 the import in dry-run mode, then apply it.
 

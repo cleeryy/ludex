@@ -1,21 +1,26 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { SiteProvider } from "@/components/provider";
+import { displayFont, monoFont, textFont } from "@/lib/fonts";
 import { LUDEX_VERSION, SITE_URL, withBase } from "@/lib/site";
 import "./global.css";
+
+const title = "Ludex — a self-hosted game library";
+const description =
+  `Point Ludex at the DRM-free game archives you already own. It indexes them, installs and launches them, tracks playtime and syncs saves from one Rust binary on your own hardware — in a browser, a desktop app or a TV console. v${LUDEX_VERSION}, no vendor account, no telemetry.`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(`${SITE_URL}/`),
   title: {
-    default: "Ludex — The game library you host yourself",
+    default: title,
     template: "%s · Ludex",
   },
-  description:
-    `Self-hosted, DRM-free game library (v${LUDEX_VERSION}). One Rust binary with SQLite by default, Tauri 2 desktop app, resilient install transports, cloud saves and zero telemetry.`,
+  description,
+  applicationName: "Ludex",
+  category: "games",
   openGraph: {
-    title: "Ludex — The game library you host yourself",
+    title,
     description:
-      "Index the DRM-free game archives you already own, enrich them with metadata, and install, launch and track games from one Rust binary and a Tauri 2 desktop app.",
+      "A self-hosted library for the DRM-free games you own. One Rust binary, SQLite by default, browser / desktop / TV clients, cloud saves and a real Linux launch stack.",
     url: `${SITE_URL}/`,
     siteName: "Ludex",
     images: [
@@ -23,29 +28,40 @@ export const metadata: Metadata = {
         url: withBase("/og.png"),
         width: 1280,
         height: 640,
-        alt: "Ludex — self-hosted DRM-free game library",
+        alt: "Ludex — the game library you host yourself",
       },
     ],
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Ludex — The game library you host yourself",
+    title,
     description:
-      "Self-hosted, DRM-free game library. One Rust binary, Tauri 2 desktop app, no vendor account, no telemetry.",
+      "Self-hosted, DRM-free game library. One Rust binary, no vendor account, no telemetry.",
     images: [withBase("/og.png")],
   },
   alternates: {
     canonical: `${SITE_URL}/`,
   },
+  icons: {
+    icon: [{ url: withBase("/favicon.svg"), type: "image/svg+xml" }],
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  colorScheme: "light",
+  themeColor: "#f2efe8",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="flex min-h-screen flex-col antialiased">
-        <SiteProvider>{children}</SiteProvider>
-      </body>
+    <html
+      lang="en"
+      className={`${displayFont.variable} ${textFont.variable} ${monoFont.variable}`}
+    >
+      <body className="flex min-h-screen flex-col">{children}</body>
     </html>
   );
 }

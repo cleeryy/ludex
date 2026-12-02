@@ -346,7 +346,7 @@ docker compose exec ludex ludex-backup backup --output /data/backups/manual.tar.
 docker compose exec ludex ludex-backup verify /data/backups/manual.tar.gz
 ```
 
-See [`BACKUP.md`](./BACKUP.md) for restore, `--dry-run`, `--force` and
+See [`BACKUP.md`](/docs/deployment/backups/) for restore, `--dry-run`, `--force` and
 `--upload-s3`.
 
 Cold backup (consistent, simplest):
@@ -392,7 +392,7 @@ back, restore the pre-upgrade `/data` backup and the previous image tag. Never
 run two server instances against the same `/data` directory.
 
 For the CT258 pull-based updater (edge prerelease, SHA-256 verification,
-automatic rollback, systemd timer), see [`GITOPS.md`](GITOPS.md).
+automatic rollback, systemd timer), see [`GITOPS.md`](/docs/deployment/gitops/).
 
 ## Healthcheck and monitoring
 

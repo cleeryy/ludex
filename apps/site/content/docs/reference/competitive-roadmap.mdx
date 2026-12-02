@@ -1,11 +1,11 @@
 ---
 title: "Competitive Analysis & Product Roadmap (#351)"
-description: "Baseline: Ludex v0.5.1 (2026-11-25). Clean-room product benchmark against"
+description: "1 (2026-11-25). Clean-room product benchmark against the desktop and living-room launchers players actually compare Ludex with."
 ---
 **Baseline:** Ludex `v0.5.1` (2026-11-25). Clean-room product benchmark against
 the desktop and living-room launchers players actually compare Ludex with. No
 code or assets are copied from any external project (see
-[`CONTRIBUTING.md`](../CONTRIBUTING.md)).
+[`CONTRIBUTING.md`](https://github.com/cleeryy/ludex/blob/main/CONTRIBUTING.md)).
 
 ## Reference landscape
 
@@ -20,24 +20,24 @@ code or assets are copied from any external project (see
 ## Where Ludex `v0.5.1` already matches or leads
 
 - **Self-hosted DRM-free library + portable offline folders:** streaming ZIP
-  installs ([`DOWNLOADS.md`](DOWNLOADS.md)), SHA-256 verification and file-level
+  installs ([`DOWNLOADS.md`](/docs/using-ludex/downloads/)), SHA-256 verification and file-level
   repair, GOG-style portable Linux bundles (`run.sh` / `install.sh` /
   `ludex-game.json`, `#332`), version history and rollbacks.
 - **Zero-decision Linux launch stack:** automatic launch plans
-  ([`LAUNCH-PLANS.md`](LAUNCH-PLANS.md)), shipped signed compatibility rules
-  ([`COMPAT-RULES.md`](COMPAT-RULES.md)), auto-revert on repeated failure,
-  declarative TOML profiles ([`PROFILES.md`](PROFILES.md)), shader warm-start
-  ([`SHADERS.md`](SHADERS.md)), per-game audio & controller routing
-  ([`AUDIO.md`](AUDIO.md), [`CONTROLLERS.md`](CONTROLLERS.md)).
+  ([`LAUNCH-PLANS.md`](https://github.com/cleeryy/ludex/blob/main/docs/LAUNCH-PLANS.md)), shipped signed compatibility rules
+  ([`COMPAT-RULES.md`](/docs/reference/compat-rules/)), auto-revert on repeated failure,
+  declarative TOML profiles ([`PROFILES.md`](https://github.com/cleeryy/ludex/blob/main/docs/PROFILES.md)), shader warm-start
+  ([`SHADERS.md`](https://github.com/cleeryy/ludex/blob/main/docs/SHADERS.md)), per-game audio & controller routing
+  ([`AUDIO.md`](https://github.com/cleeryy/ludex/blob/main/docs/AUDIO.md), [`CONTROLLERS.md`](/docs/using-ludex/controllers/)).
 - **Console 2.0 (10-foot UX):** `/console/*` shell, single input owner,
   ARC × Swiss token system (`#333`), 720p/1080p/4K + 5% overscan pixel gates
-  ([`console/evidence.md`](console/evidence.md)), Sunshine/Moonlight streaming
-  ([`STREAMING.md`](STREAMING.md)), Wayland console session
-  ([`CONSOLE-SESSION.md`](CONSOLE-SESSION.md)).
+  ([`console/evidence.md`](https://github.com/cleeryy/ludex/blob/main/docs/console/evidence.md)), Sunshine/Moonlight streaming
+  ([`STREAMING.md`](/docs/using-ludex/streaming/)), Wayland console session
+  ([`CONSOLE-SESSION.md`](/docs/using-ludex/console/)).
 - **Cloud saves & safety:** Ludusavi-backed automatic saves with multi-device
-  conflict resolution ([`SAVES.md`](SAVES.md)), VirusTotal hash/upload scanning,
-  share links, achievements ([`ACHIEVEMENTS.md`](ACHIEVEMENTS.md)), ROM/emulator
-  support ([`EMULATORS.md`](EMULATORS.md)).
+  conflict resolution ([`SAVES.md`](/docs/using-ludex/saves/)), VirusTotal hash/upload scanning,
+  share links, achievements ([`ACHIEVEMENTS.md`](/docs/using-ludex/achievements/)), ROM/emulator
+  support ([`EMULATORS.md`](/docs/using-ludex/emulators/)).
 
 ## Gaps addressed now (v0.5.x wave)
 
@@ -70,8 +70,8 @@ code or assets are copied from any external project (see
    Tier 1 readiness verdict (*Ready* / *Needs setup* / *Unsupported*) directly on
    installed/local Library cards, inspired by Steam Deck Verified.
 5. **External 10-foot UX audit & real-hardware sign-off** — tracked in `#284`,
-   `#306` and `#270` ([`console/README.md`](console/README.md),
-   [`console/NATIVE-CHECKLIST.md`](console/NATIVE-CHECKLIST.md)).
+   `#306` and `#270` ([`console/README.md`](https://github.com/cleeryy/ludex/blob/main/docs/console/README.md),
+   [`console/NATIVE-CHECKLIST.md`](https://github.com/cleeryy/ludex/blob/main/docs/console/NATIVE-CHECKLIST.md)).
 
 ## What Ludex deliberately refuses
 
@@ -82,4 +82,4 @@ code or assets are copied from any external project (see
   on storefront cookie changes.
 - **Configuration walls on the default path:** every new capability must ship
   with an automatic default first and expose raw knobs only behind Power-user
-  mode ([`SETTINGS.md`](SETTINGS.md)).
+  mode ([`SETTINGS.md`](/docs/reference/settings/)).
