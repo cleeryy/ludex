@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
   Cloud,
   CloudOff,
   Download,
@@ -470,19 +472,29 @@ export function CloudSavesPanel({
         count={rows.length > 0 ? rows.length : undefined}
         description={t("Restore points stored against your account")}
         actions={
-          <Button
-            variant={composerOpen ? "ghost" : "default"}
-            size="sm"
-            icon={composerOpen ? <X className="size-3.5" /> : <Upload className="size-3.5" />}
-            aria-expanded={composerOpen}
-            aria-controls="cloud-saves-composer"
-            onClick={() => {
-              if (composerOpen) resetComposer();
-              setComposerOpen((open) => !open);
-            }}
-          >
-            {composerOpen ? t("Close") : t("Upload .zip")}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* #393: the account-wide manager, scoped to this game's shelf. */}
+            <Link
+              to={`/saves?gameId=${gameId}`}
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-[var(--r-sm)] border border-line-2 bg-surface px-2.5 text-label text-ink transition-colors hover:border-ink-3 hover:bg-surface-2"
+            >
+              <Archive className="size-3.5" aria-hidden="true" />
+              {t("Manage saves")}
+            </Link>
+            <Button
+              variant={composerOpen ? "ghost" : "default"}
+              size="sm"
+              icon={composerOpen ? <X className="size-3.5" /> : <Upload className="size-3.5" />}
+              aria-expanded={composerOpen}
+              aria-controls="cloud-saves-composer"
+              onClick={() => {
+                if (composerOpen) resetComposer();
+                setComposerOpen((open) => !open);
+              }}
+            >
+              {composerOpen ? t("Close") : t("Upload .zip")}
+            </Button>
+          </div>
         }
       />
 
@@ -881,7 +893,7 @@ export function CloudSavesPanel({
           </div>
         ) : (
           <div>
-            {rows.map((snapshot, index) => (
+            {rows.map((snapshot) => (
               <div
                 key={snapshot.id}
                 className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line py-3"
@@ -894,7 +906,9 @@ export function CloudSavesPanel({
                         auto
                       </span>
                     )}
-                    {index === 0 && (
+                    {/* #393: the pointer decides what the next sync compares
+                        against, which is not always the newest upload. */}
+                    {snapshot.isPrimary && (
                       <span className="shrink-0 text-micro uppercase tracking-[0.08em] text-signal-text">
                         {t("latest")}
                       </span>

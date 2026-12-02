@@ -17,6 +17,7 @@ export type NavIconName =
   | "clock"
   | "bookmark"
   | "collections"
+  | "saves"
   | "download"
   | "gamepad"
   | "refresh"
@@ -129,6 +130,14 @@ export const NAV_DESTINATIONS = [
     icon: "collections",
     visibility: "everyone",
     prefix: true,
+  },
+  {
+    id: "saves",
+    to: "/saves",
+    labelKey: "Saves",
+    group: "library",
+    icon: "saves",
+    visibility: "everyone",
   },
   {
     id: "downloads",

@@ -117,6 +117,11 @@ import type {
   ResetPasswordResult,
   Role,
   SaveSnapshot,
+  GlobalSave,
+  GlobalSavePage,
+  GlobalSavesQuery,
+  PromoteSaveResponse,
+  SaveDeleteReport,
   ScanStatus,
   ScanReport,
   VirusTotalDetection,
@@ -233,48 +238,227 @@ let jobs: IngestJob[] = [
 const demoHash = (seed: string): string =>
   Array.from({ length: 8 }, (_, index) => hashString(`${seed}:${index}`).toString(16).padStart(8, "0")).join("");
 
+/**
+ * Demo save shelf (#393): seven games, manual and automatic snapshots, one
+ * promoted save per game, a pinned restore point without a pointer, and one
+ * open conflict pair. Device labels mirror the demo devices so the global
+ * manager never renders a bare opaque id.
+ */
+const DEMO_DEVICE_LABELS: Record<string, string> = {
+  "demo-device-01": "Living room PC",
+  "demo-device-02": "Steam Deck",
+};
+
+/** Snapshot id → open conflict id, for the demo conflict pair (game 8). */
+let demoOpenConflicts: Record<number, number> = { 8: 1, 9: 1 };
+
+/** Game id → promoted snapshot id. The demo pointer, one per game. */
+let demoPrimary: Record<number, number> = { 15: 1, 7: 4, 8: 7, 2: 10, 11: 13 };
+
 let saves: SaveSnapshot[] = [
   {
     id: 1,
-    gameId: 14,
+    gameId: 15,
+    versionId: null,
+    label: "Before the Ash Twin Project",
+    fileName: "outer-wilds-ash-twin.zip",
+    size: Math.round(8.9 * MB),
+    sha256: demoHash("outer-wilds-ash-twin"),
+    createdAt: "2026-11-24T21:10:00Z",
+    source: "manual",
+    deviceId: "demo-device-01",
+    pinned: true,
+  },
+  {
+    id: 2,
+    gameId: 15,
     versionId: null,
     label: "auto · Living room PC",
-    fileName: "outer-wilds-quantum-moon.zip",
+    fileName: "outer-wilds-loop-214.zip",
     size: Math.round(4.2 * MB),
-    sha256: demoHash("outer-wilds-quantum-moon"),
-    createdAt: "2026-11-08T22:14:00Z",
+    sha256: demoHash("outer-wilds-loop-214"),
+    createdAt: "2026-11-23T22:14:00Z",
     source: "auto",
     deviceId: "demo-device-01",
     pinned: false,
   },
   {
-    id: 2,
-    gameId: 14,
+    id: 3,
+    gameId: 15,
     versionId: null,
-    label: "Endgame, Ash Twin",
-    fileName: "outer-wilds-ash-twin.zip",
-    size: Math.round(8.9 * MB),
-    sha256: demoHash("outer-wilds-ash-twin"),
-    createdAt: "2026-10-27T19:02:00Z",
+    label: "Quantum moon, first visit",
+    fileName: "outer-wilds-quantum-moon.zip",
+    size: Math.round(4.4 * MB),
+    sha256: demoHash("outer-wilds-quantum-moon"),
+    createdAt: "2026-11-20T19:48:00Z",
+    source: "manual",
+    deviceId: null,
+    pinned: true,
+  },
+  {
+    id: 4,
+    gameId: 7,
+    versionId: null,
+    label: "auto · Steam Deck",
+    fileName: "hitman-3-dubai-12.zip",
+    size: Math.round(11.6 * MB),
+    sha256: demoHash("hitman-3-dubai-12"),
+    createdAt: "2026-11-25T07:41:00Z",
+    source: "auto",
+    deviceId: "demo-device-02",
+    pinned: true,
+  },
+  {
+    id: 5,
+    gameId: 7,
+    versionId: null,
+    label: "Sapienza, silent assassin",
+    fileName: "hitman-3-sapienza.zip",
+    size: Math.round(12.3 * MB),
+    sha256: demoHash("hitman-3-sapienza"),
+    createdAt: "2026-11-18T20:02:00Z",
     source: "manual",
     deviceId: null,
     pinned: false,
   },
   {
-    id: 3,
+    id: 6,
     gameId: 7,
+    versionId: null,
+    label: "auto · Living room PC",
+    fileName: "hitman-3-mendoza-4.zip",
+    size: Math.round(11.1 * MB),
+    sha256: demoHash("hitman-3-mendoza-4"),
+    createdAt: "2026-11-14T18:36:00Z",
+    source: "auto",
+    deviceId: "demo-device-01",
+    pinned: false,
+  },
+  {
+    id: 7,
+    gameId: 8,
     versionId: null,
     label: "Chapter 4, before the clock",
     fileName: "it-takes-two-chapter-4.zip",
     size: Math.round(12.1 * MB),
     sha256: demoHash("it-takes-two-chapter-4"),
-    createdAt: "2026-11-06T20:41:00Z",
+    createdAt: "2026-11-22T20:41:00Z",
+    source: "manual",
+    deviceId: "demo-device-01",
+    pinned: true,
+  },
+  {
+    id: 8,
+    gameId: 8,
+    versionId: null,
+    label: "save (conflict Steam Deck 19 Nov)",
+    fileName: "it-takes-two-chapter-4-steam-deck.zip",
+    size: Math.round(12.0 * MB),
+    sha256: demoHash("it-takes-two-chapter-4-steam-deck"),
+    createdAt: "2026-11-19T21:03:00Z",
+    source: "auto",
+    deviceId: "demo-device-02",
+    pinned: false,
+    conflictOf: 9,
+  },
+  {
+    id: 9,
+    gameId: 8,
+    versionId: null,
+    label: "auto · Steam Deck",
+    fileName: "it-takes-two-chapter-4.zip",
+    size: Math.round(11.8 * MB),
+    sha256: demoHash("it-takes-two-chapter-4-deck"),
+    createdAt: "2026-11-19T20:58:00Z",
+    source: "auto",
+    deviceId: "demo-device-02",
+    pinned: false,
+  },
+  {
+    id: 10,
+    gameId: 2,
+    versionId: null,
+    label: "Day 8, the vault",
+    fileName: "blue-prince-vault.zip",
+    size: Math.round(2.1 * MB),
+    sha256: demoHash("blue-prince-vault"),
+    createdAt: "2026-11-17T22:30:00Z",
+    source: "manual",
+    deviceId: null,
+    pinned: true,
+  },
+  {
+    id: 11,
+    gameId: 4,
+    versionId: null,
+    label: "auto · Steam Deck",
+    fileName: "bo3-zombies-round-30.zip",
+    size: Math.round(6.7 * MB),
+    sha256: demoHash("bo3-zombies-round-30"),
+    createdAt: "2026-11-12T23:12:00Z",
+    source: "auto",
+    deviceId: "demo-device-02",
+    pinned: false,
+  },
+  {
+    id: 12,
+    gameId: 6,
+    versionId: null,
+    label: "Horizon Open · season 2",
+    fileName: "forza-s2-rank.zip",
+    size: Math.round(3.4 * MB),
+    sha256: demoHash("forza-s2-rank"),
+    createdAt: "2026-11-09T18:20:00Z",
     source: "manual",
     deviceId: null,
     pinned: false,
   },
+  {
+    id: 13,
+    gameId: 11,
+    versionId: null,
+    label: "auto · Living room PC",
+    fileName: "little-nightmares-3-ch2.zip",
+    size: Math.round(5.2 * MB),
+    sha256: demoHash("little-nightmares-3-ch2"),
+    createdAt: "2026-11-07T21:05:00Z",
+    source: "auto",
+    deviceId: "demo-device-01",
+    pinned: true,
+  },
 ];
-let nextSaveId = 4;
+let nextSaveId = 14;
+
+function saveGameTitle(gameId: number): string {
+  return games.find((game) => game.id === gameId)?.title ?? "Unknown game";
+}
+
+/** Attach the listing flags the global route derives per game (#393). */
+function globalSaveRows(rows: SaveSnapshot[]): GlobalSave[] {
+  const latest = new Map<number, number>();
+  for (const row of rows) {
+    if (row.conflictOf !== null && row.conflictOf !== undefined) continue;
+    if (demoOpenConflicts[row.id] !== undefined) continue;
+    const current = latest.get(row.gameId);
+    const currentRow = current === undefined ? undefined : rows.find((entry) => entry.id === current);
+    if (
+      !currentRow ||
+      Date.parse(row.createdAt) > Date.parse(currentRow.createdAt) ||
+      (Date.parse(row.createdAt) === Date.parse(currentRow.createdAt) && row.id > currentRow.id)
+    ) {
+      latest.set(row.gameId, row.id);
+    }
+  }
+  for (const [gameId, id] of Object.entries(demoPrimary)) latest.set(Number(gameId), id);
+  return rows.map((row) => ({
+    ...row,
+    gameTitle: saveGameTitle(row.gameId),
+    deviceLabel: row.deviceId ? DEMO_DEVICE_LABELS[row.deviceId] ?? row.deviceId : null,
+    isLatest: latest.get(row.gameId) === row.id,
+    isPrimary: demoPrimary[row.gameId] === row.id,
+    openConflictId: demoOpenConflicts[row.id] ?? null,
+  }));
+}
 
 /* --------------------------- remote installs ----------------------------- */
 
@@ -2498,9 +2682,9 @@ export const mockApi = {
     await latency();
     currentUser(token);
     return clone(
-      saves
+      globalSaveRows(saves)
         .filter((save) => save.gameId === gameId)
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id),
     );
   },
 
@@ -2536,6 +2720,97 @@ export const mockApi = {
     await latency();
     currentUser(token);
     if (!saves.some((save) => save.id === id)) fail(404, "save_not_found", "That save no longer exists");
+  },
+
+  async listGlobalSaves(token: string | null, query: GlobalSavesQuery = {}): Promise<GlobalSavePage> {
+    await latency();
+    currentUser(token);
+    const needle = query.q?.trim().toLowerCase() ?? "";
+    const rows = globalSaveRows(saves).filter((row) => {
+      if (query.gameId !== null && query.gameId !== undefined && row.gameId !== query.gameId) return false;
+      if (needle && !`${row.gameTitle} ${row.label} ${row.fileName}`.toLowerCase().includes(needle)) {
+        return false;
+      }
+      if (query.source && row.source !== query.source) return false;
+      if (query.pinned !== null && query.pinned !== undefined && row.pinned !== query.pinned) return false;
+      if (query.conflict === "open" && row.openConflictId === null) return false;
+      if (query.conflict === "none" && row.openConflictId !== null) return false;
+      return true;
+    });
+    const sort = query.sort ?? "created_desc";
+    rows.sort((a, b) => {
+      if (sort === "size_desc") return b.size - a.size || b.id - a.id;
+      if (sort === "created_asc") return Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id;
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
+    });
+    const limit = Math.min(Math.max(query.limit ?? 50, 1), 100);
+    const parsed = query.cursor ? Number(query.cursor) : 0;
+    const start = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+    const items = rows.slice(start, start + limit);
+    const nextCursor = start + limit < rows.length ? String(start + limit) : null;
+    return clone({ items, nextCursor });
+  },
+
+  async promoteSave(token: string | null, id: number, deviceId?: string | null): Promise<PromoteSaveResponse> {
+    await latency();
+    currentUser(token);
+    const save = saves.find((row) => row.id === id);
+    if (!save) fail(404, "save_not_found", "That save no longer exists");
+    if (deviceId && deviceId.length > 100) fail(400, "invalid_device_id", "That device id is too long");
+    demoPrimary = { ...demoPrimary, [save.gameId]: save.id };
+    saves = saves.map((row) => (row.id === id ? { ...row, pinned: true } : row));
+    return clone({ gameId: save.gameId, snapshotId: save.id, promotedAt: nowIso() });
+  },
+
+  async unpromoteSave(token: string | null, id: number): Promise<void> {
+    await latency();
+    currentUser(token);
+    const save = saves.find((row) => row.id === id);
+    if (!save) fail(404, "save_not_found", "That save no longer exists");
+    const next = { ...demoPrimary };
+    delete next[save.gameId];
+    demoPrimary = next;
+  },
+
+  async deleteSaves(token: string | null, ids: number[]): Promise<SaveDeleteReport> {
+    await latency();
+    currentUser(token);
+    if (ids.length > 100) fail(400, "too_many_ids", "At most 100 snapshots can be deleted at once");
+    const deleted: number[] = [];
+    const missing: number[] = [];
+    const blocked: number[] = [];
+    for (const id of [...new Set(ids)]) {
+      const save = saves.find((row) => row.id === id);
+      if (!save) {
+        missing.push(id);
+        continue;
+      }
+      if (demoOpenConflicts[id] !== undefined) {
+        blocked.push(id);
+        continue;
+      }
+      saves = saves.filter((row) => row.id !== id);
+      if (demoPrimary[save.gameId] === id) {
+        const next = { ...demoPrimary };
+        delete next[save.gameId];
+        demoPrimary = next;
+      }
+      const conflicts = { ...demoOpenConflicts };
+      delete conflicts[id];
+      demoOpenConflicts = conflicts;
+      deleted.push(id);
+    }
+    return clone({ deleted, missing, blocked });
+  },
+
+  async archiveSaves(token: string | null, ids: number[]): Promise<void> {
+    await latency();
+    currentUser(token);
+    if (ids.length === 0) fail(400, "missing_ids", "Choose at least one save");
+    if (ids.length > 50) fail(400, "too_many_ids", "At most 50 snapshots per archive");
+    for (const id of ids) {
+      if (!saves.some((row) => row.id === id)) fail(404, "save_not_found", "That save no longer exists");
+    }
   },
 
   async listNews(): Promise<NewsPost[]> {

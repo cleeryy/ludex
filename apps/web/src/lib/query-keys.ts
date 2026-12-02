@@ -139,7 +139,12 @@ export const qk = {
     forGame: (gameId: number) => key("stream-target", gameId),
   },
   saves: {
+    /** Every save list, per game and account-wide: one root to invalidate. */
+    root: ["saves"] as const,
     forGame: (gameId: number) => key("saves", gameId),
+    global: (scope: Record<string, string | number | null>) => key("saves", "global", scope),
+    /** Open conflicts across the account, for the filter badge (#393). */
+    conflicts: ["saves", "conflicts"] as const,
   },
   cloudSaveStatus: {
     root: ["cloud-save-status"] as const,

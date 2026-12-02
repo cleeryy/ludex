@@ -98,7 +98,11 @@ import type {
   RecoveryCodes,
   ResetPasswordResult,
   Role,
+  SaveDeleteReport,
   SaveSnapshot,
+  GlobalSavePage,
+  GlobalSavesQuery,
+  PromoteSaveResponse,
   ScanStatus,
   ServerAdminSettings,
   ServerConfig,
@@ -334,12 +338,21 @@ export async function probeHealth(
  * browser save. No request timeout: a backup or a save archive can legitimately
  * take minutes, and aborting it would truncate the file.
  */
-async function downloadFile(path: string, fallbackName: string): Promise<void> {
+async function downloadFile(
+  path: string,
+  fallbackName: string,
+  init?: { method?: "GET" | "POST"; body?: unknown },
+): Promise<void> {
   const token = tokenStore.get();
   let response: Response;
   try {
     response = await fetch(buildUrl(path), {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      method: init?.method ?? "GET",
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
     throw new ApiError(0, "network_error", t("Cannot reach the server. Check that it is running."));
@@ -1065,6 +1078,53 @@ export const api = {
       return;
     }
     await downloadFile(`/saves/${id}/download`, `ludex-save-${id}.zip`);
+  },
+
+  /**
+   * Account-wide save list (#393). Keyset pagination on `nextCursor`: the
+   * caller never derives a page number or a total from it.
+   */
+  listGlobalSaves(query: GlobalSavesQuery = {}): Promise<GlobalSavePage> {
+    if (USING_MOCKS) return mockApi.listGlobalSaves(tokenStore.get(), query);
+    return request<GlobalSavePage>("/saves", {
+      query: {
+        gameId: query.gameId ?? undefined,
+        q: query.q?.trim() || undefined,
+        source: query.source ?? undefined,
+        pinned: query.pinned === null || query.pinned === undefined ? undefined : String(query.pinned),
+        conflict: query.conflict ?? undefined,
+        sort: query.sort,
+        cursor: query.cursor ?? undefined,
+        limit: query.limit,
+      },
+    });
+  },
+
+  promoteSave(id: number, deviceId?: string | null): Promise<PromoteSaveResponse> {
+    if (USING_MOCKS) return mockApi.promoteSave(tokenStore.get(), id, deviceId);
+    return request<PromoteSaveResponse>(`/saves/${id}/promote`, {
+      method: "POST",
+      body: deviceId ? { deviceId } : {},
+    });
+  },
+
+  unpromoteSave(id: number): Promise<void> {
+    if (USING_MOCKS) return mockApi.unpromoteSave(tokenStore.get(), id);
+    return request<void>(`/saves/${id}/promote`, { method: "DELETE" });
+  },
+
+  deleteSaves(ids: number[]): Promise<SaveDeleteReport> {
+    if (USING_MOCKS) return mockApi.deleteSaves(tokenStore.get(), ids);
+    return request<SaveDeleteReport>("/saves/delete", { method: "POST", body: { ids } });
+  },
+
+  /** Batch archive: streams a zip of up to 50 snapshots. */
+  async archiveSaves(ids: number[]): Promise<void> {
+    if (USING_MOCKS) {
+      await mockApi.archiveSaves(tokenStore.get(), ids);
+      return;
+    }
+    await downloadFile("/saves/archive", "ludex-saves.zip", { method: "POST", body: { ids } });
   },
 
   /* collections */

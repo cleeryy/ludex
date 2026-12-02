@@ -30,6 +30,7 @@ import { HomeScreen } from "@/screens/home";
 import { LibraryScreen } from "@/screens/library";
 import { DownloadsScreen } from "@/screens/downloads";
 import { RemoteScreen } from "@/screens/remote";
+import { SavesScreen } from "@/screens/saves";
 import { GameDetailRoute } from "@/screens/game-detail";
 import { NewsScreen } from "@/screens/news";
 import { CollectionsScreen } from "@/screens/collections";
@@ -343,6 +344,7 @@ export function App() {
                 >
                   <Route index element={<HomeScreen />} />
                   <Route path="library" element={<LibraryScreen mode="library" />} />
+                  <Route path="saves" element={<SavesScreen />} />
                   <Route path="downloads" element={<DownloadsScreen />} />
                   <Route path="remote" element={<RemoteScreen />} />
                   <Route path="recent" element={<LibraryScreen mode="recent" />} />

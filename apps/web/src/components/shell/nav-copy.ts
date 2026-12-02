@@ -21,6 +21,8 @@ export function navLabel(destination: NavDestination): string {
       return t("Bookmarks");
     case "collections":
       return t("Collections");
+    case "saves":
+      return t("Saves");
     case "downloads":
       return t("Downloads");
     case "bigpicture":

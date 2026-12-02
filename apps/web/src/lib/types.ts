@@ -203,6 +203,53 @@ export interface SaveSnapshot {
   isPrimary?: boolean;
 }
 
+/**
+ * One row of the account-wide save list (`GET /api/saves`): the snapshot plus
+ * the game title and the per-game flags, so the manager needs one request.
+ */
+export interface GlobalSave extends SaveSnapshot {
+  gameTitle: string;
+  deviceLabel: string | null;
+  /** A sync would treat this snapshot as the current save of its game. */
+  isLatest: boolean;
+  isPrimary: boolean;
+  /** Set while an open conflict names this snapshot on either side. */
+  openConflictId: number | null;
+}
+
+/** One keyset page of `GET /api/saves`; `nextCursor` is opaque. */
+export interface GlobalSavePage {
+  items: GlobalSave[];
+  nextCursor: string | null;
+}
+
+export type GlobalSaveSort = "created_desc" | "created_asc" | "size_desc";
+
+export interface GlobalSavesQuery {
+  gameId?: number | null;
+  q?: string;
+  source?: "manual" | "auto" | null;
+  pinned?: boolean | null;
+  conflict?: "open" | "none" | null;
+  sort?: GlobalSaveSort;
+  cursor?: string | null;
+  limit?: number;
+}
+
+/** Result of `POST /api/saves/{id}/promote`. */
+export interface PromoteSaveResponse {
+  gameId: number;
+  snapshotId: number;
+  promotedAt: string;
+}
+
+/** Per-id outcome of `POST /api/saves/delete`. */
+export interface SaveDeleteReport {
+  deleted: number[];
+  missing: number[];
+  blocked: number[];
+}
+
 /** Effective automatic cloud-save state for one game (#108). */
 export type CloudSaveReason = "on" | "global_off" | "game_off";
 
