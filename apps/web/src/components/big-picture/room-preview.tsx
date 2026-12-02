@@ -32,7 +32,7 @@ export function RoomPreview({
     >
       <div className="relative flex h-[calc(var(--bp-u)*104)] items-end overflow-hidden bg-surface">
         <ArtPlate title={t("Preview")} artUrl={artUrl} className="absolute inset-0 h-full w-full" />
-        <div className="absolute inset-0 bp-stage-wash" />
+        <div className="absolute inset-0 bp-stage-scrim" />
         <div className="relative flex w-full flex-col gap-[calc(var(--bp-u)*6)] p-[calc(var(--bp-u)*12)]">
           <span className="h-[calc(var(--bp-u)*8)] w-[42%] rounded-full bg-ink/80" />
           <span className="h-[calc(var(--bp-u)*6)] w-[26%] rounded-full bg-ink-2/70" />

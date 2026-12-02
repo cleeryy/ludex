@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { formatBytes, formatMinutes, formatRating, formatYear, stateLabel } from "@/lib/format";
+import { formatBytes, formatMinutes, formatYear, stateLabel } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { qk } from "@/lib/query-keys";
 import type { ControllerProfile, GameDetail, GameSummary, InstalledGame } from "@/lib/types";
 import { ArtPlate, GameCover } from "@/components/art/cover";
+import { StageArt } from "@/components/art/stage-art";
 import { Glyph } from "@/components/big-picture/glyphs";
 import { useInputScope } from "@/components/console/input/input-provider";
 import { revealFocus } from "@/components/console/input/focus-scroll";
@@ -33,12 +34,16 @@ function tabLabel(tab: ConsoleGameTab): string {
 }
 
 /**
- * Console-native Game surface (`/console/game/:id`).
+ * Console-native Game surface (`/console/game/:id`) — 2026-12 art direction.
  *
- * Replaces any desktop `/game/:id` escape: displays cover, title, telemetry,
- * one primary Play/Install action, one secondary Manage action, and four
- * gamepad-navigable tabs (Overview · Saves · Artwork · Controller). `B` pops
- * back to the Library rail at the exact card index.
+ * The page opens on the game's own key art, full-bleed, with the title at
+ * poster scale, one fact line and the one action the install state allows.
+ * Below it a hairline tab index and flat sections: no card, no panel, no
+ * second header. The art is the page.
+ *
+ * The scroll and focus contract is unchanged (#audit 2026-12): the actions are
+ * the first stop, Down reaches the tab index, and Down again pages the surface
+ * to its floor so the bottom facts are reachable with a pad.
  */
 export function ConsoleGameSurface({
   game,
@@ -72,10 +77,10 @@ export function ConsoleGameSurface({
   const [actionIndex, setActionIndex] = useState(0);
 
   /**
-   * The page is taller than a 720p viewport, and the ring only ever
-   * visits two places on it. The scroller is the surface itself; a Down that
-   * has nowhere left to send the ring scrolls the page instead, which is how
-   * the bottom panel (Version / Size) becomes reachable without a wheel.
+   * The page is taller than a 720p viewport, and the ring only ever visits two
+   * places on it. The scroller is the surface itself; a Down that has nowhere
+   * left to send the ring scrolls the page instead, which is how the bottom
+   * facts become reachable without a wheel.
    */
   const pageRef = useRef<HTMLElement>(null);
 
@@ -85,13 +90,9 @@ export function ConsoleGameSurface({
     const max = Math.max(0, page.scrollHeight - page.clientHeight);
     const step = Math.max(1, Math.round(page.clientHeight * 0.5));
     page.scrollTop = Math.min(max, Math.max(0, page.scrollTop + direction * step));
-    // A step must never push the ring out of its band; the reveal pulls the
-    // page back to the edge the ring is allowed to reach.
     revealFocus(page.querySelector<HTMLElement>(FOCUS_MARK));
   };
 
-  // The ring moves through React state, not DOM focus, so nothing scrolls it
-  // into view by default. Every move reveals the marked control.
   useEffect(() => {
     revealFocus(pageRef.current?.querySelector<HTMLElement>(FOCUS_MARK) ?? null);
   }, [focusArea, actionIndex, tab]);
@@ -200,70 +201,39 @@ export function ConsoleGameSurface({
   });
 
   const year = formatYear(game.releaseDate);
-  const rating = formatRating(game.rating);
   const playtime = formatMinutes(game.minutesPlayed);
   const version = detail?.versions[0];
+  const fact = [
+    installed ? t("Installed") : stateLabel(game.state),
+    year,
+    game.genres[0] ?? null,
+    installed && playtime ? `${playtime} ${t("played")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <section
       ref={pageRef}
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-8"
+      className="bp-game relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
       aria-label={game.title}
       data-console-game={game.id}
     >
-      <div className="bp-stage relative shrink-0 border-b border-line pb-7 pt-8 bp-pad-x">
+      <header className="bp-game-hero">
         <div className="absolute inset-0">
-          <ArtPlate
+          <StageArt
             title={game.title}
             artUrl={detail?.backgroundUrl ?? game.backgroundUrl}
             fallbackUrls={[detail?.screenshots?.[0], game.coverUrl]}
-            className="h-full w-full"
           />
         </div>
-        <div className="absolute inset-0 bp-stage-wash" aria-hidden="true" />
+        <div className="bp-game-hero-scrim" aria-hidden="true" />
 
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end">
-          <div className="w-[calc(var(--bp-u)*210)] shrink-0">
-            <GameCover title={game.title} coverUrl={game.coverUrl} showType={false} />
-          </div>
-
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <h1 className="line-clamp-2 max-w-[20ch] text-bp-hero font-semibold leading-[1.02] tracking-[-0.02em] text-stage-ink">
-              {game.title}
-            </h1>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-bp-meta text-stage-ink-2">
-              {installed && (
-                <span className="inline-flex items-center gap-2 rounded-[var(--bp-radius-cover)] border border-sheen/15 bg-stage/75 px-3 py-0.5 text-stage-ok">
-                  <span className="bp-dot" data-tone="ok" aria-hidden="true" />
-                  <span>{t("Installed")}</span>
-                </span>
-              )}
-              {rating && (
-                <span className="rounded-[var(--bp-radius-cover)] border border-sheen/15 bg-stage/75 px-3 py-0.5 text-stage-ink">
-                  <span className="num">{rating}</span> / <span className="num">100</span>
-                </span>
-              )}
-              {year && <span className="num">{year}</span>}
-              <span>{stateLabel(game.state)}</span>
-              <span className="num">{formatBytes(game.totalSize)}</span>
-              {playtime && <span className="num">{playtime}</span>}
-            </div>
-
-            {game.genres.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">
-                {game.genres.slice(0, 4).map((genre) => (
-                  <span
-                    key={genre}
-                    className="rounded-[var(--bp-radius-cover)] border border-sheen/15 bg-stage/65 px-3 py-0.5 text-bp-meta text-stage-ink-2"
-                  >
-                    {genre}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="mt-2 flex flex-wrap items-center gap-3">
+        <div className="bp-game-hero-body bp-pad-x">
+          <div className="bp-game-copy">
+            <h1 className="bp-game-title text-stage-ink">{game.title}</h1>
+            <p className="bp-game-fact mt-4 text-stage-ink-2">{fact}</p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 disabled={offlineBlocked}
@@ -274,7 +244,7 @@ export function ConsoleGameSurface({
                 }}
                 onClick={onPrimary}
                 className={cn(
-                  "bp-button inline-flex min-h-[calc(var(--bp-u)*72)] items-center gap-3 rounded-[var(--bp-radius-object)] px-7 text-bp-body font-semibold",
+                  "bp-button inline-flex items-center gap-3 rounded-[var(--bp-radius-object)] px-8 text-bp-body font-semibold",
                   offlineBlocked
                     ? "cursor-not-allowed bg-surface-2 text-ink-3 opacity-60"
                     : "bg-signal text-on-signal",
@@ -297,10 +267,10 @@ export function ConsoleGameSurface({
                     }}
                     onClick={item.onClick}
                     className={cn(
-                      "bp-button inline-flex min-h-[calc(var(--bp-u)*72)] items-center gap-2.5 rounded-[var(--bp-radius-object)] border px-5 text-bp-body font-medium",
+                      "bp-button inline-flex items-center gap-2 rounded-[var(--bp-radius-object)] border px-6 text-bp-body font-medium transition-colors",
                       selected
-                        ? "border-signal bg-surface-2 text-ink"
-                        : "border-line-2 bg-surface text-ink-2",
+                        ? "border-signal bg-surface-2/70 text-ink"
+                        : "border-sheen/25 bg-stage/30 text-stage-ink-2",
                     )}
                   >
                     <span>{item.label}</span>
@@ -309,19 +279,15 @@ export function ConsoleGameSurface({
               })}
             </div>
             {offlineBlocked && (
-              <p className="text-bp-meta text-warn">
+              <p className="mt-3 text-bp-meta text-warn">
                 {t("Offline · Connect to the server to install.")}
               </p>
             )}
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="flex flex-col pt-5 bp-pad-x">
-      <nav
-        aria-label={t("Sections")}
-        className="flex flex-wrap gap-2 border-b border-line pb-3"
-      >
+      <nav className="bp-game-tabs bp-pad-x" aria-label={t("Sections")}>
         {TABS.map((entry) => {
           const active = tab === entry;
           return (
@@ -334,53 +300,48 @@ export function ConsoleGameSurface({
                 setFocusArea("tabs");
                 setTab(entry);
               }}
-              className={cn(
-                "relative rounded-[var(--bp-radius-object)] px-5 py-2.5 text-bp-body font-medium transition-colors",
-                active ? "bg-surface-2 text-ink" : "text-ink-3 hover:text-ink-2",
-              )}
+              className={cn("bp-tab shrink-0 px-1 pb-3 pt-4 text-bp-body font-medium", active && "text-ink")}
             >
               {tabLabel(entry)}
-              {active && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-4 bottom-0 h-[calc(var(--bp-u)*3)] bg-signal"
-                />
-              )}
             </button>
           );
         })}
       </nav>
 
-      <div className="mt-5 max-w-[980px] rounded-[var(--bp-radius-surface)] border border-line bg-surface p-6">
+      <div className="bp-game-body bp-pad-x">
         {tab === "overview" && (
-          <div className="flex flex-col gap-4">
-            <p className="text-bp-body leading-relaxed text-ink-2">
-              {detail?.description || t("No description available.")}
-            </p>
-            <dl className="grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
-              <div>
-                <dt className="text-bp-meta text-ink-3">{t("Version")}</dt>
-                <dd className="num mt-1 text-bp-body text-ink">{version?.version ?? "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-bp-meta text-ink-3">{t("Size")}</dt>
-                <dd className="num mt-1 text-bp-body text-ink">{formatBytes(version?.size ?? game.totalSize)}</dd>
-              </div>
-              <div>
-                <dt className="text-bp-meta text-ink-3">{t("Genres")}</dt>
-                <dd className="mt-1 text-bp-body text-ink">{game.genres.join(", ") || "—"}</dd>
-              </div>
-            </dl>
-            {installed?.installPath && (
-              <p className="border-t border-line pt-3 text-bp-meta text-ink-3">
-                {t("Install folder")}: <span className="num text-ink-2">{installed.installPath}</span>
+          <div className="grid gap-x-12 gap-y-8 pb-10 md:grid-cols-[minmax(0,62ch)_minmax(0,1fr)]">
+            <div className="flex flex-col gap-6">
+              <p className="text-bp-body leading-relaxed text-ink-2">
+                {detail?.description || t("No description available.")}
               </p>
-            )}
+              {installed?.installPath && (
+                <p className="text-bp-meta text-ink-3">
+                  {t("Install folder")}: <span className="num text-ink-2">{installed.installPath}</span>
+                </p>
+              )}
+            </div>
+            <dl className="grid w-full max-w-[calc(var(--bp-u)*760)] grid-cols-2 gap-x-10 gap-y-1 justify-self-start self-start">
+              {[
+                { label: t("Version"), value: version?.version ?? "—" },
+                { label: t("Size"), value: formatBytes(version?.size ?? game.totalSize) },
+                { label: t("Genres"), value: game.genres.join(", ") || "—" },
+                { label: t("Players"), value: String(game.maxPlayers ?? 1) },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className="flex flex-col gap-1 border-b border-line pb-2"
+                >
+                  <dt className="text-bp-meta text-ink-3">{row.label}</dt>
+                  <dd className="num text-bp-body leading-snug text-ink-2">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         )}
 
         {tab === "saves" && (
-          <div className="flex flex-col gap-3">
+          <div className="max-w-[70ch] pb-10">
             {!online ? (
               <p className="text-bp-body text-ink-2">
                 {t("Cloud saves require a connection to the server. Local saves remain on this device.")}
@@ -390,11 +351,11 @@ export function ConsoleGameSurface({
             ) : (savesQuery.data?.length ?? 0) === 0 ? (
               <p className="text-bp-body text-ink-2">{t("No cloud saves yet.")}</p>
             ) : (
-              <ul className="flex flex-col gap-2">
+              <ul className="flex flex-col">
                 {(savesQuery.data ?? []).slice(0, 6).map((save) => (
                   <li
                     key={save.id}
-                    className="flex items-center justify-between gap-4 border-b border-line py-2 last:border-0"
+                    className="flex items-center justify-between gap-4 border-b border-line py-3 last:border-0"
                   >
                     <span className="truncate text-bp-body text-ink">{save.label || save.fileName}</span>
                     <span className="num shrink-0 text-bp-meta text-ink-3">{formatBytes(save.size)}</span>
@@ -406,10 +367,12 @@ export function ConsoleGameSurface({
         )}
 
         {tab === "artwork" && (
-          <div className="flex flex-col gap-6">
-            <div className="grid gap-6 sm:grid-cols-[200px_1fr]">
-              <GameCover title={game.title} coverUrl={game.coverUrl} showType={false} />
-              <div className="flex flex-col justify-center gap-2">
+          <div className="flex flex-col gap-8 pb-10">
+            <div className="flex flex-wrap items-center gap-6">
+              <div className="w-[calc(var(--bp-u)*150)] shrink-0">
+                <GameCover title={game.title} coverUrl={game.coverUrl} showType={false} />
+              </div>
+              <div className="flex min-w-0 flex-col gap-2">
                 <p className="text-bp-title font-semibold text-ink">{game.title}</p>
                 <p className="text-bp-meta text-ink-2">
                   {game.coverUrl
@@ -419,7 +382,7 @@ export function ConsoleGameSurface({
               </div>
             </div>
             {(detail?.screenshots?.length ?? 0) > 0 && (
-              <div className="grid gap-4 border-t border-line pt-5 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 {detail!.screenshots
                   .filter((shot) => !shot.startsWith("demo://"))
                   .slice(0, 4)
@@ -437,24 +400,21 @@ export function ConsoleGameSurface({
         )}
 
         {tab === "controller" && (
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <p className="text-bp-title font-semibold text-ink">{profile.name}</p>
-                <p className="mt-1 text-bp-meta text-ink-2">{padFamilyName}</p>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenProfiles}
-                className="bp-button inline-flex min-h-[calc(var(--bp-u)*64)] items-center gap-2 rounded-[var(--bp-radius-object)] border border-line-2 bg-surface-2 px-5 text-bp-body font-medium text-ink"
-              >
-                <Glyph name="pad" className="size-[calc(var(--bp-u)*24)]" />
-                <span>{t("Controller profile")}</span>
-              </button>
+          <div className="flex flex-wrap items-center justify-between gap-6 pb-10">
+            <div>
+              <p className="text-bp-title font-semibold text-ink">{profile.name}</p>
+              <p className="mt-1 text-bp-meta text-ink-2">{padFamilyName}</p>
             </div>
+            <button
+              type="button"
+              onClick={onOpenProfiles}
+              className="bp-button inline-flex items-center gap-2 rounded-[var(--bp-radius-object)] border border-line-2 bg-surface-2 px-5 text-bp-body font-medium text-ink"
+            >
+              <Glyph name="pad" className="size-[calc(var(--bp-u)*24)]" />
+              <span>{t("Controller profile")}</span>
+            </button>
           </div>
         )}
-      </div>
       </div>
     </section>
   );

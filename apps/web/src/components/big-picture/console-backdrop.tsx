@@ -1,23 +1,28 @@
 import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArtPlate } from "@/components/art/cover";
+import { StageArt } from "@/components/art/stage-art";
 import { paintWallPlate, parseWallFilter, WALL_PLATE, type WallSize } from "@/lib/wall-plate";
 import type { ConsoleRoom, ConsoleWall } from "@/theme/console-room";
 
 /* --------------------------------------------------------------------------
-   The console wallpaper (#268), painted once (#270).
+   The console wallpaper (#268), painted once (#270), and the stage plate.
 
-   One fixed layer behind every chrome surface — and the only blurred layer in
-   the product. `artwork` paints the selected game's backdrop, blurred and
-   veiled; `solid` and `gradient` paint a token-only canvas and never decode an
-   image. The layer is decorative, never focusable, and never animates.
+   Two jobs, one layer:
 
-   The blur is *baked*: the live plate is drawn once into a 256×144 canvas with
-   the stylesheet's own blur and saturation, and the layer stretches that
-   texture to the TV. A live `filter: blur()` over a full-screen layer is
+   - **wall** paints the selected game's backdrop blurred and veiled, the
+     ambience behind Settings, Power and the List.
+   - **stage** and **browse** paint the same art sharp and full-bleed behind
+     Home and the Library, where the art *is* the screen: the plate changes
+     with the focused game, so the room answers to the selection.
+
+   The blurred wall is *baked*: the live plate is drawn once into a 256×144
+   canvas with the stylesheet's own blur and saturation, and the layer stretches
+   that texture to the TV. A live `filter: blur()` over a full-screen layer is
    re-rasterized every time anything moves above it, which is the whole rail
    budget on a software compositor (docs/console/PERFORMANCE.md); a baked plate
-   is a static bitmap the compositor blits. Engines that cannot blur a canvas
-   keep the live filter, which is exactly what shipped before.
+   is a static bitmap the compositor blits. The sharp plates are plain SVG: no
+   filter, no bake, one fade on change.
    -------------------------------------------------------------------------- */
 
 /**
@@ -26,6 +31,8 @@ import type { ConsoleRoom, ConsoleWall } from "@/theme/console-room";
  * the last thing that should compete with the cover the player is on.
  */
 const SETTLE_MS = 160;
+/** The sharp plates cut over in one focus beat, not a slow dissolve. */
+const ART_FADE_S = 0.12;
 
 interface WallArt {
   title: string;
@@ -81,24 +88,33 @@ export function ConsoleBackdrop({
   room,
   title,
   artUrl,
+  mode = "wall",
 }: {
   wall: ConsoleWall;
   room: ConsoleRoom;
   title: string;
   artUrl: string | null;
+  /** `stage`/`browse` paint the art sharp and full-bleed; `wall` keeps it veiled. */
+  mode?: "wall" | "stage" | "browse";
 }) {
-  // What the layer renders. It lags the selection by one settle.
+  const sharp = mode !== "wall";
+  // What the layer renders. It lags the selection by one settle on the wall;
+  // the sharp plates follow the ring immediately.
   const [settled, setSettled] = useState<WallArt>({ title, artUrl });
   const [bakedKey, setBakedKey] = useState<string | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (settled.title === title && settled.artUrl === artUrl) return;
-    const timer = window.setTimeout(() => setSettled({ title, artUrl }), SETTLE_MS);
+    const timer = window.setTimeout(
+      () => setSettled({ title, artUrl }),
+      sharp ? 0 : SETTLE_MS,
+    );
     return () => window.clearTimeout(timer);
-  }, [title, artUrl, settled]);
+  }, [title, artUrl, settled, sharp]);
 
   // Keyed by everything the plate depends on: a new game, a new room or a new
   // wall invalidates the bake, and the derived `baked` drops back to the live
@@ -134,24 +150,44 @@ export function ConsoleBackdrop({
   }, [key]);
 
   return (
-    <div className="bp-backdrop" data-console-backdrop={wall} aria-hidden="true">
-      {wall === "artwork" && (
-        <div
-          ref={layerRef}
-          className="bp-backdrop-art"
-          data-bp-wall={baked ? "baked" : "live"}
-        >
-          <canvas
-            ref={canvasRef}
-            className="bp-wall-plate"
-            width={WALL_PLATE.width}
-            height={WALL_PLATE.height}
-            data-bp-wall-plate="true"
-          />
-          <div ref={sourceRef} className="bp-wall-source">
-            <ArtPlate title={settled.title} artUrl={settled.artUrl} className="h-full w-full" />
+    <div
+      className="bp-backdrop"
+      data-console-backdrop={wall}
+      data-bp-art-mode={mode}
+      aria-hidden="true"
+    >
+      {sharp ? (
+        <AnimatePresence initial={false}>
+          <motion.div
+            key={`${settled.title}\u0000${settled.artUrl ?? ""}`}
+            className="bp-stage-plate"
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : ART_FADE_S, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <StageArt title={settled.title} artUrl={settled.artUrl} />
+          </motion.div>
+        </AnimatePresence>
+      ) : (
+        wall === "artwork" && (
+          <div
+            ref={layerRef}
+            className="bp-backdrop-art"
+            data-bp-wall={baked ? "baked" : "live"}
+          >
+            <canvas
+              ref={canvasRef}
+              className="bp-wall-plate"
+              width={WALL_PLATE.width}
+              height={WALL_PLATE.height}
+              data-bp-wall-plate="true"
+            />
+            <div ref={sourceRef} className="bp-wall-source">
+              <ArtPlate title={settled.title} artUrl={settled.artUrl} className="h-full w-full" />
+            </div>
           </div>
-        </div>
+        )
       )}
       <div className="bp-backdrop-wash" />
     </div>

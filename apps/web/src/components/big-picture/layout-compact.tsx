@@ -1,14 +1,12 @@
 import { type ComponentProps } from "react";
 import { motion } from "motion/react";
-import { ArtPlate } from "@/components/art/cover";
-import { Button } from "@/components/ui/controls";
 import { t } from "@/lib/i18n";
 import { useJob } from "@/state/downloads";
-import { BACKDROP_CUE, CARD_CUE, COPY_CUE, cardDelay, reveal } from "./entrance";
+import { CARD_CUE, COPY_CUE, cardDelay, reveal } from "./entrance";
 import { jobPercent, type BigPictureLayoutProps } from "./model";
 import { transitionOf } from "./motion";
 import { useChangeWitness } from "./use-change-witness";
-import { ActionRow, ListRow, MetaLine, ProgressLine, SelectedEyebrow, ShelfChips } from "./parts";
+import { ListRow, ProgressLine, factLine } from "./parts";
 
 /**
  * One live row (#267): the row subscribes to its own job, so a progress tick
@@ -22,24 +20,20 @@ function LiveListRow({ ...props }: Omit<ComponentProps<typeof ListRow>, "job" | 
 /**
  * List (#268) — the third composition, and the accessible one.
  *
- * Dense rows, one line of metadata, no index column and no second ring: the
- * selected row is a surface step plus a 3u signal bar on its leading edge. It
- * answers "show me the whole shelf as text" without becoming a desktop table:
- * the title stays 28u, the metadata 24u, and the stage header keeps the actions
- * in reach.
+ * Dense rows, one fact line, no index column: the selected row is a surface
+ * step plus the one ring. It answers "show me the whole shelf as text" without
+ * becoming a desktop table. The header states the focused game once, with the
+ * one action, and never draws a card.
  */
 export function CompactLayout({
   nav,
   reduceMotion,
   instant,
   settled,
-  detail,
   installed,
   job,
   percent,
   primary,
-  onOpenGame,
-  onOpenCollections,
 }: BigPictureLayoutProps) {
   const shelfChanged = useChangeWitness(nav.shelf?.id);
   const game = nav.selected;
@@ -52,51 +46,31 @@ export function CompactLayout({
   });
 
   return (
-    <>
-      <section className="bp-stage relative shrink-0 overflow-hidden border-b border-line">
-        <motion.div className="absolute inset-0" {...reveal(reduceMotion, BACKDROP_CUE)}>
-          <ArtPlate
-            title={game.title}
-            artUrl={detail?.backgroundUrl ?? game.backgroundUrl}
-            fallbackUrls={[detail?.screenshots?.[0], game.coverUrl]}
-            className="h-full w-full"
-          />
-        </motion.div>
-        <div className="absolute inset-0 bp-stage-wash" aria-hidden="true" />
+    <section className="bp-library flex min-h-0 flex-1 flex-col" aria-label={t("Library")}>
+      <motion.header className="bp-library-head bp-pad-x" {...reveal(reduceMotion, COPY_CUE)}>
+        <h1 className="min-w-0 max-w-[26ch] truncate text-bp-title font-semibold leading-none tracking-[-0.02em] text-stage-ink">
+          {game.title}
+        </h1>
+        {job ? (
+          <ProgressLine job={job} percent={percent} className="shrink-0" />
+        ) : (
+          <span className="hidden min-w-0 items-baseline gap-3 text-bp-meta text-stage-ink-2 sm:flex">
+            <span className="truncate">{factLine(game, installed.has(game.id))}</span>
+          </span>
+        )}
+        <span className="shrink-0" data-bp-action="true">
+          {primary}
+        </span>
+      </motion.header>
 
-        <motion.div
-          className="relative flex flex-wrap items-end gap-x-6 gap-y-2 py-4 bp-pad-x"
-          {...reveal(reduceMotion, COPY_CUE)}
-        >
-          <div className="flex min-w-0 flex-col gap-1">
-            <SelectedEyebrow game={game} />
-            <h1 className="line-clamp-1 max-w-[36ch] text-bp-title font-semibold leading-[1.05] tracking-[-0.02em] text-stage-ink">
-              {game.title}
-            </h1>
-            <MetaLine game={game} installed={installed.has(game.id)} />
-            {job && <ProgressLine job={job} percent={percent} />}
-          </div>
-          <ActionRow className="ms-auto">
-            <span data-bp-action="true">{primary}</span>
-            <span data-bp-action="true">
-              <Button variant="default" className="bp-button" onClick={() => onOpenGame(game.id)}>
-                {t("Details")}
-              </Button>
-            </span>
-          </ActionRow>
-        </motion.div>
-      </section>
-
-      <div className="shrink-0 pb-2 pt-3 bp-pad-x">
-        <ShelfChips nav={nav} onOpenCollections={onOpenCollections} />
-      </div>
-
-      <section
-        className="bp-content min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 bp-pad-x"
+      <motion.div
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 bp-pad-x"
         aria-label={t("Games")}
+        {...reveal(reduceMotion, { y: 8, delay: 0.04, duration: 0.28 })}
       >
         <motion.div
           key={nav.shelf?.id ?? "shelf"}
+          className="flex max-w-[calc(var(--bp-u)*1560)] flex-col"
           {...shelfFrame}
           initial={shelfChanged ? shelfFrame.initial : false}
         >
@@ -118,7 +92,7 @@ export function CompactLayout({
             </motion.div>
           ))}
         </motion.div>
-      </section>
-    </>
+      </motion.div>
+    </section>
   );
 }

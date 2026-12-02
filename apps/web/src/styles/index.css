@@ -130,7 +130,8 @@
    * console unit so a 4K panel gets 2× the type, not the same 9.5px label
    * inside a tile twice as tall.
    *
-   *   hero  56u  the selected game on the stage
+   *   stage 88u  the selected game's title on the hero card
+   *   hero  56u  a screen's own title (Game page, an app)
    *   title 34u  surface titles (Library, Settings, Power, sheets)
    *   body  28u  actions, rows, band labels, status bar
    *   meta  24u  secondary metadata: captions, eyebrows, counts, units
@@ -138,6 +139,7 @@
    * `components/big-picture/*` uses these through `text-bp-*`; the desktop
    * scale lives above as `--text-*` and is migrated screen by screen.
    */
+  --bp-text-stage: calc(var(--bp-u) * 88);
   --bp-text-hero: calc(var(--bp-u) * 56);
   --bp-text-title: calc(var(--bp-u) * 34);
   --bp-text-body: calc(var(--bp-u) * 28);
@@ -170,9 +172,20 @@
    * screenshot gate rightly flags. The row scrolls, so a whole count is enough.
    */
   --bp-rail-gap: calc(var(--bp-u) * 24);
-  --bp-rail-card: min(
-    calc((100vw - 2 * var(--bp-safe-x) - 5 * var(--bp-rail-gap)) / 6),
-    calc(29dvh * 2 / 3)
+
+  /*
+   * Stage geometry (2026-12 art direction). The hero is 52 vw of key art,
+   * capped by height so a 720p panel keeps the row; the covers beside it are
+   * 77 % of its height and are capped by what the safe band has left, so the
+   * second cover always ends inside the band at 1080p and past the panel edge
+   * at 720p — a peeking cover is decorative overflow, a half-painted one a
+   * violation.
+   */
+  --bp-hero-w: min(calc(var(--bp-u) * 1000), calc(58dvh * 16 / 9));
+  --bp-hero-h: calc(var(--bp-hero-w) * 9 / 16);
+  --bp-cover-w: min(
+    calc(var(--bp-u) * 290),
+    calc((100vw - 2 * var(--bp-safe-x) - var(--bp-hero-w) - 2 * var(--bp-rail-gap)) / 2)
   );
 }
 
@@ -190,21 +203,13 @@
   --r-lg: 0px;
 }
 
-/* Density changes how many covers the rail shows; it never changes type. */
+/* Density changes how tightly the covers sit; it never changes type. */
 .bp-root[data-console-density="compact"] {
   --bp-rail-gap: calc(var(--bp-u) * 18);
-  --bp-rail-card: min(
-    calc((100vw - 2 * var(--bp-safe-x) - 6 * var(--bp-rail-gap)) / 7),
-    calc(40dvh * 2 / 3)
-  );
 }
 
 .bp-root[data-console-density="dense"] {
   --bp-rail-gap: calc(var(--bp-u) * 12);
-  --bp-rail-card: min(
-    calc((100vw - 2 * var(--bp-safe-x) - 8 * var(--bp-rail-gap)) / 9),
-    calc(34dvh * 2 / 3)
-  );
 }
 
 /* Console corners (#333-aligned): 8/10/12/14u default, never above 24u. */
@@ -260,11 +265,8 @@
 /* A short panel (720p) spends its height on the stage, not on the covers. */
 @media (max-height: 820px) {
   .bp-root {
+    --bp-text-stage: calc(var(--bp-u) * 76);
     --bp-text-hero: calc(var(--bp-u) * 48);
-    --bp-rail-card: min(
-      calc((100vw - 2 * var(--bp-safe-x) - 5 * var(--bp-rail-gap)) / 6),
-      calc(28dvh * 2 / 3)
-    );
   }
 
   /* A 720p panel needs its rows more than a 180px preview of itself. */
@@ -640,22 +642,17 @@
   }
 
   /*
-   * Rail geometry (#218). Every horizontal Big Picture row scrolls its own
-   * overflow, so a selected tile that scales, lifts or wears the cover ring is
-   * clipped by the scroller at the first and last card. One shared gutter, one
-   * shared block padding, and a negative inline margin that keeps the first
-   * cover exactly on the `bp-pad-x` edge: the gutter the ring needs lives in
-   * the page margin, not in the content.
+   * Rail geometry (#218). Every horizontal row scrolls its own overflow, so a
+   * selected tile that wears the cover ring is clipped by the scroller at the
+   * first and last card. One shared gutter and a negative inline margin keep
+   * the first cover exactly on the `bp-pad-x` edge: the gutter the ring needs
+   * lives in the page margin, not in the content. Block padding is owned by
+   * the unlayered `.bp-rail` rule below.
    */
   .bp-rail {
-    /* The rail bleeds to the panel edge (its clip box is the panel, less any
-       scrollbar), so a peeking cover is decorative overflow. */
     --bp-rail-gutter: var(--bp-safe-x);
-    --bp-rail-top: calc(var(--bp-u) * 28);
-    --bp-rail-bottom: calc(var(--bp-u) * 12);
     margin-inline: calc(-1 * var(--bp-rail-gutter));
     padding-inline: var(--bp-rail-gutter);
-    padding-block: var(--bp-rail-top) var(--bp-rail-bottom);
     scroll-padding-inline: var(--bp-rail-gutter);
   }
 
@@ -1196,6 +1193,12 @@
   padding-block-end: var(--bp-safe-y);
 }
 
+/* The status line sits in the safe band: the top gutter is the 5 % a TV may
+   crop, so the monogram and the clock never enter it. */
+.bp-root [data-bp-safe-top="true"] {
+  padding-block-start: var(--bp-safe-y);
+}
+
 /* Structural chrome: the bar and the band. Opaque, one hairline, no blur. */
 .bp-chrome {
   background: var(--bp-material-chrome);
@@ -1349,6 +1352,52 @@
   display: none;
 }
 
+/*
+ * The sharp plates (2026-12 art direction). Home and the Library paint the
+ * selected game's key art full-bleed instead of a veiled blur: the room is the
+ * game, and moving the ring repaints the room.
+ */
+.bp-stage-plate {
+  position: absolute;
+  inset: 0;
+  will-change: opacity;
+  contain: paint;
+}
+
+/* Home: the art keeps its colour through the middle; the chrome bands are the
+   only thing washed, so the row reads while the top and bottom edges settle. */
+.bp-backdrop[data-bp-art-mode="stage"] .bp-backdrop-wash {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--stage) 78%, transparent) 0%,
+      transparent 18%,
+      transparent 66%,
+      color-mix(in oklab, var(--stage) 92%, transparent) 100%
+    ),
+    radial-gradient(
+      132% 104% at 50% 44%,
+      transparent 44%,
+      color-mix(in oklab, var(--stage) 72%, transparent) 100%
+    );
+}
+
+/* The Library: the wall needs its field back, so the veil is even and deep. */
+.bp-backdrop[data-bp-art-mode="browse"] .bp-backdrop-wash {
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--stage) 62%, transparent) 0%,
+      color-mix(in oklab, var(--stage) 80%, transparent) 54%,
+      color-mix(in oklab, var(--stage) 94%, transparent) 100%
+    ),
+    radial-gradient(
+      120% 90% at 50% 40%,
+      color-mix(in oklab, var(--stage) 30%, transparent) 0%,
+      color-mix(in oklab, var(--stage) 80%, transparent) 100%
+    );
+}
+
 .bp-backdrop-wash {
   position: absolute;
   inset: 0;
@@ -1409,75 +1458,335 @@
 /* -------------------------------- the rail --------------------------------- */
 
 /*
- * The rail scrolls under the page gutter, so a lifted cover never clips. The
- * card is sized by the room (6 visible at comfortable density) and the caption
- * sits under the selected cover only.
+ * The rail scrolls under the page gutter, so a lifted cover never clips. Its
+ * items are sized by the room (see `--bp-cover-w`), the selected game is the
+ * hero card that opens the row, and nothing else carries a caption: the plate
+ * is the title.
+ *
+ * Alignment is `start`, not `center` (navigation.ts): the hero is anchored on
+ * the safe margin and the covers travel under it, which is what keeps the
+ * composition still while the ring moves.
  */
 .bp-rail {
   --bp-rail-gutter: var(--bp-safe-x);
   display: flex;
+  align-items: center;
   gap: var(--bp-rail-gap);
   margin-inline: calc(-1 * var(--bp-rail-gutter));
   padding-inline: var(--bp-rail-gutter);
-  padding-block: calc(var(--bp-u) * 18) calc(var(--bp-u) * 10);
   scroll-padding-inline: var(--bp-rail-gutter);
   overflow-x: auto;
+  overflow-y: hidden;
   overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
 }
 
-.bp-rail-card {
-  width: var(--bp-rail-card);
-  flex: none;
-}
-
-/*
- * Home is watched, not browsed: the selected card lifts, the ring says which
- * one it is. The 1.03 scale is gone — it pushed the first cover ~3 px outside
- * the 5 % overscan band (audit H3) and made Home read like a carousel.
- */
-.bp-rail-card[aria-current="true"] {
+/* A revealed card lifts on focus: vertical only, so nothing leaves the band. */
+.bp-plate-selected {
   transform: translate3d(0, calc(var(--bp-u) * -4), 0);
 }
 
-.bp-grid {
-  --bp-rail-gutter: calc(var(--bp-u) * 40);
-  scroll-padding-inline: var(--bp-rail-gutter);
-  scroll-padding-block: calc(var(--bp-u) * 16);
+.bp-plate,
+.bp-plate-selected {
+  border-radius: var(--bp-radius-cover);
 }
 
-/* -------------------------------- the band --------------------------------- */
-
-/*
- * There is no destination band any more (2026-12 redesign). Global
- * destinations live in the system menu, opened by one button; the bottom of
- * the screen belongs to the legend. The token below is the strip height the
- * notice and the volume OSD sit above.
- */
 /* ------------------------------- the stage --------------------------------- */
 
-/* One lit object: the selected game's art, washed so the title reads at 7:1. */
+/* The stage is one row in the room; the art behind it comes from the backdrop. */
 .bp-stage {
   position: relative;
   overflow: hidden;
 }
 
-.bp-stage-wash {
+.bp-stage-row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  align-items: center;
+}
+
+/*
+ * The hero card (#268, 2026-12 art direction): the selected game's key art at
+ * 16:9, the title on it at poster scale, one fact and the one action. Geometry
+ * is set in `--bp-u` and capped by height so a 720p panel spends its height on
+ * the row, not on empty frame. It floats an inch above the wall — one soft
+ * shadow, the only one in Console, because the art behind it is the same art.
+ */
+.bp-hero-card {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: var(--bp-hero-w);
+  height: var(--bp-hero-h);
+  overflow: hidden;
+  border-radius: var(--bp-radius-surface);
+  isolation: isolate;
+  box-shadow: 0 calc(var(--bp-u) * 40) calc(var(--bp-u) * 120) calc(var(--bp-u) * -50)
+    color-mix(in oklab, var(--shadow) 90%, transparent);
+  transition:
+    width var(--dur-1) var(--ease-out),
+    height var(--dur-1) var(--ease-out);
+}
+
+.bp-hero-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 1px solid color-mix(in oklab, var(--sheen) 14%, transparent);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* The card's art is the cover at 16:9: a second drawing, not a second crop of
+   the wall, so the screen never repeats the same shape twice. */
+.bp-hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.bp-hero-art .cover {
+  height: 100%;
+  border-radius: 0;
+}
+
+/* Copy lives on the art, so the art is washed where the copy sits — and only
+   there. The top of the plate keeps its full colour. */
+.bp-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    5deg,
+    color-mix(in oklab, var(--stage) 90%, transparent) 0%,
+    color-mix(in oklab, var(--stage) 58%, transparent) 26%,
+    transparent 52%
+  );
+}
+
+.bp-hero-body {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: calc(var(--bp-u) * 40);
+  padding: calc(var(--bp-u) * 48);
+}
+
+.bp-hero-copy {
+  display: flex;
+  min-width: 0;
+  max-width: 78%;
+  flex-direction: column;
+}
+
+.bp-hero-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: var(--bp-text-stage);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  text-shadow: 0 calc(var(--bp-u) * 2) calc(var(--bp-u) * 18)
+    color-mix(in oklab, var(--stage) 55%, transparent);
+}
+
+.bp-hero-fact {
+  font-size: var(--bp-text-body);
+  line-height: 1.25;
+}
+
+.bp-hero-action {
+  display: flex;
+  flex: none;
+  padding-bottom: calc(var(--bp-u) * 6);
+}
+
+.bp-hero-action .bp-button {
+  height: calc(var(--bp-u) * 76);
+  font-size: var(--bp-text-body);
+  padding-inline: calc(var(--bp-u) * 30);
+}
+
+/* The print pass on every plate: grain and a vignette, both static. */
+.bp-stage-grain,
+.bp-stage-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bp-stage-grain {
+  z-index: 1;
+  opacity: 0.5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opts=''/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+  mix-blend-mode: overlay;
+}
+
+.bp-stage-vignette {
+  z-index: 2;
+  background: radial-gradient(
+    120% 96% at 50% 46%,
+    transparent 52%,
+    color-mix(in oklab, var(--stage) 62%, transparent) 100%
+  );
+}
+
+/* The cover beside the hero: the row's rhythm, never a caption. */
+.bp-cover-card {
+  display: block;
+  width: var(--bp-cover-w);
+}
+
+.bp-cover-slot {
+  flex: none;
+}
+
+/* A live install keeps a small dot on the cover, not a badge. */
+.bp-cover-flag {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: calc(var(--bp-u) * 10);
+  inset-inline-start: calc(var(--bp-u) * 10);
+  width: calc(var(--bp-u) * 10);
+  height: calc(var(--bp-u) * 10);
+  border-radius: 999px;
+  background: var(--bp-ring-color);
+  box-shadow: 0 0 0 calc(var(--bp-u) * 3) color-mix(in oklab, var(--stage) 70%, transparent);
+}
+
+/* A shelf name is an index line, not a tab: the active one keeps a rule. */
+.bp-shelf-tab {
+  min-height: calc(var(--bp-u) * 36);
+  font-size: var(--bp-text-meta);
+  border-bottom: 2px solid transparent;
+  transition:
+    color var(--dur-1) var(--ease),
+    border-color var(--dur-1) var(--ease);
+}
+
+.bp-shelf-tab[aria-pressed="true"] {
+  border-bottom-color: var(--signal);
+}
+
+/* ------------------------------- the game ---------------------------------- */
+
+/* The game page opens on its own art, full-bleed, and then gets out of the way. */
+.bp-game-hero {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  min-height: calc(var(--bp-u) * 500);
+}
+
+.bp-stage-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    2deg,
+    color-mix(in oklab, var(--stage) 94%, transparent) 0%,
+    color-mix(in oklab, var(--stage) 74%, transparent) 34%,
+    color-mix(in oklab, var(--stage) 12%, transparent) 74%,
+    transparent 100%
+  );
+}
+
+.bp-game-hero-scrim {
   position: absolute;
   inset: 0;
   background:
     linear-gradient(
-      90deg,
-      color-mix(in oklab, var(--stage) 94%, transparent) 0%,
-      color-mix(in oklab, var(--stage) 80%, transparent) 38%,
-      color-mix(in oklab, var(--stage) 30%, transparent) 70%,
-      color-mix(in oklab, var(--stage) 8%, transparent) 100%
-    ),
-    linear-gradient(
-      0deg,
+      3deg,
       var(--bg-deep) 0%,
-      color-mix(in oklab, var(--stage) 65%, transparent) 22%,
-      transparent 58%
+      color-mix(in oklab, var(--stage) 86%, transparent) 34%,
+      color-mix(in oklab, var(--stage) 22%, transparent) 72%,
+      color-mix(in oklab, var(--stage) 30%, transparent) 100%
     );
+}
+
+.bp-game-hero-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-height: calc(var(--bp-u) * 500);
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-block: calc(var(--bp-u) * 40) calc(var(--bp-u) * 36);
+}
+
+.bp-game-copy {
+  max-width: min(100%, calc(var(--bp-u) * 1200));
+}
+
+.bp-game-title {
+  font-size: var(--bp-text-hero);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.bp-game-fact {
+  font-size: var(--bp-text-body);
+}
+
+/* Tabs are an index: a hairline under the row, one signal rule under the word. */
+.bp-game-tabs {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: calc(var(--bp-u) * 32);
+  border-bottom: 1px solid var(--line);
+}
+
+.bp-game-body {
+  padding-block: calc(var(--bp-u) * 28) calc(var(--bp-u) * 36);
+}
+
+/* ------------------------------ the library -------------------------------- */
+
+.bp-library {
+  position: relative;
+}
+
+.bp-library-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--bp-u) * 24);
+  padding-block: calc(var(--bp-u) * 2) calc(var(--bp-u) * 12);
+}
+
+.bp-library .bp-grid {
+  position: relative;
+  z-index: 1;
+  /* The wall fades into the room at its fold instead of being cut by the
+     legend: browsing a shelf should not show a sliced poster. */
+  mask-image: linear-gradient(to bottom, black 0, black calc(100% - 64px), transparent 100%);
+}
+
+/* A list row is an index line: the plate carries the ring, the row stays flat. */
+[data-bp-row] [data-bp-ring="true"] {
+  border-radius: var(--bp-radius-cover);
+}
+
+/* The selected plate zooms inside its own bounds: no scale on the box, so the
+   first and last card never enter the overscan band. */
+.bp-plate-selected .cover > img,
+.bp-plate-selected .cover > svg {
+  transform: scale(1.04);
+  transition: transform var(--dur-2) var(--ease-out);
 }
 
 /* ------------------------------- controls ---------------------------------- */
@@ -1500,6 +1809,10 @@
 .bp-root .bp-button svg {
   width: calc(var(--bp-u) * 22);
   height: calc(var(--bp-u) * 22);
+}
+
+.bp-root .cover::after {
+  border-color: color-mix(in oklab, var(--sheen) 16%, transparent);
 }
 
 .bp-root .kbd {

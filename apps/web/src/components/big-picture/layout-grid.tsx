@@ -1,21 +1,23 @@
 import { motion } from "motion/react";
-import { ArtPlate, GameCover } from "@/components/art/cover";
-import { Button } from "@/components/ui/controls";
-import { formatYear } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { BACKDROP_CUE, CARD_CUE, COPY_CUE, HERO_CUE, cardDelay, reveal } from "./entrance";
+import { CARD_CUE, COPY_CUE, cardDelay, reveal } from "./entrance";
 import type { BigPictureLayoutProps } from "./model";
 import { transitionOf } from "./motion";
 import { useChangeWitness } from "./use-change-witness";
-import { ActionRow, GridCard, MetaLine, ProgressLine, SelectedEyebrow, ShelfChips } from "./parts";
+import { GridCard, ProgressLine, factLine } from "./parts";
 
 /**
- * Wall (#268) — the library as plates.
+ * Wall (#268, 2026-12 art direction) — the Library.
  *
- * A shorter stage keeps the selected game's title and its one primary action in
- * reach while the grid below shows many more covers than a rail can. Chips sit
- * between the two, because they filter the wall. Columns come from
- * `gridColumns(width)`, the same number the keyboard uses for its row step.
+ * The library is a wall of plates, not a page: the shelf names are a quiet text
+ * index at the top, the focused game is stated in one line with its one action,
+ * and everything else is art. The selected game's key art is the room behind
+ * the wall (`ConsoleBackdrop`, mode `browse`), so browsing repaints the screen
+ * instead of scrolling a header away.
+ *
+ * The grid keeps the plate count from `gridColumns(width)` — the keyboard's own
+ * row step — and the header stays a header, not a hero: no card, no border, no
+ * chip row.
  */
 export function GridLayout({
   nav,
@@ -23,13 +25,10 @@ export function GridLayout({
   reduceMotion,
   instant,
   settled,
-  detail,
   installed,
   job,
   percent,
   primary,
-  onOpenGame,
-  onOpenCollections,
 }: BigPictureLayoutProps) {
   const shelfChanged = useChangeWitness(nav.shelf?.id);
   const game = nav.selected;
@@ -42,62 +41,34 @@ export function GridLayout({
   });
 
   return (
-    <>
-      <section className="bp-stage relative shrink-0 overflow-hidden border-b border-line">
-        <motion.div className="absolute inset-0" {...reveal(reduceMotion, BACKDROP_CUE)}>
-          <ArtPlate
-            title={game.title}
-            artUrl={detail?.backgroundUrl ?? game.backgroundUrl}
-            fallbackUrls={[detail?.screenshots?.[0], game.coverUrl]}
-            className="h-full w-full"
-          />
-        </motion.div>
-        <div className="absolute inset-0 bp-stage-wash" aria-hidden="true" />
+    <section className="bp-library flex min-h-0 flex-1 flex-col" aria-label={t("Library")}>
+      <motion.header
+        className="bp-library-head bp-pad-x"
+        {...reveal(reduceMotion, COPY_CUE)}
+      >
+        <h1 className="min-w-0 max-w-[26ch] truncate text-bp-title font-semibold leading-none tracking-[-0.02em] text-stage-ink">
+          {game.title}
+        </h1>
+        {job ? (
+          <ProgressLine job={job} percent={percent} className="shrink-0" />
+        ) : (
+          <span className="hidden min-w-0 items-baseline gap-3 text-bp-meta text-stage-ink-2 sm:flex">
+            <span className="truncate">{factLine(game, installed.has(game.id))}</span>
+          </span>
+        )}
+        <span className="shrink-0" data-bp-action="true">
+          {primary}
+        </span>
+      </motion.header>
 
-        <div className="relative flex items-end gap-6 py-5 bp-pad-x">
-          <motion.div
-            className="w-[calc(var(--bp-u)*92)] shrink-0"
-            {...reveal(reduceMotion, HERO_CUE)}
-          >
-            <GameCover
-              title={game.title}
-              coverUrl={game.coverUrl}
-              index={game.id}
-              year={formatYear(game.releaseDate)}
-              genre={game.genres[0]}
-            />
-          </motion.div>
-
-          <motion.div className="flex min-w-0 flex-1 flex-col gap-2" {...reveal(reduceMotion, COPY_CUE)}>
-            <SelectedEyebrow game={game} />
-            <h1 className="line-clamp-1 max-w-[30ch] text-bp-title font-semibold leading-[1.05] tracking-[-0.02em] text-stage-ink">
-              {game.title}
-            </h1>
-            <MetaLine game={game} installed={installed.has(game.id)} />
-            {job && <ProgressLine job={job} percent={percent} />}
-            <ActionRow className="mt-1">
-              <span data-bp-action="true">{primary}</span>
-              <span data-bp-action="true">
-                <Button variant="default" className="bp-button" onClick={() => onOpenGame(game.id)}>
-                  {t("Details")}
-                </Button>
-              </span>
-            </ActionRow>
-          </motion.div>
-        </div>
-      </section>
-
-      <div className="shrink-0 px-0 pb-2 pt-3 bp-pad-x">
-        <ShelfChips nav={nav} onOpenCollections={onOpenCollections} />
-      </div>
-
-      <section
-        className="bp-content bp-grid min-h-0 flex-1 overflow-y-auto overscroll-contain pb-6 pt-1 bp-pad-x"
+      <motion.div
+        className="bp-grid min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4 bp-pad-x"
         aria-label={t("Games")}
+        {...reveal(reduceMotion, { y: 8, delay: 0.04, duration: 0.28 })}
       >
         <motion.div
           key={nav.shelf?.id ?? "shelf"}
-          className="grid gap-4"
+          className="grid gap-x-4 gap-y-6"
           style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
           {...shelfFrame}
           initial={shelfChanged ? shelfFrame.initial : false}
@@ -112,16 +83,11 @@ export function GridLayout({
                 settled,
               })}
             >
-              <GridCard
-                game={entry}
-                position={position}
-                selected={position === nav.index}
-                nav={nav}
-              />
+              <GridCard game={entry} position={position} selected={position === nav.index} nav={nav} />
             </motion.div>
           ))}
         </motion.div>
-      </section>
-    </>
+      </motion.div>
+    </section>
   );
 }

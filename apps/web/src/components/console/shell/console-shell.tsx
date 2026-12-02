@@ -99,7 +99,7 @@ import { extractArtworkAccent } from "@/theme/artwork-accent";
 import { BUILTIN_THEMES } from "@/theme/registry";
 import type { BigPictureLayoutProps } from "@/components/big-picture/model";
 import { useBigPictureNavigation, type BigPictureShelf } from "@/components/big-picture/navigation";
-import { BigPictureFooter } from "@/components/big-picture/parts";
+import { BigPictureFooter, ShelfTabs } from "@/components/big-picture/parts";
 import { systemMenuItems } from "@/components/big-picture/overlays";
 import { ConsoleDialogs } from "@/components/console/surfaces/console-dialogs";
 import { ConsoleOverlays } from "@/components/console/surfaces/console-overlays";
@@ -2069,6 +2069,20 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // One legend at a time: a sheet owns the strip while it is open, and the
   // launch plate owns the screen.
   const footerVisible = !overlay && !pendingPower && !launchPlate;
+  // Where the player is, stated once, in the status line. The layouts never
+  // print a second header of their own.
+  // The status line states where you are: the shelf on Home, the shelf index on
+  // the Library, nothing where the screen prints its own title (an app, a game).
+  const surfaceLabel = gameSurfaceTarget || level.kind === "app"
+    ? null
+    : layout === "shelf"
+      ? (nav.shelf?.label ?? t("Library"))
+      : (
+          <ShelfTabs
+            nav={nav}
+            onOpenCollections={() => openOverlay("collections")}
+          />
+        );
 
   return (
     <div
@@ -2084,13 +2098,21 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
           options={consoleInputOptions}
         />
       )}
-      <div className="arc-stripe relative z-20" aria-hidden="true" />
       <div className="grain" aria-hidden="true" />
       <ConsoleBackdrop
         wall={room.wall}
         room={room.room}
         title={selected?.title ?? ""}
         artUrl={backdropArt}
+        mode={
+          // The sharp plates are the artwork wall's answer; a room that chose
+          // solid or gradient keeps its own canvas.
+          room.wall !== "artwork" || gameSurfaceTarget || level.kind === "app"
+            ? "wall"
+            : layout === "shelf"
+              ? "stage"
+              : "browse"
+        }
       />
 
       <SystemBar
@@ -2100,6 +2122,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         padCharging={padBattery?.charging ?? false}
         refreshing={!isPending && isFetching}
         unreadNotifications={unreadNotifications}
+        label={surfaceLabel}
         onOpenNotifications={() => openOverlay("notifications")}
         onOpenMenu={() => openOverlay("menu")}
       />

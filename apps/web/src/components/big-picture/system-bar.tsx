@@ -12,16 +12,16 @@ import { Glyph } from "./glyphs";
 import { BOOT_DELAY, BOOT_DURATION } from "./motion";
 
 /* --------------------------------------------------------------------------
-   The console status strip (2026-12 redesign).
+   The console status line (2026-12 art direction).
 
-   Big Picture's top strip is not a navigation bar: it is status and utilities,
-   drawn over the content, and it never takes the focus ring. So this bar carries
-   the monogram, a quiet working state, the queue, the network, the pad battery,
-   the clock and the account badge — and nothing else.
+   It is not a bar. There is no background, no border and no full-width band:
+   the monogram and where you are sit on the leading edge, the machine's state
+   on the trailing edge, and the art runs under both. A console states itself
+   in a line of type, not in a header.
 
-   What is deliberately absent: the wordmark (a second brand mark in the same
-   corner), the server label / IP, "Console mode", the pad family and profile
-   name, the version. The shell shows state, not plumbing.
+   What the line carries: the monogram (the pointer path to the system menu),
+   the name of the surface, a quiet working state, the queue, the network, the
+   pad battery, the clock and the account badge. Nothing else.
    -------------------------------------------------------------------------- */
 
 export interface SystemBarProps {
@@ -33,8 +33,10 @@ export interface SystemBarProps {
   downloadsPercent?: number | null;
   refreshing: boolean;
   unreadNotifications?: number;
+  /** Where you are, or the shelf index on the Library. */
+  label?: React.ReactNode;
   onOpenNotifications?: () => void;
-  /** Pointer path to the system menu; the strip itself never takes the ring. */
+  /** Pointer path to the system menu; the line itself never takes the ring. */
   onOpenMenu?: () => void;
 }
 
@@ -74,15 +76,12 @@ function Slot({
   title?: string;
 }) {
   return (
-    <div
+    <span
       title={title}
-      className={cn(
-        "flex min-w-0 shrink-0 items-center gap-2 px-3 text-bp-meta text-ink-3",
-        className,
-      )}
+      className={cn("flex min-w-0 shrink-0 items-center gap-2 text-bp-meta text-ink-3", className)}
     >
       {children}
-    </div>
+    </span>
   );
 }
 
@@ -95,6 +94,7 @@ export function SystemBar({
   downloadsPercent: downloadsPercentProp,
   refreshing,
   unreadNotifications = 0,
+  label,
   onOpenNotifications,
   onOpenMenu,
 }: SystemBarProps) {
@@ -103,7 +103,7 @@ export function SystemBar({
   const name = user?.username ?? null;
   const reduceMotion = useReducedMotion();
   // #267: the bar subscribes to the two numbers it prints instead of receiving
-  // them from the shell. A progress tick repaints this strip only, never the
+  // them from the shell. A progress tick repaints this line only, never the
   // rail, the stage or the overlays.
   const liveCount = useActiveCount();
   const liveSummary = useQueueSummary();
@@ -113,11 +113,11 @@ export function SystemBar({
   return (
     <motion.header
       aria-label={t("Status")}
-      data-bp-bleed-top="true"
-      className="relative z-20 flex shrink-0 items-stretch overflow-hidden border-b bp-chrome bp-pad-x"
+      data-bp-safe-top="true"
+      className="relative z-20 flex shrink-0 items-center gap-5 pb-3 pt-3 bp-pad-x"
       {...reveal(reduceMotion, { y: 6, delay: BOOT_DELAY.bar, duration: BOOT_DURATION })}
     >
-      <div className="flex min-w-0 shrink items-center gap-3">
+      <div className="flex min-w-0 shrink items-baseline gap-4">
         {onOpenMenu ? (
           <button
             type="button"
@@ -125,22 +125,27 @@ export function SystemBar({
             onClick={onOpenMenu}
             aria-label={t("Menu")}
             title={t("Menu")}
-            className="flex items-center text-ink transition-opacity hover:opacity-80"
+            className="self-center text-ink transition-opacity hover:opacity-80"
           >
-            <Monogram size={28} className="h-[calc(var(--bp-u)*28)] w-auto" />
+            <Monogram size={26} className="h-[calc(var(--bp-u)*26)] w-auto" />
           </button>
         ) : (
-          <Monogram size={28} className="h-[calc(var(--bp-u)*28)] w-auto text-ink" />
+          <Monogram size={26} className="h-[calc(var(--bp-u)*26)] w-auto text-ink" />
+        )}
+        {label && (
+          <span className="flex min-w-0 items-center gap-5 text-bp-body text-stage-ink-2" data-bp-context>
+            {label}
+          </span>
         )}
         {refreshing && (
-          <span role="status" className="flex items-center gap-1.5 text-bp-meta text-ink-3">
+          <span role="status" className="flex items-center gap-2 text-bp-meta text-ink-3">
             <span className="bp-dot animate-pulse motion-reduce:animate-none" aria-hidden="true" />
             <span className="truncate">{t("Refreshing")}</span>
           </span>
         )}
       </div>
 
-      <div className="ms-auto flex min-w-0 shrink-0 items-stretch divide-x divide-line">
+      <div className="ms-auto flex min-w-0 shrink-0 items-center gap-5">
         {downloads > 0 && (
           <Slot className="hidden sm:flex" title={t("{count} downloading", { count: downloads })}>
             <Glyph name="downloads" className="size-[calc(var(--bp-u)*20)] text-signal-text" />
@@ -188,14 +193,14 @@ export function SystemBar({
                 className="flex min-w-0 items-center text-start text-ink-2 transition-colors hover:text-ink"
               >
                 <span className="relative shrink-0">
-                  <UserAvatar name={name} src={user?.avatarUrl} size={22} />
+                  <UserAvatar name={name} src={user?.avatarUrl} size={26} />
                   {unreadNotifications > 0 && (
                     <span className="bp-dot absolute -end-1 -top-1" aria-hidden="true" />
                   )}
                 </span>
               </button>
             ) : (
-              <UserAvatar name={name} src={user?.avatarUrl} size={22} />
+              <UserAvatar name={name} src={user?.avatarUrl} size={26} />
             )}
           </Slot>
         )}

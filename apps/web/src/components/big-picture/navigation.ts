@@ -54,8 +54,12 @@ export interface BigPictureNavigation {
   selected: GameSummary | undefined;
   /** Travel sign of the last shelf jump, for the shared shelf transition. */
   shelfDirection: 1 | -1;
-  /** Registers a card in the active layout; positions are per shelf. */
-  cardRef: (position: number) => (element: HTMLButtonElement | null) => void;
+  /**
+   * Registers a card in the active layout; positions are per shelf. A card is
+   * an element, not necessarily a button: on Home the selected slot is the hero
+   * plate, an article that carries its own action.
+   */
+  cardRef: (position: number) => (element: HTMLElement | null) => void;
   setIndex: (index: number) => void;
   switchShelf: (delta: number) => void;
   /** Jumps to a shelf by slot, for the tabs a mouse can click. */
@@ -107,7 +111,7 @@ export function useBigPictureNavigation({
   const index = clampIndex(rawIndex, games.length);
   const selected = games[index];
 
-  const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const cardRefs = useRef<Array<HTMLElement | null>>([]);
   const selectedIdRef = useRef<number | null>(null);
   const indexRef = useRef(index);
   indexRef.current = index;
@@ -218,13 +222,15 @@ export function useBigPictureNavigation({
       // A held direction repeats faster than a smooth scroll can settle; land
       // on the card instead of chasing the highlight frame by frame.
       behavior: reduceMotion || instant ? "auto" : "smooth",
-      inline: "center",
+      // Home anchors its hero on the safe margin and lets the covers travel
+      // under it; the grid and the list centre the object instead.
+      inline: layout === "shelf" ? "start" : "center",
       block: "nearest",
     });
   }, [index, shelfIndex, layout, reduceMotion, instant]);
 
   const cardRef = useCallback(
-    (position: number) => (element: HTMLButtonElement | null) => {
+    (position: number) => (element: HTMLElement | null) => {
       cardRefs.current[position] = element;
     },
     [],

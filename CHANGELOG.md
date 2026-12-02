@@ -20,6 +20,19 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console art direction (`docs/console`): the player's three screens are now one
+  composition each instead of a web page in a TV frame. **Home** is a single row
+  whose selected game is a 16:9 printed hero card carrying its key art, title,
+  one fact and the one install-derived action; the shelf continues beside it as
+  covers, the key art is the full-bleed room behind the row and repaints with the
+  ring, and the text-block hero, chip row, second action and top bar are gone.
+  **Library** is the focused game's line (title, one fact, one action), a text
+  shelf index and a wall of plates that fades at its fold. **Game page** opens on
+  full-bleed key art, a hairline tab index and flat sections. The status bar is a
+  floating line (monogram, where you are, clock, account), the legend is the only
+  bar, and the demo build gets a deliberate 16:9 plate (moon, orbit hairlines,
+  horizon ruler, grain and vignette) which also serves as every hero card's own
+  drawing, so no screen shows a flat rectangle or a missing asset.
 - Rebuilt the GitHub Pages site (`apps/site`) as a product site: a new landing with real captures, quick-start install, browser/desktop/TV surfaces, honest GameVault/Playnite/Heroic differences, feature inventory and downloads; self-hosted Archivo, Instrument Sans and JetBrains Mono; a restyled Fumadocs shell; and fixed docs link rewriting plus paragraph-aware metadata descriptions. Canonical docs content is unchanged.
 - Console shell follows SteamOS Game Mode (`docs/console/REDESIGN-SPEC.md`): global destinations moved out of the bottom band into a system menu on Menu/Guide (`M`) — Home, Library, Search, Downloads, Notifications, Collections, Settings, Diagnostics, Power — with a running game injected at the top. The status strip is status only (no server/IP, version, pad profile or second wordmark), the footer is a two-ended button legend, the Home chip row is gone, and one inset focus ring (3u light line over the room's ink) replaces the outside bracket everywhere. `Down` at the end of the games is now a dead end instead of a destination row.
 - Dependency batch (Nov 30): `notify` 8.2.2 → 9.0.0 (workspace manifest, both
@@ -33,6 +46,10 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Fixed
 
+- Console poster slots only take portrait art: a Steam app image resolves to the
+  portrait capsule (`library_600x900.jpg`) and any landscape bitmap is measured
+  on load and rejected in favour of the generated plate, so a 2:3 card can no
+  longer show a cropped `header.jpg` banner.
 - Restored the `no-control-regex` justification on `safe-url.ts` so `pnpm lint`
   stays at zero errors (matching C0 controls is the intent).
 

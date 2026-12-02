@@ -5,8 +5,6 @@ import {
   formatBytes,
   formatMinutes,
   formatPercent,
-  formatRating,
-  formatRelative,
   formatSpeed,
   formatYear,
   stateLabel,
@@ -14,6 +12,7 @@ import {
 import { t } from "@/lib/i18n";
 import type { GameSummary, InstallJob } from "@/lib/types";
 import { GameCover } from "@/components/art/cover";
+import { HeroPlate } from "@/components/art/stage-art";
 import { Kbd } from "@/components/ui/controls";
 import { hintsFor, type HintContext, type HintId, type PadFamily } from "./controller";
 import { reveal } from "./entrance";
@@ -22,71 +21,42 @@ import { BOOT_DELAY, BOOT_DURATION } from "./motion";
 import type { BigPictureNavigation } from "./navigation";
 
 /* --------------------------------------------------------------------------
-   Pieces every console composition shares (#141, #268, 2026-12 redesign): the
-   stage copy, the card shapes, the one focus ring and the bottom legend.
+   Pieces the console compositions share (2026-12 art direction).
 
-   Cabinet rules applied here once, so six components cannot drift:
-   - words are sentence case in the UI face; mono is only numerals and units;
-   - one ring per selected object, drawn inside its own bounds. No outside bar,
-     no second outline, no glow;
-   - the caption sits under the selected cover only;
-   - `text-bp-meta` (24u) is the floor.
+   The screen is one object at a time: a plate of key art, the title on it, one
+   line of fact, one action. Everything else is a cover and nothing else.
+   Cabinet rules applied here once, so the compositions cannot drift:
+
+   - no captions in a row: the cover carries its own title;
+   - one metadata line, derived from install state, never a chip soup;
+   - one ring per selected object, drawn inside its own bounds;
+   - the legend states actions; it never prints plumbing.
    -------------------------------------------------------------------------- */
 
-export function SelectedEyebrow({ game, className }: { game: GameSummary; className?: string }) {
-  return (
-    <span className={cn("flex items-center gap-2.5 text-bp-meta text-ink-2", className)}>
-      <span className="bp-dot" aria-hidden="true" />
-      {game.lastPlayedAt ? t("Continue playing") : t("From the library")}
-    </span>
-  );
+/**
+ * The one line of fact under a title. It answers "what happens if I press the
+ * button", so the state comes first and the shelf trivia last:
+ *
+ *   installing   ->  handled by `ProgressLine`, not here
+ *   installed    ->  Installed · 10h 20m played
+ *   not installed->  2023 · Action · 86.3 GB
+ *
+ * Never more than two separators: a chip row is a menu, not a fact.
+ */
+export function factLine(game: GameSummary, installed: boolean): string {
+  const year = formatYear(game.releaseDate);
+  const genre = game.genres[0] ?? null;
+  const size = game.totalSize > 0 ? formatBytes(game.totalSize) : null;
+  if (installed) {
+    const played = formatMinutes(game.minutesPlayed);
+    return played
+      ? `${t("Installed")} · ${played} ${t("played")}`
+      : `${t("Installed")} · ${size ?? stateLabel(game.state)}`;
+  }
+  return [year, genre, size].filter(Boolean).join(" · ");
 }
 
-export function MetaLine({
-  game,
-  installed,
-  className,
-}: {
-  game: GameSummary;
-  installed: boolean;
-  className?: string;
-}) {
-  const minutes = formatMinutes(game.minutesPlayed);
-  const rating = formatRating(game.rating);
-  return (
-    <div
-      className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 text-bp-meta text-stage-ink-2",
-        className,
-      )}
-    >
-      {installed && (
-        <span className="inline-flex items-center gap-2 rounded-[var(--bp-radius-cover)] border border-sheen/15 bg-stage/75 px-3 py-0.5 text-stage-ok">
-          <span className="bp-dot" data-tone="ok" aria-hidden="true" />
-          <span>{t("Installed")}</span>
-        </span>
-      )}
-      {rating && (
-        <span className="rounded-[var(--bp-radius-cover)] border border-sheen/15 bg-stage/75 px-3 py-0.5 text-stage-ink">
-          <span className="num">{rating}</span> / <span className="num">100</span>
-        </span>
-      )}
-      <span className="num">{formatYear(game.releaseDate)}</span>
-      <span>{stateLabel(game.state)}</span>
-      {minutes && (
-        <span>
-          <span className="num">{minutes}</span> {t("played")}
-        </span>
-      )}
-      {game.lastPlayedAt && (
-        <span>
-          {t("Last played")} <span className="num">{formatRelative(game.lastPlayedAt)}</span>
-        </span>
-      )}
-    </div>
-  );
-}
-
+/** The install line, when a job is running: the press now means "Downloads". */
 export function ProgressLine({
   job,
   percent,
@@ -112,22 +82,15 @@ export function ProgressLine({
   );
 }
 
-export function ActionRow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn("flex flex-wrap items-center gap-3", className)}>{children}</div>;
-}
-
-/* --------------------------------- tabs ---------------------------------- */
+/* --------------------------------- shelves -------------------------------- */
 
 /**
- * Library shelves as a tab strip (Recent, All games, Collections). Home does
- * not draw them: the Stage rail is the home surface and the shoulders switch
- * it, so the chips were a second filter header under the hero. Wall and List
- * keep them until Wave 2 replaces this strip with the X filter / Y sort model.
- *
- * They are not in the gamepad target list — the library's focus model is one
- * ring on one game — but they are real buttons for a mouse and a keyboard.
+ * Shelves as a text index, not a tab bar: the names a ten-foot screen can show
+ * are three, and a pill for each one was a second header under the art. The
+ * active name is inked and keeps a signal rule; the rest are quiet until they
+ * are pointed at. Shoulders switch them without touching this row.
  */
-export function ShelfChips({
+export function ShelfTabs({
   nav,
   onOpenCollections,
   className,
@@ -140,7 +103,7 @@ export function ShelfChips({
     <div
       role="group"
       aria-label={t("Shelves")}
-      className={cn("nav-scroll flex shrink-0 items-center gap-2 overflow-x-auto", className)}
+      className={cn("nav-scroll flex shrink-0 items-center gap-5 overflow-x-auto", className)}
     >
       {nav.shelves.map((shelf, position) => {
         const active = position === nav.shelfIndex;
@@ -149,17 +112,15 @@ export function ShelfChips({
             key={shelf.id}
             type="button"
             aria-pressed={active}
-            data-bp-tab-active={active ? "true" : undefined}
+            tabIndex={-1}
             onClick={() => nav.selectShelf(position)}
             className={cn(
-              "bp-chip inline-flex shrink-0 items-center gap-2",
-              active
-                ? "border-line-2 bg-surface-2 text-ink"
-                : "border-transparent text-ink-3 hover:text-ink-2",
+              "bp-shelf-tab inline-flex shrink-0 items-baseline gap-2",
+              active ? "text-ink" : "text-ink-3 hover:text-ink-2",
             )}
           >
             <span className="truncate">{shelf.label}</span>
-            <span className={cn("num", active ? "text-signal-text" : "text-ink-3")}>
+            <span className={cn("num text-bp-meta", active ? "text-signal-text" : "text-ink-3")}>
               {shelf.games.length}
             </span>
           </button>
@@ -168,8 +129,9 @@ export function ShelfChips({
       {onOpenCollections && (
         <button
           type="button"
+          tabIndex={-1}
           onClick={onOpenCollections}
-          className="bp-chip inline-flex shrink-0 items-center gap-2 border-transparent text-ink-3 hover:text-ink-2"
+          className="bp-shelf-tab inline-flex shrink-0 items-center text-ink-3 hover:text-ink-2"
         >
           {t("Collections")}
         </button>
@@ -192,7 +154,70 @@ export function FocusRing() {
   return <span aria-hidden="true" data-bp-ring="true" />;
 }
 
-/** Rail card: full-bleed cover, subtle installed indicator, caption under active/hovered cover. */
+/**
+ * The hero card: the selected game, its key art, its title, one line and one
+ * action. This is the whole composition of Home — there is no text block above
+ * the row any more, because the row's selected object is the block.
+ *
+ * The art inside is the same plate as the wall behind it at a second crop: the
+ * card reads as a window cut in the room. `GameCover` is inset as the box shot
+ * (and is the rect the launch plate flies from, #229).
+ */
+export function HeroCard({
+  game,
+  position,
+  nav,
+  installed,
+  job,
+  percent,
+  primary,
+}: {
+  game: GameSummary;
+  position: number;
+  nav: BigPictureNavigation;
+  installed: boolean;
+  job: InstallJob | undefined;
+  percent: number | null;
+  primary: ReactNode;
+}) {
+  return (
+    <article
+      ref={nav.cardRef(position)}
+      data-bp-card="true"
+      data-bp-hero="true"
+      aria-current="true"
+      aria-label={game.title}
+      className="bp-hero-card"
+    >
+      <div className="bp-hero-art">
+        {/* The card has its own plate (a printed card): the room behind it
+            stays a room, and the card carries the title's ink band. */}
+        <HeroPlate title={game.title} className="h-full w-full" />
+      </div>
+      <div className="bp-hero-scrim" aria-hidden="true" />
+
+      <div className="bp-hero-body">
+        <div className="bp-hero-copy">
+          <h1 className="bp-hero-title text-stage-ink">{game.title}</h1>
+          {job ? (
+            <ProgressLine job={job} percent={percent} className="mt-3" />
+          ) : (
+            <p className="bp-hero-fact mt-3 text-stage-ink-2">{factLine(game, installed)}</p>
+          )}
+        </div>
+        <div className="bp-hero-action">
+          <span data-bp-action="true">{primary}</span>
+        </div>
+      </div>
+      <FocusRing />
+    </article>
+  );
+}
+
+/**
+ * A cover in the row. No caption: the plate carries its own title, and the
+ * selected one is the hero on the left. Founded on the cover ring only.
+ */
 function RailCardBase({
   game,
   position,
@@ -218,44 +243,32 @@ function RailCardBase({
       aria-current={selected ? "true" : undefined}
       aria-label={game.title}
       className={cn(
-        "group relative shrink-0 text-start bp-focus-move bp-rail-card",
-        selected ? "opacity-100" : "opacity-85 hover:opacity-100",
+        "group relative shrink-0 text-start bp-focus-move bp-cover-card",
+        selected ? "opacity-100" : "opacity-90 hover:opacity-100",
         className,
       )}
     >
       <div className="relative block">
-        <GameCover title={game.title} coverUrl={game.coverUrl} index={game.id} showType={false} />
-        {installed && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute start-2 top-2 z-[4] flex size-[calc(var(--bp-u)*18)] items-center justify-center rounded-full border border-sheen/20 bg-stage/85"
-          >
-            <span className="bp-dot" data-tone="ok" />
-          </span>
-        )}
+        <GameCover
+          title={game.title}
+          coverUrl={game.coverUrl}
+          index={game.id}
+          showType={false}
+        />
+        {installed && <span className="bp-cover-flag" aria-hidden="true" />}
         {selected && <FocusRing />}
       </div>
-      <span
-        aria-hidden={!selected}
-        className={cn(
-          "mt-2 block truncate text-bp-meta leading-snug transition-opacity duration-[120ms]",
-          selected ? "font-medium text-ink opacity-100" : "text-ink-2 opacity-0 group-hover:opacity-100",
-        )}
-      >
-        {game.title}
-      </span>
     </button>
   );
 }
 
-/**
- * Memoised (#237): the screen re-renders on every download sample while an
- * install runs. A card whose game/selection state did not change keeps its DOM
- * and its inline SVG cover.
- */
 export const RailCard = memo(RailCardBase);
 
-/** Wall card: the caption sits under the plate, the bracket hugs the plate. */
+/**
+ * Wall plate: the same cover, bigger, and only the selected one lifts. The
+ * title lives in the plate, so a wall of twenty is a wall of art, not a table
+ * with captions.
+ */
 function GridCardBase({
   game,
   position,
@@ -276,31 +289,26 @@ function GridCardBase({
       onClick={() => nav.setIndex(position)}
       aria-current={selected ? "true" : undefined}
       aria-label={game.title}
-      className="group relative flex w-full min-w-0 flex-col gap-1.5 text-start"
+      className={cn(
+        "group relative flex w-full min-w-0 flex-col gap-2 text-start bp-focus-move",
+        selected ? "bp-plate-selected" : "bp-plate",
+      )}
     >
       <div className="relative block" data-bp-zone-item="true" data-bp-zone-active={selected ? "true" : undefined}>
         <GameCover title={game.title} coverUrl={game.coverUrl} index={game.id} showType={false} />
         {selected && <FocusRing />}
       </div>
-      <span
-        className={cn(
-          "line-clamp-2 min-h-[2.5em] text-bp-meta leading-snug",
-          selected ? "text-ink" : "text-ink-2",
-        )}
-      >
-        {game.title}
-      </span>
-      <span className="num block truncate text-bp-meta text-ink-3">
-        {formatYear(game.releaseDate)}
-        {selected ? ` · ${stateLabel(game.state)}` : ""}
-      </span>
     </button>
   );
 }
 
 export const GridCard = memo(GridCardBase);
 
-/** One list row: plate, title, state, live progress. No index, no second ring. */
+/**
+ * One list row: plate, title, one fact, live progress. The selected row is an
+ * index entry, not a highlighted table cell: the plate wears the ring, a signal
+ * bar marks the leading edge, and the row itself stays flat.
+ */
 function ListRowBase({
   game,
   position,
@@ -316,7 +324,6 @@ function ListRowBase({
   job: InstallJob | undefined;
   percent: number | null;
 }) {
-  const minutes = formatMinutes(game.minutesPlayed);
   return (
     <button
       type="button"
@@ -327,34 +334,37 @@ function ListRowBase({
       aria-current={selected ? "true" : undefined}
       aria-label={game.title}
       data-bp-row="true"
-      className={cn(
-        "group relative flex w-full items-center gap-4 px-4 py-2.5 text-start",
-        selected ? "bg-surface-2" : "hover:bg-surface/70",
-      )}
+      className="group relative flex w-full items-center gap-6 border-b border-line/60 px-4 py-3 text-start last:border-0"
     >
-      <div className="relative block h-[calc(var(--bp-u)*52)] w-[calc(var(--bp-u)*39)] shrink-0">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute inset-y-3 start-0 w-[calc(var(--bp-u)*4)] transition-opacity duration-100",
+          selected ? "bg-signal opacity-100" : "opacity-0",
+        )}
+      />
+      <span className="relative block h-[calc(var(--bp-u)*102)] w-[calc(var(--bp-u)*68)] shrink-0">
         <GameCover title={game.title} coverUrl={game.coverUrl} index={game.id} showType={false} />
-      </div>
+        {selected && <FocusRing />}
+      </span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block truncate text-bp-body leading-tight", selected ? "text-ink" : "text-ink-2")}>
+        <span
+          className={cn(
+            "block truncate text-bp-body leading-tight",
+            selected ? "text-ink" : "text-ink-2",
+          )}
+        >
           {game.title}
         </span>
-        <span className="mt-1 block truncate text-bp-meta text-ink-3">
-          <span className="num">{formatYear(game.releaseDate)}</span> · {stateLabel(game.state)}
-          {minutes ? (
-            <>
-              {" · "}
-              <span className="num">{minutes}</span> {t("played")}
-            </>
-          ) : null}
+        <span className="num mt-1 block truncate text-bp-meta text-ink-3">
+          {formatYear(game.releaseDate)} · {stateLabel(game.state)}
         </span>
       </span>
       {job && (
-        <span className="num shrink-0 text-bp-meta text-signal-text">
+        <span className="num shrink-0 pe-2 text-bp-meta text-signal-text">
           {percent !== null ? formatPercent(percent) : t("Preparing")}
         </span>
       )}
-      {selected && <FocusRing />}
     </button>
   );
 }
@@ -427,11 +437,9 @@ export function HintStrip({
 /**
  * The bottom legend: the system-menu key on the left, up to three context verbs
  * on the right. It is the only place button semantics are taught, it never
- * moves, and it keeps its content inside the safe band. The pad family and the
- * profile name are gone: a legend states actions, it does not print plumbing.
+ * moves, and it keeps its content inside the safe band.
  *
- * When a sheet is open the screen hides this footer, so a surface can never show
- * two strips.
+ * It floats: a scrim, a line of words, no bar. The art runs under it.
  */
 export function BigPictureFooter({
   layout,
@@ -464,7 +472,7 @@ export function BigPictureFooter({
       data-bp-footer="true"
       data-bp-bleed-bottom="true"
       className={cn(
-        "relative z-10 flex min-h-10 shrink-0 flex-wrap items-center gap-x-6 gap-y-1 border-t pt-2 text-bp-meta text-ink-3 bp-chrome bp-pad-x",
+        "relative z-10 flex min-h-10 shrink-0 flex-wrap items-center gap-x-6 gap-y-1 pt-2 text-bp-meta text-ink-3 bp-pad-x",
         className,
       )}
       {...reveal(reduceMotion, { y: 6, delay: BOOT_DELAY.footer, duration: BOOT_DURATION })}

@@ -368,6 +368,55 @@ export function resolveArtCandidates(
   return out;
 }
 
+/* ------------------------------- poster fit ------------------------------- */
+
+/**
+ * A 2:3 slot only takes portrait art (#owner report, 2026-12).
+ *
+ * The library's cover field can still hand over a landscape asset — a Steam
+ * `header.jpg`, a 616x353 capsule, a `library_hero` — and cropping one of those
+ * into a poster is not "cover art with a tight crop", it is the game's banner
+ * with its two sides cut off. Two rules, both enforced here because every
+ * poster on both shells goes through this component:
+ *
+ *   1. Steam app images resolve to the portrait capsule
+ *      (`library_600x900.jpg`); a known landscape asset name is never tried.
+ *   2. Whatever the source, the image is measured on load and a landscape
+ *      bitmap is rejected outright, falling through to the next candidate and
+ *      finally to the generated plate.
+ *
+ * The landscape slots (`StageArt`, `ArtPlate`, `GameBackdrop`, `variant="wide"`)
+ * keep the full-width art they were drawn for; only 2:3 slots filter.
+ */
+const STEAM_APP_IMAGE = /^(https?:\/\/.*?\/steam\/apps\/\d+\/)([^/?#]+)(.*)$/i;
+/** The only Steam file names that belong in a 2:3 slot. */
+const STEAM_PORTRAIT_ASSET = /^(?:library_600x900|library_capsule)(?:\.(?:jpg|jpeg|png|webp))?$/i;
+
+/**
+ * The portrait file for a Steam app image: the asset already is one, or it is
+ * swapped for `library_600x900.jpg` on the same host and path.
+ */
+export function portraitSource(url: string): string {
+  const match = STEAM_APP_IMAGE.exec(url);
+  if (!match) return url;
+  const [, prefix, file, suffix] = match;
+  if (STEAM_PORTRAIT_ASSET.test(file)) return url;
+  return `${prefix}library_600x900.jpg${suffix}`;
+}
+
+/** True when a bitmap is wider than it is tall: it cannot fill a 2:3 slot. */
+export function isLandscapeArt(width: number, height: number): boolean {
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 && width > height;
+}
+
+/** Candidates for a 2:3 slot: portrait-first, with Steam landscape names swapped. */
+function posterCandidates(
+  primary: string | null | undefined,
+  fallbacks?: readonly (string | null | undefined)[],
+): string[] {
+  return resolveArtCandidates(primary, fallbacks).map(portraitSource);
+}
+
 /* --------------------------------- cover --------------------------------- */
 
 export function GameCover({
@@ -397,7 +446,10 @@ export function GameCover({
 }) {
   const spec = artFromUrl(coverUrl ?? fallbackUrl ?? null, title);
   const seed = hashString(coverUrl ?? fallbackUrl ?? title);
-  const candidates = resolveArtCandidates(coverUrl, fallbackUrl ? [fallbackUrl] : undefined);
+  const poster = variant === "poster";
+  const candidates = poster
+    ? posterCandidates(coverUrl, fallbackUrl ? [fallbackUrl] : undefined)
+    : resolveArtCandidates(coverUrl, fallbackUrl ? [fallbackUrl] : undefined);
   const key = candidates.join("|");
   const [cursor, setCursor] = useState<{ key: string; index: number }>({ key, index: 0 });
   const activeIndex = cursor.key === key ? cursor.index : 0;
@@ -418,6 +470,16 @@ export function GameCover({
           className="absolute inset-0 h-full w-full object-cover object-center transition-transform duration-[260ms] ease-out group-hover:scale-[1.04]"
           loading="lazy"
           decoding="async"
+          onLoad={(event) => {
+            // A landscape bitmap in a 2:3 slot is the banner with its sides
+            // cut off. Measure it and move on; the plate is already behind.
+            if (
+              poster &&
+              isLandscapeArt(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)
+            ) {
+              setCursor({ key, index: activeIndex + 1 });
+            }
+          }}
           onError={() => setCursor({ key, index: activeIndex + 1 })}
         />
       )}
