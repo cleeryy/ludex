@@ -15,20 +15,20 @@ import { t } from "@/lib/i18n";
 import type { GameSummary, InstallJob } from "@/lib/types";
 import { GameCover } from "@/components/art/cover";
 import { Kbd } from "@/components/ui/controls";
-import { hintsFor, padFamilyLabel, type HintContext, type HintId, type PadFamily } from "./controller";
+import { hintsFor, type HintContext, type HintId, type PadFamily } from "./controller";
 import { reveal } from "./entrance";
 import type { BigPictureLayout } from "./layout";
 import { BOOT_DELAY, BOOT_DURATION } from "./motion";
 import type { BigPictureNavigation } from "./navigation";
 
 /* --------------------------------------------------------------------------
-   Pieces every console composition shares (#141, #268): the stage copy, the
-   chips, the card shapes, the bracket and the single hint strip.
+   Pieces every console composition shares (#141, #268, 2026-12 redesign): the
+   stage copy, the card shapes, the one focus ring and the bottom legend.
 
    Cabinet rules applied here once, so six components cannot drift:
    - words are sentence case in the UI face; mono is only numerals and units;
-   - one bracket per selected object: a signal block on the leading edge and a
-     1px warm rim. No second outline, no glow;
+   - one ring per selected object, drawn inside its own bounds. No outside bar,
+     no second outline, no glow;
    - the caption sits under the selected cover only;
    - `text-bp-meta` (24u) is the floor.
    -------------------------------------------------------------------------- */
@@ -116,12 +116,16 @@ export function ActionRow({ children, className }: { children: ReactNode; classN
   return <div className={cn("flex flex-wrap items-center gap-3", className)}>{children}</div>;
 }
 
-/* ---------------------------------- chips --------------------------------- */
+/* --------------------------------- tabs ---------------------------------- */
 
 /**
- * Shelf chips: Recent, All games, then Collections. They are not in the gamepad
- * target list — the library's focus model is one ring on one game — but they
- * are real buttons for a mouse and a keyboard, and shoulders still switch them.
+ * Library shelves as a tab strip (Recent, All games, Collections). Home does
+ * not draw them: the Stage rail is the home surface and the shoulders switch
+ * it, so the chips were a second filter header under the hero. Wall and List
+ * keep them until Wave 2 replaces this strip with the X filter / Y sort model.
+ *
+ * They are not in the gamepad target list — the library's focus model is one
+ * ring on one game — but they are real buttons for a mouse and a keyboard.
  */
 export function ShelfChips({
   nav,
@@ -177,17 +181,15 @@ export function ShelfChips({
 /* --------------------------------- cards --------------------------------- */
 
 /**
- * The bracket (#268): a 6u signal block on the leading edge and a 1px warm rim.
- * It is drawn by the selected object only, so a pad move can never paint a
- * second outline over it.
+ * The one focus ring (#268, 2026-12 redesign).
+ *
+ * An inset rim drawn inside the object's own bounds: a dark gap at the edge,
+ * then a light line. Nothing is painted outside the card, so a scroller cannot
+ * clip it and a 5 % overscan crop cannot remove it. The selected object is the
+ * only thing that draws it, so a pad move can never paint a second outline.
  */
-export function Bracket({ inset = false }: { inset?: boolean }) {
-  return (
-    <>
-      <span aria-hidden="true" data-bp-bracket="true" />
-      <span aria-hidden="true" data-bp-rim="true" data-bp-rim-inset={inset ? "true" : undefined} />
-    </>
-  );
+export function FocusRing() {
+  return <span aria-hidden="true" data-bp-ring="true" />;
 }
 
 /** Rail card: full-bleed cover, subtle installed indicator, caption under active/hovered cover. */
@@ -231,7 +233,7 @@ function RailCardBase({
             <span className="bp-dot" data-tone="ok" />
           </span>
         )}
-        {selected && <Bracket />}
+        {selected && <FocusRing />}
       </div>
       <span
         aria-hidden={!selected}
@@ -278,7 +280,7 @@ function GridCardBase({
     >
       <div className="relative block" data-bp-zone-item="true" data-bp-zone-active={selected ? "true" : undefined}>
         <GameCover title={game.title} coverUrl={game.coverUrl} index={game.id} showType={false} />
-        {selected && <Bracket />}
+        {selected && <FocusRing />}
       </div>
       <span
         className={cn(
@@ -352,9 +354,7 @@ function ListRowBase({
           {percent !== null ? formatPercent(percent) : t("Preparing")}
         </span>
       )}
-      {selected && (
-        <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 start-0 w-[calc(var(--bp-u)*3)] bg-signal" />
-      )}
+      {selected && <FocusRing />}
     </button>
   );
 }
@@ -425,7 +425,11 @@ export function HintStrip({
 }
 
 /**
- * The console footer: one hint strip on the left, the active pad on the right.
+ * The bottom legend: the system-menu key on the left, up to three context verbs
+ * on the right. It is the only place button semantics are taught, it never
+ * moves, and it keeps its content inside the safe band. The pad family and the
+ * profile name are gone: a legend states actions, it does not print plumbing.
+ *
  * When a sheet is open the screen hides this footer, so a surface can never show
  * two strips.
  */
@@ -434,21 +438,27 @@ export function BigPictureFooter({
   connected,
   family,
   swapAB = false,
-  profileName,
   context,
-  haptics,
   className,
 }: {
   layout: BigPictureLayout;
   connected: boolean;
   family: PadFamily;
   swapAB?: boolean;
-  profileName: string;
   context: HintContext;
-  haptics: boolean;
   className?: string;
 }) {
   const reduceMotion = useReducedMotion();
+  const hints = hintsFor(context, { layout, family, connected, swapAB });
+  const menu = hints.find((hint) => hint.id === "menu");
+  // Big Picture's legend always ends on the back verb; ours is either `back`
+  // (a sheet/app) or `exit` (B opens Power from the library).
+  const rest = hints.filter((hint) => hint.id !== "menu");
+  const terminal = rest.find((hint) => hint.id === "back" || hint.id === "exit");
+  const verbs = [
+    ...rest.filter((hint) => hint !== terminal).slice(0, 2),
+    ...(terminal ? [terminal] : []),
+  ].slice(0, 3);
   return (
     <motion.footer
       data-bp-footer="true"
@@ -459,20 +469,18 @@ export function BigPictureFooter({
       )}
       {...reveal(reduceMotion, { y: 6, delay: BOOT_DELAY.footer, duration: BOOT_DURATION })}
     >
-      <HintStrip context={context} layout={layout} connected={connected} family={family} swapAB={swapAB} />
-      <span className="ms-auto hidden items-center gap-2 xl:flex">
-        {connected ? (
-          <>
-            <span className="bp-dot" aria-hidden="true" />
-            <span className="text-ink-2">{padFamilyLabel(family)}</span>
-            <span aria-hidden="true">·</span>
-            <span className="max-w-[18ch] truncate">{profileName}</span>
-            {haptics && <span className="text-signal-text">{t("vibration")}</span>}
-          </>
-        ) : (
-          <span className="text-ink-3">{t("Keyboard and mouse")}</span>
-        )}
-      </span>
+      {menu && (
+        <Hint keys={menu.keys.map((key) => <Kbd key={key}>{key}</Kbd>)}>
+          {HINT_COPY[menu.id]()}
+        </Hint>
+      )}
+      <div className="ms-auto flex flex-wrap items-center gap-x-5 gap-y-1">
+        {verbs.map((hint) => (
+          <Hint key={hint.id} keys={hint.keys.map((key) => <Kbd key={key}>{key}</Kbd>)}>
+            {HINT_COPY[hint.id]()}
+          </Hint>
+        ))}
+      </div>
     </motion.footer>
   );
 }

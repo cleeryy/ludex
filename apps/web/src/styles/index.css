@@ -113,7 +113,8 @@
    */
   --bp-u: clamp(0.72px, 0.0521vw, 2.2px);
   --bp-bar-h: max(44px, calc(var(--bp-u) * 56));
-  --bp-band-h: max(64px, calc(var(--bp-u) * 96));
+  /* The bottom legend strip; the notice and the OSD sit above it. */
+  --bp-legend-h: max(44px, calc(var(--bp-u) * 64));
   /* Overscan: the shipped default is the 5 % band a TV may crop. Viewport
      units, not percentages: a percentage gutter would resolve against each
      parent and make the rail geometry disagree with the page edge. */
@@ -162,10 +163,15 @@
   --bp-art-filter: none;
   --bp-art-scale: 1;
 
-  /* The rail: 6 covers at comfortable density, sized so the stage hero always breathes cleanly above it. */
+  /*
+   * The rail: exactly 6 covers at comfortable density, sized so the sixth ends
+   * on the safe-band edge. The old 6.2 left a cover peeking into the 5 %
+   * overscan band at 720p — a fully painted card a TV may crop, which the
+   * screenshot gate rightly flags. The row scrolls, so a whole count is enough.
+   */
   --bp-rail-gap: calc(var(--bp-u) * 24);
   --bp-rail-card: min(
-    calc((100vw - 2 * var(--bp-safe-x) - 5 * var(--bp-rail-gap)) / 6.2),
+    calc((100vw - 2 * var(--bp-safe-x) - 5 * var(--bp-rail-gap)) / 6),
     calc(29dvh * 2 / 3)
   );
 }
@@ -642,7 +648,9 @@
    * the page margin, not in the content.
    */
   .bp-rail {
-    --bp-rail-gutter: calc(var(--bp-u) * 40);
+    /* The rail bleeds to the panel edge (its clip box is the panel, less any
+       scrollbar), so a peeking cover is decorative overflow. */
+    --bp-rail-gutter: var(--bp-safe-x);
     --bp-rail-top: calc(var(--bp-u) * 28);
     --bp-rail-bottom: calc(var(--bp-u) * 12);
     margin-inline: calc(-1 * var(--bp-rail-gutter));
@@ -1115,7 +1123,7 @@
 
    Unlayered on purpose: a material owns its background, border colour and
    radius, so a layout utility cannot half-apply it. Components ask for a
-   material (`bp-chrome`, `bp-tile`, `bp-sheet`, `bp-panel`, `bp-band`) and the
+   material (`bp-chrome`, `bp-tile`, `bp-sheet`, `bp-panel`) and the
    room answers with the tokens defined above. The rules only ever read custom
    properties, so every colour still comes from the active theme: a room casts
    it warm, it never ships a second palette.
@@ -1149,6 +1157,28 @@
   --bp-rim: color-mix(in oklab, var(--signal) 55%, transparent);
   --bp-wall: var(--bg-deep);
   --bp-wall-wash: transparent;
+
+  /*
+   * One focus ring (2026-12 redesign): a light inset line over the room's
+   * deepest ink. 3u is ~3 px at 1080 and ~2 px at 720. The ring is painted
+   * inside the object, so no scroller and no 5 % overscan crop can take it
+   * away; the stage ink is light in every room, which is what makes it read on
+   * art as well as on the chrome.
+   */
+  --bp-ring-width: calc(var(--bp-u) * 3);
+  --bp-ring-gap: calc(var(--bp-u) * 2);
+  --bp-ring-color: var(--stage-ink);
+  --bp-ring-gap-color: var(--stage);
+}
+
+/*
+ * The console's focus ring, once. Cards draw it through `FocusRing` (inside the
+ * art); every other control wears this inset outline. `:not([data-bp-card])`
+ * keeps the card path single: a card never carries two outlines.
+ */
+.bp-root :is(:focus-visible, [data-gamepad-focus="true"]):not([data-bp-card]) {
+  outline: var(--bp-ring-width) solid var(--bp-ring-color);
+  outline-offset: calc(-1 * var(--bp-ring-width));
 }
 
 /*
@@ -1348,12 +1378,13 @@
   background: var(--ok);
 }
 
-/* ------------------------------- the bracket ------------------------------- */
+/* -------------------------------- the ring --------------------------------- */
 
 /*
- * One focus treatment for every focusable in Console. The bracket cannot
- * double up: it is drawn by the focused element only, and the global gamepad
- * outline is suppressed on cards (see the base rule) and on rows.
+ * One focus treatment for every focusable in Console: a light line inset into
+ * the object, with a two-unit gap of the room's ink between the line and the
+ * edge. It cannot double up: it is drawn by the focused object only, and the
+ * global gamepad outline is suppressed on cards (see the base rule).
  */
 [data-bp-settings-row][data-system-active="true"]:focus-visible,
 [data-bp-row][data-overlay-active="true"]:focus-visible {
@@ -1364,33 +1395,26 @@
   border-radius: var(--bp-radius-cover);
 }
 
-[data-bp-bracket="true"] {
-  position: absolute;
-  top: 30%;
-  bottom: 30%;
-  inset-inline-start: calc(var(--bp-u) * -12);
-  width: calc(var(--bp-u) * 6);
-  border-radius: 999px;
-  background: var(--signal);
-}
-
-[data-bp-rim="true"] {
+[data-bp-ring="true"] {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--bp-rim);
+  border-radius: var(--bp-radius-cover);
   pointer-events: none;
+  /* First shadow on top: the dark gap at the edge, then the light line. */
+  box-shadow:
+    inset 0 0 0 var(--bp-ring-gap) var(--bp-ring-gap-color),
+    inset 0 0 0 calc(var(--bp-ring-gap) + var(--bp-ring-width)) var(--bp-ring-color);
 }
 
 /* -------------------------------- the rail --------------------------------- */
 
 /*
  * The rail scrolls under the page gutter, so a lifted cover never clips. The
- * card is sized by the room (5.5 visible at comfortable density) and the
- * caption sits under the selected cover only.
+ * card is sized by the room (6 visible at comfortable density) and the caption
+ * sits under the selected cover only.
  */
 .bp-rail {
-  --bp-rail-gutter: calc(var(--bp-u) * 40);
+  --bp-rail-gutter: var(--bp-safe-x);
   display: flex;
   gap: var(--bp-rail-gap);
   margin-inline: calc(-1 * var(--bp-rail-gutter));
@@ -1406,8 +1430,13 @@
   flex: none;
 }
 
+/*
+ * Home is watched, not browsed: the selected card lifts, the ring says which
+ * one it is. The 1.03 scale is gone — it pushed the first cover ~3 px outside
+ * the 5 % overscan band (audit H3) and made Home read like a carousel.
+ */
 .bp-rail-card[aria-current="true"] {
-  transform: translate3d(0, calc(var(--bp-u) * -4), 0) scale(1.03);
+  transform: translate3d(0, calc(var(--bp-u) * -4), 0);
 }
 
 .bp-grid {
@@ -1419,49 +1448,11 @@
 /* -------------------------------- the band --------------------------------- */
 
 /*
- * The band is text and glyphs, not six cards: Search · Library · Downloads ·
- * Settings · Power. State lives in the bar, destinations live here, and no
- * item appears twice. The focused item gets the bracket and one bright label.
+ * There is no destination band any more (2026-12 redesign). Global
+ * destinations live in the system menu, opened by one button; the bottom of
+ * the screen belongs to the legend. The token below is the strip height the
+ * notice and the volume OSD sit above.
  */
-.bp-band {
-  background: var(--bg-deep);
-  border-color: var(--line);
-}
-
-.bp-band-item {
-  position: relative;
-  display: inline-flex;
-  min-height: calc(var(--bp-u) * 56);
-  align-items: center;
-  gap: calc(var(--bp-u) * 12);
-  padding-inline: calc(var(--bp-u) * 14);
-  border-radius: var(--bp-radius-object);
-  color: var(--ink-2);
-  transition:
-    color var(--dur-1) var(--ease),
-    background-color var(--dur-1) var(--ease);
-}
-
-.bp-band-item:hover {
-  color: var(--ink);
-  background: var(--surface);
-}
-
-.bp-band-item[data-bp-zone-active="true"] {
-  color: var(--ink);
-  background: var(--surface-2);
-}
-
-.bp-band-item[data-bp-zone-active="true"]::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0;
-  inset-block: 25%;
-  width: calc(var(--bp-u) * 6);
-  border-radius: 999px;
-  background: var(--signal);
-}
-
 /* ------------------------------- the stage --------------------------------- */
 
 /* One lit object: the selected game's art, washed so the title reads at 7:1. */
@@ -1525,7 +1516,7 @@
 .bp-notice {
   position: absolute;
   inset-inline-start: var(--bp-safe-x);
-  bottom: calc(var(--bp-band-h) + var(--bp-safe-y));
+  bottom: calc(var(--bp-legend-h) + var(--bp-safe-y));
   z-index: 30;
   max-width: min(52ch, 46vw);
   background: var(--surface-2);

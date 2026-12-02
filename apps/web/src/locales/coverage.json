@@ -1,77 +1,77 @@
 {
   "en": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4653,
+    "total": 4653,
     "percent": 100
   },
   "fr": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "zh-CN": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "ru": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "es": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "pt-BR": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "de": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "ja": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "ko": {
-    "translated": 4660,
-    "total": 4661,
-    "percent": 100
+    "translated": 4650,
+    "total": 4653,
+    "percent": 99.9
   },
   "pl": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "tr": {
-    "translated": 4661,
-    "total": 4661,
+    "translated": 4651,
+    "total": 4653,
     "percent": 100
   },
   "it": {
-    "translated": 4114,
-    "total": 4661,
-    "percent": 88.3
+    "translated": 4105,
+    "total": 4653,
+    "percent": 88.2
   },
   "nl": {
     "translated": 0,
-    "total": 4661,
+    "total": 4653,
     "percent": 0
   },
   "uk": {
     "translated": 0,
-    "total": 4661,
+    "total": 4653,
     "percent": 0
   },
   "ar": {
-    "translated": 265,
-    "total": 4661,
+    "translated": 264,
+    "total": 4653,
     "percent": 5.7
   }
 }

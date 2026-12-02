@@ -12,31 +12,30 @@ import { Glyph } from "./glyphs";
 import { BOOT_DELAY, BOOT_DURATION } from "./motion";
 
 /* --------------------------------------------------------------------------
-   The console bar (#196, #268).
+   The console status strip (2026-12 redesign).
 
-   Status only, never a focus stop: at three metres a clock is useful and a
-   dashboard is not. The bar carries the monogram, not the wordmark — a 17px
-   wordmark is a grey smear at three metres — and every word is sentence case.
-   Mono is reserved for the figures: clock, counts, percentages, battery.
+   Big Picture's top strip is not a navigation bar: it is status and utilities,
+   drawn over the content, and it never takes the focus ring. So this bar carries
+   the monogram, a quiet working state, the queue, the network, the pad battery,
+   the clock and the account badge — and nothing else.
 
-   No dead glyphs: Power moved to the band, so the bar no longer ends on a
-   control that does nothing.
+   What is deliberately absent: the wordmark (a second brand mark in the same
+   corner), the server label / IP, "Console mode", the pad family and profile
+   name, the version. The shell shows state, not plumbing.
    -------------------------------------------------------------------------- */
 
 export interface SystemBarProps {
   user: User | null;
-  serverLabel: string | null;
   online: boolean;
-  padConnected: boolean;
-  padFamily: string;
   padBattery: number | null;
   padCharging: boolean;
   downloads?: number;
   downloadsPercent?: number | null;
   refreshing: boolean;
-  consoleActive: boolean;
   unreadNotifications?: number;
   onOpenNotifications?: () => void;
+  /** Pointer path to the system menu; the strip itself never takes the ring. */
+  onOpenMenu?: () => void;
 }
 
 /** The clock lands on the next minute boundary instead of drifting by 30 s. */
@@ -89,25 +88,22 @@ function Slot({
 
 export function SystemBar({
   user,
-  serverLabel,
   online,
-  padConnected,
-  padFamily,
   padBattery,
   padCharging,
   downloads: downloadsProp,
   downloadsPercent: downloadsPercentProp,
   refreshing,
-  consoleActive,
   unreadNotifications = 0,
   onOpenNotifications,
+  onOpenMenu,
 }: SystemBarProps) {
   const { meta } = useI18n();
   const clock = useMinuteClock(meta.intl);
   const name = user?.username ?? null;
   const reduceMotion = useReducedMotion();
   // #267: the bar subscribes to the two numbers it prints instead of receiving
-  // them from the shell. A progress tick repaints this header only, never the
+  // them from the shell. A progress tick repaints this strip only, never the
   // rail, the stage or the overlays.
   const liveCount = useActiveCount();
   const liveSummary = useQueueSummary();
@@ -122,8 +118,20 @@ export function SystemBar({
       {...reveal(reduceMotion, { y: 6, delay: BOOT_DELAY.bar, duration: BOOT_DURATION })}
     >
       <div className="flex min-w-0 shrink items-center gap-3">
-        <Monogram size={28} className="h-[calc(var(--bp-u)*28)] w-auto text-ink" />
-        <span className="text-bp-body font-semibold tracking-[-0.02em] text-ink">Ludex</span>
+        {onOpenMenu ? (
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={onOpenMenu}
+            aria-label={t("Menu")}
+            title={t("Menu")}
+            className="flex items-center text-ink transition-opacity hover:opacity-80"
+          >
+            <Monogram size={28} className="h-[calc(var(--bp-u)*28)] w-auto" />
+          </button>
+        ) : (
+          <Monogram size={28} className="h-[calc(var(--bp-u)*28)] w-auto text-ink" />
+        )}
         {refreshing && (
           <span role="status" className="flex items-center gap-1.5 text-bp-meta text-ink-3">
             <span className="bp-dot animate-pulse motion-reduce:animate-none" aria-hidden="true" />
@@ -133,63 +141,6 @@ export function SystemBar({
       </div>
 
       <div className="ms-auto flex min-w-0 shrink-0 items-stretch divide-x divide-line">
-        {name && (
-          <Slot className="max-w-[30ch]" title={t("Signed in as {name}", { name })}>
-            {onOpenNotifications ? (
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={onOpenNotifications}
-                aria-label={
-                  unreadNotifications > 0
-                    ? t("Notifications ({count} unread)", { count: unreadNotifications })
-                    : t("Notifications")
-                }
-                className="flex min-w-0 items-center gap-2 text-start text-ink-2 transition-colors hover:text-ink"
-              >
-                <span className="relative shrink-0">
-                  <UserAvatar name={name} src={user?.avatarUrl} size={22} />
-                  {unreadNotifications > 0 && (
-                    <span
-                      className="bp-dot absolute -end-1 -top-1"
-                      aria-hidden="true"
-                    />
-                  )}
-                </span>
-                <span className="hidden min-w-0 flex-col justify-center leading-tight sm:flex">
-                  <span className="truncate text-bp-meta text-ink-2">@{user?.username}</span>
-                  {serverLabel && (
-                    <span className="hidden max-w-[16ch] truncate text-bp-meta text-ink-3 lg:block">
-                      {serverLabel}
-                    </span>
-                  )}
-                </span>
-              </button>
-            ) : (
-              <>
-                <UserAvatar name={name} src={user?.avatarUrl} size={22} />
-                <span className="hidden min-w-0 flex-col justify-center leading-tight sm:flex">
-                  <span className="truncate text-bp-meta text-ink-2">@{user?.username}</span>
-                  {serverLabel && (
-                    <span className="hidden max-w-[16ch] truncate text-bp-meta text-ink-3 lg:block">
-                      {serverLabel}
-                    </span>
-                  )}
-                </span>
-              </>
-            )}
-          </Slot>
-        )}
-
-        <Slot className={cn("hidden sm:flex", !online && "text-warn")}>
-          <span
-            className={cn("bp-dot", !online && "bg-warn")}
-            data-tone={online ? undefined : "muted"}
-            aria-hidden="true"
-          />
-          <span className="truncate">{online ? t("Online") : t("Offline")}</span>
-        </Slot>
-
         {downloads > 0 && (
           <Slot className="hidden sm:flex" title={t("{count} downloading", { count: downloads })}>
             <Glyph name="downloads" className="size-[calc(var(--bp-u)*20)] text-signal-text" />
@@ -202,22 +153,17 @@ export function SystemBar({
           </Slot>
         )}
 
-        {padConnected && (
-          <Slot className="hidden md:flex" title={padFamily}>
-            <span className="bp-dot" aria-hidden="true" />
-            <span className="max-w-[12ch] truncate text-ink-2">{padFamily}</span>
-            {padBattery !== null && (
-              <span className="flex items-center gap-1">
-                <span className="num text-ink-2">{padBattery}%</span>
-                {padCharging && <Glyph name="check" className="size-[calc(var(--bp-u)*18)]" />}
-              </span>
-            )}
-          </Slot>
-        )}
+        <Slot
+          className={cn("hidden sm:flex", !online && "text-warn")}
+          title={online ? t("Online") : t("Offline")}
+        >
+          <span className={cn("bp-dot", online ? "bg-ok" : "bg-warn")} aria-hidden="true" />
+        </Slot>
 
-        {consoleActive && (
-          <Slot className="hidden lg:flex" title={t("Console mode")}>
-            <span className="truncate">{t("Console mode")}</span>
+        {padBattery !== null && (
+          <Slot className="hidden md:flex" title={t("Controller battery")}>
+            <span className="num text-ink-2">{padBattery}%</span>
+            {padCharging && <Glyph name="check" className="size-[calc(var(--bp-u)*18)]" />}
           </Slot>
         )}
 
@@ -226,6 +172,33 @@ export function SystemBar({
             {clock.label}
           </time>
         </Slot>
+
+        {name && (
+          <Slot className="max-w-[30ch]" title={t("Signed in as {name}", { name })}>
+            {onOpenNotifications ? (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={onOpenNotifications}
+                aria-label={
+                  unreadNotifications > 0
+                    ? t("Notifications ({count} unread)", { count: unreadNotifications })
+                    : t("Notifications")
+                }
+                className="flex min-w-0 items-center text-start text-ink-2 transition-colors hover:text-ink"
+              >
+                <span className="relative shrink-0">
+                  <UserAvatar name={name} src={user?.avatarUrl} size={22} />
+                  {unreadNotifications > 0 && (
+                    <span className="bp-dot absolute -end-1 -top-1" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+            ) : (
+              <UserAvatar name={name} src={user?.avatarUrl} size={22} />
+            )}
+          </Slot>
+        )}
       </div>
     </motion.header>
   );

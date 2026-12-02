@@ -237,14 +237,19 @@ async function checkSurface(browser, base, spec) {
 
 const SURFACES = [
   {
-    id: "quick-actions",
-    title: "Quick actions (Start menu), last row",
+    id: "system-menu",
+    title: "System menu (Start), last row",
     route: "/console",
     open: ["m"],
     downs: 8,
     selector: "[data-overlay-active='true']",
-    /** The sheet is a scroller: it must have moved. */
-    requireScroll: true,
+    /**
+     * Since the 2026-12 redesign the menu is nine single-line destinations and
+     * fits at 720p, so the sheet no longer has to scroll. The regression is
+     * still covered: a row under the clip edge fails `fullyPainted`, which is
+     * the property that was broken. Settings and the Game page below still
+     * prove the scrolling path.
+     */
   },
   {
     id: "settings",

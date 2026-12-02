@@ -60,10 +60,14 @@ async function selectSeedGame(page: Page) {
   await expect(page.locator("[data-bp-card='true'][aria-current='true']")).toHaveAttribute("aria-label", title);
 }
 
-async function openPowerFromBand(page: Page) {
-  // The band is the real Home destination row; clicking it is the same command
-  // the pad's A press sends. The pad then owns the confirmation.
-  const power = page.locator("[data-bp-band-item='true'][aria-label^='Power']");
+async function openPowerFromMenu(page: Page) {
+  // The system menu is the only global navigation since the 2026-12 redesign:
+  // M opens it, the Power row is the last destination, and the pad then owns
+  // the confirmation.
+  await page.keyboard.press("m");
+  const menu = page.locator("[data-big-picture-overlay='menu']");
+  await expect(menu).toBeVisible();
+  const power = menu.getByRole("button", { name: "Power", exact: true });
   await expect(power).toBeVisible();
   await power.click();
   await expect(page).toHaveURL(/\/console\/power$/);
@@ -211,7 +215,7 @@ test.describe("console player flows (#302)", () => {
 
     await page.goto(consoleUrl());
     await waitForHome(page);
-    await openPowerFromBand(page);
+    await openPowerFromMenu(page);
 
     // Row 0 is Sleep on a native desktop; A opens the confirmation.
     await pad.tap("a");

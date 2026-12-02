@@ -1,20 +1,22 @@
 import type { BigPictureLayout, MoveDirection } from "./layout";
 
 /* --------------------------------------------------------------------------
-   The console shell's navigation model (#196, #268).
+   The console shell's navigation model (#196, #268, 2026-12 redesign).
 
-   Console home is one axis with three zones: the **stage actions** on top, the
-   games, then the **band** at the bottom. Settings and Power replace the games
-   but keep the bar and the hints.
+   Console is one axis with two zones: the **stage actions** on top, then the
+   games. There is no bottom band any more — global destinations live in the
+   system menu (Big Picture has no permanent navigation), so Down at the end of
+   the games is a dead end instead of a destination row. Settings and Power
+   replace the games but keep the status strip and the legend.
 
-   This module is the pure part: which zone owns a direction, how the five band
-   destinations wrap, how the level stack opens and closes, and which settings
-   section a shoulder lands on. The screen only applies these decisions, so the
-   keyboard and the pad cannot drift apart.
+   This module is the pure part: which zone owns a direction, how the level
+   stack opens and closes, and which settings section a shoulder lands on. The
+   screen only applies these decisions, so the keyboard and the pad cannot
+   drift apart.
    -------------------------------------------------------------------------- */
 
-/** The focus graph: stage actions, the games, the band. */
-export type FocusZone = "actions" | "library" | "home";
+/** The focus graph: stage actions, the games. */
+export type FocusZone = "actions" | "library";
 
 /** Console surfaces that replace the games but keep the shell. */
 export type SystemAppId = "settings" | "power";
@@ -37,43 +39,38 @@ export interface ZoneMoveOptions {
   layout: BigPictureLayout;
   /** True when Up would otherwise run out of game rows. */
   atLibraryTop?: boolean;
-  /** True when Down would otherwise run out of game rows. */
-  atLibraryBottom?: boolean;
 }
 
 /**
- * Up from the first game row reaches the stage actions; Down from the last row
- * reaches the band. Inside the row every direction stays where it started, so
- * the ring never jumps zones sideways. The Stage rail is a single row, so both
- * exits are always available there.
+ * Up from the first game row reaches the stage actions. Down never leaves the
+ * games: without a band there is nothing under them, so the edge is honest and
+ * the ring stays where the player left it. Inside the row every direction stays
+ * where it started, so the ring never jumps zones sideways.
  */
 export function zoneAfterMove(
   zone: FocusZone,
   direction: MoveDirection,
-  { layout, atLibraryTop, atLibraryBottom = false }: ZoneMoveOptions,
+  { layout, atLibraryTop }: ZoneMoveOptions,
 ): FocusZone {
   if (zone === "library") {
     if (direction === "up") {
       return layout === "shelf" || atLibraryTop === true ? "actions" : "library";
     }
-    if (direction === "down") {
-      return layout === "shelf" || atLibraryBottom ? "home" : "library";
-    }
     return "library";
   }
-  if (zone === "actions") return direction === "down" ? "library" : "actions";
-  return direction === "up" ? "library" : "home";
+  return direction === "down" ? "library" : "actions";
 }
 
-/** Every composition draws the same three zones, top to bottom. */
+/** Every composition draws the same two zones, top to bottom. */
 export function zonesForLayout(layout: BigPictureLayout): readonly FocusZone[] {
   void layout;
-  return ["actions", "library", "home"];
+  return ["actions", "library"];
 }
 
-/** The direction that leaves a secondary zone and lands back on the games. */
+/** The direction that leaves the actions and lands back on the games. */
 export function zoneExit(_layout: BigPictureLayout, zone: Exclude<FocusZone, "library">): MoveDirection {
-  return zone === "actions" ? "down" : "up";
+  void zone;
+  return "down";
 }
 
 /** After a layout switch the zone graph is identical; the ring keeps its zone. */
@@ -82,13 +79,11 @@ export function restoreZone(layout: BigPictureLayout, zone: FocusZone): FocusZon
 }
 
 /**
- * The band is Search · Library · Downloads · Settings · Power (#268): five
- * destinations, one row, no Collections tile and no "continue" duplicate of the
- * stage's own Play button. Collections is a shelf inside Library.
+ * Global destinations are not here any more (2026-12 redesign): Home, Library,
+ * Search, Downloads, Notifications, Collections, Settings, Diagnostics and
+ * Power live in the system menu, opened by one button, not in a bottom band.
+ * Collections remains a shelf inside Library.
  */
-export const HOME_ITEM_IDS = ["search", "library", "downloads", "settings", "power"] as const;
-
-export type HomeItemId = (typeof HOME_ITEM_IDS)[number];
 
 /** The shoulder order of the in-shell Settings app. */
 export const SETTINGS_SECTIONS = [
@@ -165,25 +160,5 @@ export function atLibraryTop({ layout, index, columns }: LibraryEdgeInput): bool
       return index < Math.max(1, columns);
     case "compact":
       return index === 0;
-  }
-}
-
-/** Whether Down at this slot leaves the games for the band. */
-export function atLibraryBottom({
-  layout,
-  index,
-  total,
-  columns,
-}: LibraryEdgeInput & { total: number }): boolean {
-  if (total <= 0) return true;
-  switch (layout) {
-    case "shelf":
-      return true;
-    case "grid": {
-      const width = Math.max(1, columns);
-      return Math.floor(index / width) >= Math.floor((total - 1) / width);
-    }
-    case "compact":
-      return index >= total - 1;
   }
 }

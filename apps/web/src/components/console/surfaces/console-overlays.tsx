@@ -73,6 +73,8 @@ export interface ConsoleOverlaysProps {
   collectionsLoading: boolean;
   collectionsError: unknown;
   onCollectionsRetry: () => void;
+  /** The live game, injected at the top of the system menu. */
+  runningTitle: string | null;
 }
 
 /**
@@ -334,6 +336,7 @@ export function ConsoleOverlays({
   collectionsLoading,
   collectionsError,
   onCollectionsRetry,
+  runningTitle,
 }: ConsoleOverlaysProps) {
   const shell = {
     layout,
@@ -356,6 +359,8 @@ export function ConsoleOverlays({
           onHighlight={onHighlight}
           onChoose={onChoose}
           downloads={downloads}
+          runningTitle={runningTitle}
+          unread={unreadNotifications}
         />
       )}
       {overlay === "downloads" && (

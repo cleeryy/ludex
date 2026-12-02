@@ -165,20 +165,17 @@ describe("grid geometry", () => {
 describe("layout direction model", () => {
   const base = { index: 2, total: 10, columns: 5 };
 
-  it("Stage: sideways walks the rail, Up is the actions, Down is the band", () => {
+  it("Stage: sideways walks the rail, Up is the actions, Down is a dead end", () => {
     expect(stepForLayout({ ...base, layout: "shelf", direction: "left" })).toEqual({ type: "move", index: 1 });
     expect(stepForLayout({ ...base, layout: "shelf", direction: "right" })).toEqual({ type: "move", index: 3 });
     expect(stepForLayout({ ...base, layout: "shelf", direction: "up" })).toEqual({
       type: "zone",
       target: "actions",
     });
-    expect(stepForLayout({ ...base, layout: "shelf", direction: "down" })).toEqual({
-      type: "zone",
-      target: "home",
-    });
+    expect(stepForLayout({ ...base, layout: "shelf", direction: "down" })).toEqual({ type: "none" });
   });
 
-  it("Wall: rows inside the wall, actions above the first row, band under the last", () => {
+  it("Wall: rows inside the wall, actions above the first row, a dead end under the last", () => {
     expect(stepForLayout({ ...base, layout: "grid", direction: "left" })).toEqual({ type: "move", index: 1 });
     expect(stepForLayout({ ...base, layout: "grid", direction: "down" })).toEqual({ type: "move", index: 7 });
     expect(stepForLayout({ ...base, index: 7, layout: "grid", direction: "up" })).toEqual({ type: "move", index: 2 });
@@ -187,12 +184,12 @@ describe("layout direction model", () => {
       target: "actions",
     });
     expect(stepForLayout({ ...base, index: 9, layout: "grid", direction: "down" })).toEqual({
-      type: "zone",
-      target: "home",
+      type: "move",
+      index: 9,
     });
   });
 
-  it("List: rows vertically, shelves sideways, the same two exits", () => {
+  it("List: rows vertically, shelves sideways, one exit above the first row", () => {
     expect(stepForLayout({ ...base, layout: "compact", direction: "down" })).toEqual({ type: "move", index: 3 });
     expect(stepForLayout({ ...base, layout: "compact", direction: "up" })).toEqual({ type: "move", index: 1 });
     expect(stepForLayout({ ...base, layout: "compact", direction: "left" })).toEqual({ type: "shelf", delta: -1 });
@@ -202,8 +199,8 @@ describe("layout direction model", () => {
       target: "actions",
     });
     expect(stepForLayout({ ...base, index: 9, layout: "compact", direction: "down" })).toEqual({
-      type: "zone",
-      target: "home",
+      type: "move",
+      index: 9,
     });
   });
 
@@ -216,8 +213,8 @@ describe("layout direction model", () => {
   });
 
   it("a zone step never changes the selected game", () => {
-    const zone = stepForLayout({ ...base, layout: "shelf", direction: "down" });
-    expect(zone).toEqual({ type: "zone", target: "home" });
+    const zone = stepForLayout({ ...base, layout: "shelf", direction: "up" });
+    expect(zone).toEqual({ type: "zone", target: "actions" });
     expect("index" in zone).toBe(false);
   });
 });

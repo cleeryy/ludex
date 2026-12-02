@@ -71,7 +71,7 @@ export function ConsoleNoticeProvider({ children }: { children: ReactNode }) {
   return (
     <ConsoleNoticeContext.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bp-band-h)+var(--bp-safe-y))] z-40 flex justify-start bp-pad-x">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bp-legend-h)+var(--bp-safe-y))] z-40 flex justify-start bp-pad-x">
         <AnimatePresence initial={false}>
           {notice && (
             <motion.div

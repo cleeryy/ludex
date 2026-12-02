@@ -8,6 +8,7 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console shell follows SteamOS Game Mode (`docs/console/REDESIGN-SPEC.md`): global destinations moved out of the bottom band into a system menu on Menu/Guide (`M`) — Home, Library, Search, Downloads, Notifications, Collections, Settings, Diagnostics, Power — with a running game injected at the top. The status strip is status only (no server/IP, version, pad profile or second wordmark), the footer is a two-ended button legend, the Home chip row is gone, and one inset focus ring (3u light line over the room's ink) replaces the outside bracket everywhere. `Down` at the end of the games is now a dead end instead of a destination row.
 - Dependency batch (Nov 30): `notify` 8.2.2 → 9.0.0 (workspace manifest, both
   lockfiles; the watcher API we use is unchanged), `zip` 9.8.1 → 9.8.2,
   `sha2` 0.11.1 → 0.11.2, `walkdir` 2.5.0 → 2.5.1, `rust-embed` 8.13 → 8.14,

@@ -6,14 +6,15 @@ import { BACKDROP_CUE, CARD_CUE, COPY_CUE, cardDelay, reveal } from "./entrance"
 import type { BigPictureLayoutProps } from "./model";
 import { transitionOf } from "./motion";
 import { useChangeWitness } from "./use-change-witness";
-import { ActionRow, MetaLine, ProgressLine, RailCard, SelectedEyebrow, ShelfChips } from "./parts";
+import { ActionRow, MetaLine, ProgressLine, RailCard, SelectedEyebrow } from "./parts";
 
 /**
- * Stage (#268) — the Cabinet home.
+ * Stage (#268, 2026-12 redesign) — the Console home.
  *
- * Full-bleed selected game stage with directional vignette, rich metadata
- * (genres, synopsis, playtime, rating, installed badge), primary/manage
- * actions, interactive shelf tabs, and the 2:3 cover rail below.
+ * Full-bleed stage for the focused game with a directional vignette, the only
+ * metadata on the screen (state, playtime, one line), one primary action and
+ * one secondary, then the 2:3 cover rail. No chip row: the rail is the home
+ * surface and the shoulders switch it; the seam tab strip lands in Wave 2.
  */
 export function ShelfLayout({
   nav,
@@ -26,7 +27,6 @@ export function ShelfLayout({
   percent,
   primary,
   onOpenGame,
-  onOpenCollections,
 }: BigPictureLayoutProps) {
   const shelfChanged = useChangeWitness(nav.shelf?.id);
   const game = nav.selected;
@@ -87,7 +87,7 @@ export function ShelfLayout({
             <span data-bp-action="true">{primary}</span>
             <span data-bp-action="true">
               <Button variant="default" className="bp-button" onClick={() => onOpenGame(game.id)}>
-                {t("Manage")}
+                {t("Details")}
               </Button>
             </span>
           </ActionRow>
@@ -95,9 +95,6 @@ export function ShelfLayout({
       </section>
 
       <section className="relative shrink-0 bg-bg-deep pt-1.5 bp-pad-x" aria-label={t("Games")}>
-        <div className="pb-1">
-          <ShelfChips nav={nav} onOpenCollections={onOpenCollections} />
-        </div>
         <motion.div
           key={nav.shelf?.id ?? "shelf"}
           className="bp-rail nav-scroll"

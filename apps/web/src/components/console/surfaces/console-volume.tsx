@@ -14,7 +14,7 @@ import { Glyph } from "@/components/big-picture/glyphs";
 export function ConsoleVolumeOsd({ osd, reduceMotion }: { osd: VolumeOsd | null; reduceMotion: boolean }) {
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bp-band-h)+var(--bp-safe-y)+1.25rem)] z-50 flex justify-center bp-pad-x"
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bp-legend-h)+var(--bp-safe-y)+1.25rem)] z-50 flex justify-center bp-pad-x"
       aria-live="polite"
       aria-atomic="true"
     >

@@ -11,6 +11,8 @@ import type { ReactNode } from "react";
 
 export type GlyphName =
   | "search"
+  | "home"
+  | "collections"
   | "library"
   | "downloads"
   | "settings"
@@ -32,6 +34,21 @@ export type GlyphName =
 
 function shape(name: GlyphName): ReactNode {
   switch (name) {
+    case "home":
+      return (
+        <>
+          <path d="M4 11 12 4l8 7" />
+          <path d="M6 10v10h12V10" />
+          <path d="M10 20v-5h4v5" />
+        </>
+      );
+    case "collections":
+      return (
+        <>
+          <path d="M9 4h11v11H9z" />
+          <path d="M4 9v11h11" />
+        </>
+      );
     case "search":
       return (
         <>

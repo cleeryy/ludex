@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { HOME_ITEM_IDS } from "../components/big-picture/system-zones";
+import { COMMAND_ITEMS, systemMenuItems } from "../components/big-picture/system-menu";
 
 /* --------------------------------------------------------------------------
    Cabinet anti-slop (#268).
@@ -10,8 +10,9 @@ import { HOME_ITEM_IDS } from "../components/big-picture/system-zones";
    releases. These assertions cover the kill list across the whole console tree —
    the shared components, the `/console` shell, its surfaces and its gates: no
    Soft preset or pastel accents, no six-tile grid or decorative indexes, no
-   layout picker, no uppercase mono words, no second focus ring, one hint strip,
-   no toasts and no outside icon set inside the console chrome.
+   layout picker, no uppercase mono words, no second focus ring, one legend,
+   no permanent navigation bar, no toasts and no outside icon set inside the
+   console chrome.
    -------------------------------------------------------------------------- */
 
 const srcRoot = new URL("..", import.meta.url).pathname;
@@ -69,10 +70,27 @@ describe("the kill list", () => {
     expect(css).not.toMatch(/coral|mint|lilac/);
   });
 
-  it("keeps five destinations in the band and no six-tile grid", () => {
-    expect(HOME_ITEM_IDS).toHaveLength(5);
+  it("keeps global destinations in the system menu, not a permanent nav bar", () => {
+    expect(COMMAND_ITEMS.map((item) => item.id)).toEqual([
+      "home",
+      "library",
+      "search",
+      "downloads",
+      "notifications",
+      "collections",
+      "settings",
+      "diagnostics",
+      "exit",
+    ]);
+    // A running game is injected at the top of the menu, Big Picture style.
+    const withGame = systemMenuItems("Hades");
+    expect(withGame).toHaveLength(COMMAND_ITEMS.length + 1);
+    expect(withGame[0]?.id).toBe("running");
+    expect(systemMenuItems(null)).toHaveLength(COMMAND_ITEMS.length);
+    // The shell draws no band and no own nav list: the menu is the only map.
+    expect(shell).not.toContain("HomeBand");
+    expect(shell).not.toContain("data-bp-band-item");
     expect(offenders((source) => /grid-cols-6|lg:grid-cols-6/.test(source))).toEqual([]);
-    expect(shell).not.toContain("HOME_ITEM_IDS.map");
   });
 
   it("has no decorative index", () => {
@@ -115,19 +133,30 @@ describe("the kill list", () => {
     );
   });
 
-  it("draws one bracket per object and no second ring", () => {
+  it("draws one ring per object and no second ring", () => {
     expect(offenders((source) => /ring-2\b|role="button"/.test(source))).toEqual([]);
     expect(offenders((source) => /data-bp-zone-underline/.test(source))).toEqual([]);
-    const bracketUsers = componentTsx.filter((file) => code(file).includes("<Bracket"));
-    expect(bracketUsers.map((file) => path.basename(file)).sort()).toEqual(["parts.tsx"]);
+    const ringUsers = componentTsx.filter((file) => code(file).includes("<FocusRing"));
+    expect(ringUsers.map((file) => path.basename(file)).sort()).toEqual(["parts.tsx"]);
+    // One token set, defined once on the console root and read everywhere.
+    expect(css).toContain("--bp-ring-width:");
+    expect(css).toContain("--bp-ring-color:");
+    expect(css).not.toContain("[data-bp-bracket");
+    expect(css).not.toContain("[data-bp-rim");
   });
 
-  it("keeps one hint strip: the footer hides while a sheet or the plate is up", () => {
+  it("keeps one legend: the footer hides while a sheet or the plate is up", () => {
+    // Sheets own their own strip; the shell's bottom row is the legend.
     const strips = componentTsx.filter((file) => code(file).includes("<HintStrip"));
-    expect(strips.map((file) => path.basename(file)).sort()).toEqual(["overlays.tsx", "parts.tsx"]);
+    expect(strips.map((file) => path.basename(file)).sort()).toEqual(["overlays.tsx"]);
     expect(shell).toContain("const footerVisible = !overlay && !pendingPower && !launchPlate;");
     expect(shell).toContain("{footerVisible && (");
-    expect(fs.readFileSync(path.join(bigPictureDir, "parts.tsx"), "utf8")).toContain(".slice(0, 3)");
+    const parts = fs.readFileSync(path.join(bigPictureDir, "parts.tsx"), "utf8");
+    expect(parts).toContain("hintsFor(context");
+    expect(parts).toContain(".slice(0, 3)");
+    // The legend states actions only: no pad family, no profile, no version.
+    expect(parts).not.toContain("profileName");
+    expect(parts).not.toContain("Keyboard and mouse");
   });
 
   it("has no toast inside Console", () => {
@@ -155,12 +184,12 @@ describe("the kill list", () => {
     expect(bar).not.toMatch(/tracking-\[0\.18em\]/);
   });
 
-  it("keeps the stage composition: stage, rail and band, no KPI grid", () => {
+  it("keeps the stage composition: stage and rail, no chip row, no KPI grid", () => {
     const stage = fs.readFileSync(path.join(bigPictureDir, "layout-shelf.tsx"), "utf8");
     expect(stage).toContain("bp-stage");
     expect(stage).toContain("bp-rail");
-    expect(fs.readFileSync(path.join(bigPictureDir, "home-row.tsx"), "utf8")).toContain("bp-band");
-    expect(shell).toContain("<HomeBand");
+    expect(stage).not.toContain("ShelfChips");
+    expect(fs.existsSync(path.join(bigPictureDir, "home-row.tsx"))).toBe(false);
   });
 
   it("never escapes to desktop dialogs or desktop routes from Console", () => {

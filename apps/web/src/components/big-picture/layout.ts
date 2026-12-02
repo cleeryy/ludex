@@ -13,7 +13,7 @@
    to be a designer before they could play; this one is a decision.
    -------------------------------------------------------------------------- */
 
-import { atLibraryBottom, atLibraryTop, zoneAfterMove } from "./system-zones";
+import { atLibraryTop, zoneAfterMove } from "./system-zones";
 
 export type BigPictureLayout = "shelf" | "grid" | "compact";
 
@@ -95,7 +95,7 @@ export type LayoutStep =
   | { type: "move"; index: number }
   | { type: "shelf"; delta: -1 | 1 }
   /** The game row has run out: the ring belongs to another zone. */
-  | { type: "zone"; target: "actions" | "home" }
+  | { type: "zone"; target: "actions" }
   | { type: "none" };
 
 export interface StepInput {
@@ -162,13 +162,15 @@ export function gridStepIndex(index: number, delta: number, columns: number, tot
 }
 
 /**
- * The one direction model every layout obeys (#268). Home is three zones on one
- * axis: the stage actions on top, the games, then the band at the bottom.
+ * The one direction model every layout obeys (#268, 2026-12 redesign). Console
+ * is two zones on one axis: the stage actions on top, then the games. There is
+ * no band under the games any more (global destinations moved to the system
+ * menu), so Down at the last row is a dead end and stays silent.
  *
- *   - Stage: Left/Right walk the rail; Up is the stage actions; Down is the band.
+ *   - Stage: Left/Right walk the rail; Up is the stage actions; Down is nothing.
  *   - Wall: Left/Right walk the grid, Up/Down walk the rows; leaving the first
- *     row upwards is the actions, leaving the last row downwards is the band.
- *   - List: Up/Down walk the rows, Left/Right change shelf; the same two exits.
+ *     row upwards is the actions.
+ *   - List: Up/Down walk the rows, Left/Right change shelf; the same exit.
  *
  * Shoulders change shelf everywhere, triggers jump a page.
  */
@@ -187,9 +189,10 @@ export function stepForLayout({ layout, direction, index, total, columns }: Step
   const target = zoneAfterMove("library", direction, {
     layout,
     atLibraryTop: atLibraryTop({ layout, index, columns }),
-    atLibraryBottom: atLibraryBottom({ layout, index, columns, total }),
   });
   if (target !== "library") return { type: "zone", target };
+  // A single-row rail has nowhere to go downwards.
+  if (layout === "shelf") return { type: "none" };
   if (layout === "grid") {
     return { type: "move", index: gridStepIndex(index, delta, columns, total) };
   }

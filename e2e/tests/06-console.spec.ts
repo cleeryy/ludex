@@ -136,7 +136,7 @@ test.describe("console shell", () => {
   // #270 acceptance: "catches a double-dispatch or a dead controller path".
   // The Console mounts one `InputProvider` scope and pushes an overlay scope
   // above it, so the library underneath must not see the same press. Start
-  // opens the quick-actions sheet (7 rows); one Down must advance the ring by
+  // opens the system menu (nine destinations); one Down must advance the ring by
   // exactly one row — two rows means two handlers ran, zero means the sheet
   // swallowed input.
   test("overlay single-dispatch: one press moves one step (#270)", async ({ page }) => {

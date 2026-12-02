@@ -4,8 +4,9 @@
 
 This directory is the source of truth for the Console 2.0 / rebrand work.
 
-| Research | What it covers |
+| Document | What it covers |
 |---|---|
+| [REDESIGN-SPEC.md](REDESIGN-SPEC.md) | 2026-12 redesign, reference SteamOS Game Mode / Big Picture: Big Picture → Ludex mapping, shell model (system menu, status strip, legend), one focus ring, Home/Library/Game/Settings models, five owner decisions, wave plan. Supersedes audit finding 8. |
 | [external.md](research/external.md) | 2024–2026 console/TV/web patterns, Steam/Xbox/PS/Switch/Apple TV/Plex/Kodi, spatial navigation, Gamepad API, TV budgets, sources |
 | [current.md](research/current.md) | Current `/bigpicture` and `components/big-picture/*` inventory, coupling, keep/rewrite/delete, 191 tests |
 | [design.md](research/design.md) | Cabinet brand/UX direction, tokens, IA, screen-by-screen blueprint, customization, motion/sound, anti-slop |
@@ -69,10 +70,11 @@ AppProviders (QueryClient, Settings, Toast, Auth, Preferences, I18n, Update)
 
 ## IA
 
-- **Home:** stage (selected game + primary/secondary action) + rail (5.5 covers) + band (Search · Library · Downloads · Settings · Power).
-- **Library:** shelf/grid + shelf chips; Collections is a chip inside Library.
-- **Game:** one primary action + tabs (Overview · Saves · Artwork · Controller).
-- **Settings:** 4 rooms × 8 knobs, live preview, no Apply.
+- **Shell (2026-12):** no permanent navigation. A system menu on Menu/Guide (`M`) holds Home · Library · Search · Downloads · Notifications · Collections · Settings · Diagnostics · Power, with a running game injected at the top; the top strip is status only and the bottom row is a button legend. See [REDESIGN-SPEC.md](REDESIGN-SPEC.md).
+- **Home:** stage (focused game hero + primary/secondary action) + rail (6 covers); no chip row.
+- **Library:** shelf/grid + shelf chips; Collections is a chip inside Library (Wave 2 turns the chips into X filter / Y sort).
+- **Game:** one primary action + tabs (Overview · Saves · Artwork · Controller) — Wave 3.
+- **Settings:** 4 rooms × 8 knobs, live preview, no Apply — Wave 4 turns it into a left category rail.
 - **Power:** Sleep · Restart · Quit · Sign out; confirm defaults to Cancel.
 - **Search/OSK, notifications, downloads, offline** are console surfaces, not desktop routes.
 - Exactly **two modals**: install and power. Everything else is a non-modal sheet; B restores focus.

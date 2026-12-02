@@ -10,7 +10,8 @@ import { SegmentedGauge } from "@/components/ui/controls";
 import type { HintContext, PadFamily } from "./controller";
 import type { BigPictureLayout } from "./layout";
 import { MOTION_DURATION, REDUCED_FADE, exitOf, transitionOf } from "./motion";
-import { Glyph, type GlyphName } from "./glyphs";
+import { Glyph } from "./glyphs";
+import { systemMenuItems } from "./system-menu";
 import { HintStrip } from "./parts";
 
 /* --------------------------------------------------------------------------
@@ -35,6 +36,7 @@ export function OverlayShell({
   reduceMotion,
   instant = false,
   kind = "panel",
+  align = "center",
   onClose,
   wide = false,
   children,
@@ -56,6 +58,8 @@ export function OverlayShell({
    * screen's `beginMotion("overlayOpen" | "overlayClose")` — one click per press.
    */
   kind?: "panel" | "powerConfirm";
+  /** `start` anchors the panel to the leading edge: the system menu, not a dialog. */
+  align?: "center" | "start";
   onClose: () => void;
   wide?: boolean;
   children: ReactNode;
@@ -65,7 +69,12 @@ export function OverlayShell({
   const scrim = reduceMotion ? REDUCED_FADE : MOTION_DURATION.fast;
   return (
     <motion.div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-scrim/70 p-3 sm:items-center sm:p-6"
+      className={cn(
+        // Every sheet lives inside the 5 % action-safe band: a TV may crop the
+        // outer edge, and the side menu is anchored to the leading edge.
+        "fixed inset-0 z-40 flex items-end justify-center bg-scrim/70 px-[var(--bp-safe-x)] py-3 sm:items-center sm:py-6",
+        align === "start" && "sm:justify-start",
+      )}
       role="presentation"
       onClick={onClose}
       initial={{ opacity: 0 }}
@@ -148,105 +157,30 @@ export function OverlayRow({
 
 /* ------------------------------- command menu ------------------------------ */
 
-export type CommandId =
-  | "play"
-  | "game"
-  | "search"
-  | "downloads"
-  | "notifications"
-  | "profiles"
-  | "diagnostics"
-  | "settings"
-  | "exit";
-
-export interface CommandDefinition {
-  id: CommandId;
-  glyph: GlyphName;
-  label: () => string;
-  detail?: () => string;
-}
-
-/**
- * The Start/Guide menu. Order is the couch order: act on the selected game,
- * find, queue, controller, settings, leave. Every entry has a keyboard parity
- * (`↵`, G, `/`, D, P, M, Esc) and the exit entry asks again before leaving.
- * The layout picker is gone: the composition toggle lives in Settings, where a
- * preference belongs, not in the middle of a game session.
- */
-export const COMMAND_ITEMS: readonly CommandDefinition[] = [
-  {
-    id: "play",
-    glyph: "play",
-    label: () => t("Play or install"),
-  },
-  {
-    id: "game",
-    glyph: "library",
-    label: () => t("Game page"),
-  },
-  {
-    id: "search",
-    glyph: "search",
-    label: () => t("Search the library"),
-    detail: () => t("Find a game without a keyboard."),
-  },
-  {
-    id: "downloads",
-    glyph: "downloads",
-    label: () => t("Downloads"),
-    detail: () => t("Downloads keep running while this is open."),
-  },
-  {
-    id: "notifications",
-    glyph: "bell",
-    label: () => t("Notifications"),
-    detail: () => t("Recent activity from your library and friends."),
-  },
-  {
-    id: "profiles",
-    glyph: "settings",
-    label: () => t("Controller profile"),
-    detail: () => t("Switch the pad setup and vibration."),
-  },
-  {
-    id: "diagnostics",
-    glyph: "bundle",
-    label: () => t("Diagnostics bundle"),
-    detail: () => t("Logs, versions and the resolved plan, with secrets removed."),
-  },
-  {
-    id: "settings",
-    glyph: "settings",
-    label: () => t("Settings"),
-  },
-  {
-    id: "exit",
-    glyph: "power",
-    label: () => t("Power"),
-    detail: () => t("Quit"),
-  },
-];
+export { COMMAND_ITEMS, systemMenuItems } from "./system-menu";
+export type { CommandDefinition, CommandId, SystemMenuItem } from "./system-menu";
 
 export function CommandMenu({
   active,
   onChoose,
   onHighlight,
   downloads,
+  runningTitle = null,
+  unread = 0,
   ...shell
 }: {
   active: number;
   onChoose: (index: number) => void;
   onHighlight: (index: number) => void;
   downloads: number;
+  runningTitle?: string | null;
+  unread?: number;
 } & Omit<Parameters<typeof OverlayShell>[0], "children" | "title" | "subtitle">) {
+  const items = systemMenuItems(runningTitle);
   return (
-    <OverlayShell
-      title={t("Quick actions")}
-      subtitle={t("Everything here works with the controller. B closes this menu.")}
-      {...shell}
-    >
+    <OverlayShell title={t("Menu")} align="start" {...shell}>
       <ul className="flex flex-col gap-0.5">
-        {COMMAND_ITEMS.map((item, index) => {
+        {items.map((item, index) => {
           return (
             <li key={item.id}>
               <OverlayRow
@@ -257,7 +191,13 @@ export function CommandMenu({
                 label={item.label()}
                 detail={item.detail?.()}
                 tone={item.id === "exit" ? "danger" : undefined}
-                trailing={item.id === "downloads" && downloads > 0 ? downloads : undefined}
+                trailing={
+                  item.id === "downloads" && downloads > 0 ? (
+                    downloads
+                  ) : item.id === "notifications" && unread > 0 ? (
+                    <span className="bp-dot" title={t("{count} unread", { count: unread })} />
+                  ) : undefined
+                }
               />
             </li>
           );

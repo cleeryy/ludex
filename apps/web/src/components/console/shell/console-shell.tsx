@@ -84,7 +84,6 @@ import {
   type BigPictureLayout,
   type MoveDirection,
 } from "@/components/big-picture/layout";
-import { consoleRoomLabel, layoutLabel } from "@/components/big-picture/labels";
 import { ConsoleBackdrop } from "@/components/big-picture/console-backdrop";
 import { RoomPreview } from "@/components/big-picture/room-preview";
 import { useConsoleRoom } from "@/components/big-picture/use-console-room";
@@ -101,15 +100,13 @@ import { BUILTIN_THEMES } from "@/theme/registry";
 import type { BigPictureLayoutProps } from "@/components/big-picture/model";
 import { useBigPictureNavigation, type BigPictureShelf } from "@/components/big-picture/navigation";
 import { BigPictureFooter } from "@/components/big-picture/parts";
-import { COMMAND_ITEMS } from "@/components/big-picture/overlays";
+import { systemMenuItems } from "@/components/big-picture/overlays";
 import { ConsoleDialogs } from "@/components/console/surfaces/console-dialogs";
 import { ConsoleOverlays } from "@/components/console/surfaces/console-overlays";
-import { HomeBand, type BandItemDetail } from "@/components/big-picture/home-row";
 import { PowerApp } from "@/components/big-picture/power-app";
 import { SettingsApp } from "@/components/big-picture/settings-app";
 import { SystemBar } from "@/components/big-picture/system-bar";
 import {
-  HOME_ITEM_IDS,
   SETTINGS_SECTIONS,
   closeSystemApp,
   isSettingsSection,
@@ -117,10 +114,8 @@ import {
   restoreZone,
   sameLevel,
   stepSettingsSection,
-  wrapIndex,
   zoneExit,
   type FocusZone,
-  type HomeItemId,
   type SettingsSectionId,
   type ShellLevel,
 } from "@/components/big-picture/system-zones";
@@ -248,7 +243,6 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // and pop animations honest while the URL stays the source of truth.
   const [level, setLevelState] = useState<ShellLevel>(() => levelForSurface(surface));
   const [zone, setZone] = useState<FocusZone>("library");
-  const [homeIndex, setHomeIndex] = useState(0);
   const [appIndex, setAppIndex] = useState(0);
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>(
     () => settingsSectionFromSlug(section),
@@ -326,7 +320,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // choice. None of these leave Big Picture when they change.
   const [overlay, setOverlay] = useState<BigPictureOverlay | null>(() => overlayForSurface(surface));
   const [overlayIndex, setOverlayIndex] = useState(0);
-  const overlayReturnRef = useRef<"library" | "home" | "actions" | "app">("library");
+  const overlayReturnRef = useRef<"library" | "actions" | "app">("library");
   /**
    * The re-focus a closed sheet owes the surface it covered (#270). It is an
    * intent run from a commit effect, not a `setTimeout`: a timer raced the
@@ -720,9 +714,10 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     setSearchIndex((current) => clampSearchIndex(current, cells.length));
   }, [cells.length]);
 
+  const menuEntries = systemMenuItems(runningGame?.title ?? null);
   const overlayCount =
     overlay === "menu"
-      ? COMMAND_ITEMS.length
+      ? menuEntries.length
       : overlay === "exit"
         ? 2
         : overlay === "downloads"
@@ -833,13 +828,12 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const navRef = useRef(nav);
   navRef.current = nav;
 
-  const focusSurface = useCallback((target: "home" | "app" | "library") => {
+  const focusSurface = useCallback((target: "app" | "library") => {
     if (target === "library") {
       navRef.current.focusSelected();
       return;
     }
-    const selector = target === "home" ? "[data-home-active='true']" : "[data-system-active='true']";
-    const element = document.querySelector<HTMLElement>(selector);
+    const element = document.querySelector<HTMLElement>("[data-system-active='true']");
     if (!element) return;
     // One ring at a time: the game card keeps its selected ring, not the
     // gamepad outline it wore before the zone step.
@@ -896,11 +890,6 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     syncLevelUrl({ kind: "app", id: "settings" }, next);
   };
 
-  const enterHome = () => {
-    setZone("home");
-    setHomeIndex(0);
-  };
-
   const returnToLibrary = (cue: CueId | null = "click") => {
     emit(cue);
     setZone("library");
@@ -910,16 +899,11 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   };
 
   /**
-   * The game row handed a direction to the shell (#197). Home lands on the
-   * system row; actions lands on the Spotlight quick actions; the library is
-   * where B and the exit direction always return.
+   * The game row handed a direction to the shell (#197). Up lands on the stage
+   * actions; there is no destination band any more, so Down is never a zone
+   * step. The library is where B always returns.
    */
   const enterZone = (target: FocusZone) => {
-    if (target === "home") {
-      emit("move");
-      enterHome();
-      return;
-    }
     if (target === "actions") {
       emit("move");
       setZone("actions");
@@ -932,30 +916,18 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   };
 
   /**
-   * One direction inside a secondary zone. Left/right wrap the system ring and
-   * clamp the action row; the direction that points back at the games leaves
-   * the zone, and the opposite direction is a dead end on purpose.
+   * One direction inside the stage actions: left/right clamp the action row,
+   * Down leaves the zone for the games.
    */
   const moveZone = (direction: MoveDirection) => {
-    if (zone === "home") {
-      if (direction === "left" || direction === "right") {
-        emit("move");
-        setHomeIndex((current) => wrapIndex(current, direction === "left" ? -1 : 1, HOME_ITEM_IDS.length));
-      } else if (direction === zoneExit(layout, "home")) {
-        // Leaving a zone with a direction is a movement, not a "back".
-        returnToLibrary(null);
-      }
-      return;
-    }
-    if (zone === "actions") {
-      if (direction === "left" || direction === "right") {
-        const before = actionIndexRef.current;
-        const next = clampIndex(before + (direction === "left" ? -1 : 1), actionTargets().length);
-        if (next !== before) emit("move");
-        focusActions(next);
-      } else if (direction === zoneExit(layout, "actions")) {
-        returnToLibrary(null);
-      }
+    if (zone !== "actions") return;
+    if (direction === "left" || direction === "right") {
+      const before = actionIndexRef.current;
+      const next = clampIndex(before + (direction === "left" ? -1 : 1), actionTargets().length);
+      if (next !== before) emit("move");
+      focusActions(next);
+    } else if (direction === zoneExit(layout, "actions")) {
+      returnToLibrary(null);
     }
   };
 
@@ -1179,7 +1151,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const openOverlay = (next: BigPictureOverlay) => {
     beginMotion("overlayOpen");
     overlayReturnRef.current =
-      level.kind === "app" ? "app" : zone === "home" ? "home" : zone === "actions" ? "actions" : "library";
+      level.kind === "app" ? "app" : zone === "actions" ? "actions" : "library";
     setOverlay(next);
     // #267: the queue and the couch search are routes. The state changes first
     // so the surface opens in this commit; the URL follows with `replace` so
@@ -1214,8 +1186,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     // hook's ref already holds the new selection (a search pick moves it while
     // the sheet is up), so the ring lands on the right one.
     overlayFocusRef.current = () => {
-      if (target === "home") focusSurface("home");
-      else if (target === "actions") focusActions(actionIndexRef.current);
+      if (target === "actions") focusActions(actionIndexRef.current);
       else if (target === "app") focusSurface("app");
       else navRef.current.focusSelected();
     };
@@ -1276,25 +1247,34 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const activateOverlay = (index = overlayIndex) => {
     switch (overlay) {
       case "menu": {
-        const item = COMMAND_ITEMS[index];
+        const item = systemMenuItems(runningGame?.title ?? null)[index];
         if (!item) return;
         switch (item.id) {
-          case "play":
-            closeOverlay(false);
-            return confirm();
-          case "game":
-            if (!selected) return;
+          case "running":
+            if (!runningGame) return;
             emit("confirm");
             closeOverlay(false);
-            return navigate(consolePathFor("game", { gameId: selected.id }));
+            return navigate(consolePathFor("game", { gameId: runningGame.gameId }));
+          case "home":
+            emit("confirm");
+            closeOverlay(false);
+            navigate(consolePathFor("home"), { replace: true });
+            window.setTimeout(() => navRef.current.focusSelected(), 0);
+            return;
+          case "library":
+            emit("confirm");
+            closeOverlay(false);
+            navigate(consolePathFor("library"), { replace: true });
+            window.setTimeout(() => navRef.current.focusSelected(), 0);
+            return;
           case "search":
             return openOverlay("search");
           case "downloads":
             return openOverlay("downloads");
           case "notifications":
             return openOverlay("notifications");
-          case "profiles":
-            return openOverlay("profiles");
+          case "collections":
+            return openOverlay("collections");
           case "diagnostics": {
             if (!selected) return;
             emit("confirm");
@@ -1607,7 +1587,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         case "down":
           return moveZone(action);
         case "confirm":
-          return zone === "home" ? activateHome(homeIndex) : activateAction(actionIndexRef.current);
+          return activateAction(actionIndexRef.current);
         case "back":
           return returnToLibrary();
         case "menu":
@@ -1713,8 +1693,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
       active.hasAttribute("data-gamepad-focus") ||
       active.closest("[data-gamepad-target]") !== null;
     if (!ownsFocus) return;
-    if (restored === "home") focusSurface("home");
-    else if (restored === "actions") focusActions(actionIndexRef.current);
+    if (restored === "actions") focusActions(actionIndexRef.current);
     else nav.focusSelected();
   }, [layout, level, nav, focusSurface, focusActions]);
 
@@ -1753,51 +1732,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const activateSetting = settings.activate;
   const adjustSetting = settings.adjust;
 
-  /* --------------------------------- the band ------------------------------ */
-
-  const bandDetails: Record<HomeItemId, BandItemDetail> = {
-    search: { detail: t("Your whole library, one query away.") },
-    library: { detail: layoutLabel(layout) },
-    downloads:
-      activeCount > 0
-        ? {
-            detail: tn(activeCount, "1 downloading", "{count} downloading"),
-            count: activeCount,
-            dot: true,
-          }
-        : { detail: t("No downloads running.") },
-    settings: { detail: consoleRoomLabel(room.room) },
-    power: { detail: consoleActive ? t("End session") : t("Quit") },
-  };
-
-  const activateHome = (index: number) => {
-    const id = HOME_ITEM_IDS[index];
-    if (!id) return;
-    switch (id) {
-      case "search":
-        openOverlay("search");
-        return;
-      case "library":
-        returnToLibrary();
-        return;
-      case "downloads":
-        openOverlay("downloads");
-        return;
-      case "settings":
-        openApp("settings");
-        return;
-      case "power":
-        openApp("power");
-        return;
-    }
-  };
-
   /* ------------------------------- focus sync ------------------------------ */
-
-  useEffect(() => {
-    if (level.kind !== "library" || zone !== "home" || overlay || pendingPower) return;
-    focusSurface("home");
-  }, [level, zone, homeIndex, overlay, pendingPower, focusSurface]);
 
   useEffect(() => {
     if (level.kind !== "library" || zone !== "actions" || overlay || pendingPower) return;
@@ -1984,8 +1919,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         }
         if (key === "Enter") {
           event.preventDefault();
-          if (zone === "home") activateHome(homeIndex);
-          else activateAction(actionIndexRef.current);
+          activateAction(actionIndexRef.current);
           return;
         }
         if (key === "Backspace") {
@@ -2124,31 +2058,15 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
       ? hintContextFor(overlay)
       : level.kind === "app"
         ? level.id
-        : zone === "home"
-          ? "home"
-          : zone === "actions"
-            ? "actions"
-            : "library";
+        : zone === "actions"
+          ? "actions"
+          : "library";
 
-  // #268: the band is always the bottom zone of the home axis — Search ·
-  // Library · Downloads · Settings · Power. State lives in the bar, the band
-  // carries destinations, and the layout no longer moves the chrome around.
-  const band = (
-    <HomeBand
-      active={homeIndex}
-      focused={zone === "home"}
-      details={bandDetails}
-      onHighlight={setHomeIndex}
-      onChoose={activateHome}
-      settled={entranceDone || layoutTouched}
-    />
-  );
   const gameSurfaceTarget =
     surface === "game"
       ? (games.find((entry) => entry.id === gameId) ?? selected ?? null)
       : null;
-  const bandVisible = level.kind === "library" && !gameSurfaceTarget;
-  // One hint strip at a time: a sheet owns the strip while it is open, and the
+  // One legend at a time: a sheet owns the strip while it is open, and the
   // launch plate owns the screen.
   const footerVisible = !overlay && !pendingPower && !launchPlate;
 
@@ -2177,16 +2095,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
 
       <SystemBar
         user={user}
-        serverLabel={serverLabel}
         online={online}
-        padConnected={gamepad.connected}
-        padFamily={padFamilyLabel(padFamilyName)}
         padBattery={padBattery?.level ?? null}
         padCharging={padBattery?.charging ?? false}
         refreshing={!isPending && isFetching}
-        consoleActive={consoleActive}
         unreadNotifications={unreadNotifications}
         onOpenNotifications={() => openOverlay("notifications")}
+        onOpenMenu={() => openOverlay("menu")}
       />
 
       {!online && (
@@ -2337,17 +2252,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         </div>
       </main>
 
-      {bandVisible && band}
-
       {footerVisible && (
         <BigPictureFooter
           layout={layout}
           connected={gamepad.connected}
           family={padFamilyName}
           swapAB={swapAB}
-          profileName={padResolutionNow.profile.name}
           context={footerContext}
-          haptics={haptics}
         />
       )}
 
@@ -2390,6 +2301,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         collectionsLoading={collectionsQuery.isPending}
         collectionsError={collectionsQuery.isError ? collectionsQuery.error : null}
         onCollectionsRetry={() => void collectionsQuery.refetch()}
+        runningTitle={runningGame?.title ?? null}
       />
       <ConsoleDialogs
         layout={layout}

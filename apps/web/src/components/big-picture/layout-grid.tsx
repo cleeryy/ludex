@@ -79,7 +79,7 @@ export function GridLayout({
               <span data-bp-action="true">{primary}</span>
               <span data-bp-action="true">
                 <Button variant="default" className="bp-button" onClick={() => onOpenGame(game.id)}>
-                  {t("Manage")}
+                  {t("Details")}
                 </Button>
               </span>
             </ActionRow>

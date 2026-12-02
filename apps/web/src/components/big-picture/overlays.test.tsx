@@ -199,7 +199,7 @@ describe("console downloads overlay (issue 237 / B3)", () => {
   });
 });
 
-describe("quick actions (issue 298)", () => {
+describe("system menu (issue 298 / 2026-12 redesign)", () => {
   it("keeps the diagnostics bundle reachable with the pad only", () => {
     expect(COMMAND_ITEMS.some((item) => item.id === "diagnostics")).toBe(true);
     render(
@@ -218,6 +218,12 @@ describe("quick actions (issue 298)", () => {
       />,
     );
     // Every row is a focusable button driven by the same ring as the library.
-    expect(screen.getByRole("button", { name: /Diagnostics bundle/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Diagnostics/ })).toBeTruthy();
+    // The menu is the console's only map: Home first, Power last, no subtitle
+    // teaching the input model.
+    const labels = screen.getAllByRole("listitem").map((item) => item.textContent?.trim());
+    expect(labels[0]).toContain("Home");
+    expect(labels[labels.length - 1]).toContain("Power");
+    expect(screen.queryByText(/B closes this menu/)).toBeNull();
   });
 });
