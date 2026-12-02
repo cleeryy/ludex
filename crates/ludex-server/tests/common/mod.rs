@@ -260,6 +260,11 @@ pub async fn run_scan(server: &TestServer, token: &str) {
 /// package the server needs: superblock, TOC (`root/exefs/main`), one raw NSO
 /// extent.
 pub fn nup_fixture(build_id: [u8; 32]) -> Vec<u8> {
+    nup_fixture_with_title(build_id, 0x0100_0000_0000_0000)
+}
+
+/// A `.nup` fixture carrying `build_id` and one base package named `title_id`.
+pub fn nup_fixture_with_title(build_id: [u8; 32], title_id: u64) -> Vec<u8> {
     const SUPERBLOCK: usize = 0x80;
     const TOC_HEADER: u64 = 0x30;
     const PACKAGE_RECORD: u64 = 0x40;
@@ -315,7 +320,7 @@ pub fn nup_fixture(build_id: [u8; 32]) -> Vec<u8> {
 
     // Package 0: base title, exefs = directory 1, no RomFS.
     let package_at = packages_at as usize;
-    put_u64(&mut toc, package_at, 0x0100_0000_0000_0000);
+    put_u64(&mut toc, package_at, title_id);
     put_u32(&mut toc, package_at + 0x08, 0);
     put_u32(&mut toc, package_at + 0x0C, 1);
     put_u32(&mut toc, package_at + 0x10, u32::MAX);

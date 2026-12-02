@@ -13,6 +13,7 @@ mod download;
 mod edit;
 mod list;
 mod progress;
+mod recomp;
 mod stream;
 mod summary;
 mod versions;
@@ -30,6 +31,7 @@ pub(crate) use delete::remove_game;
 pub use delete::DeleteGameResponse;
 pub(crate) use download::{age_blocked, age_not_found, deny_age_restricted, game_age_rating};
 pub(crate) use list::fetch_detail;
+pub use recomp::RecompCandidatesResponse;
 pub(crate) use summary::{summary_from_list, version_status, FROM_JOINS, LIST_COLUMNS};
 pub(crate) use versions::DeleteMode;
 
@@ -45,6 +47,7 @@ pub fn router() -> Router<AppState> {
                 .delete(delete::delete_game),
         )
         .route("/games/{id}/refresh-metadata", post(edit::refresh_metadata))
+        .route("/games/{id}/recomp", get(recomp::recomp_candidates))
         .route(
             "/games/{id}/download-ticket",
             post(download::download_ticket),
@@ -139,6 +142,14 @@ pub(crate) const DOCS: &[RouteDoc] = &[
         "Game detail",
         Auth::Session,
         Payload::Schema("GameDetail"),
+    ),
+    route(
+        HttpMethod::Get,
+        "/games/{id}/recomp",
+        "Games",
+        "Native-port candidates for an identified ROM",
+        Auth::Session,
+        Payload::Schema("RecompCandidatesResponse"),
     ),
     body(
         route(

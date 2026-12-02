@@ -483,7 +483,7 @@ pub(crate) async fn fetch_detail(
 /// Picks the pinned version when it has one, otherwise the newest available
 /// version that was identified. Missing versions are ignored: a header read
 /// from a vanished file would describe an archive the user can no longer play.
-async fn fetch_rom_identity(
+pub(super) async fn fetch_rom_identity(
     pool: &db::Database,
     game_id: i64,
     default_version_id: Option<i64>,
@@ -510,7 +510,7 @@ async fn fetch_rom_identity(
 /// Picks the pinned version when it has one, otherwise the newest available
 /// version that was identified. Missing versions are ignored: an identity read
 /// from a vanished container would describe a file the user can no longer play.
-async fn fetch_nup_identity(
+pub(super) async fn fetch_nup_identity(
     pool: &db::Database,
     game_id: i64,
     default_version_id: Option<i64>,

@@ -136,6 +136,42 @@ interface NupIdentityInfo {
   }>;
 }
 
+/** One verified recomp / native-port project from the vendored core catalog. */
+interface RecompEntry {
+  /** Stable kebab-case id (`longshot-oot-switch2`). */
+  id: string;
+  title: string;
+  /** Platform slug (`n64`, `switch2`). */
+  platform: string;
+  project: { name: string; host: string; repo: string; license: string };
+  /** Accepted fingerprints; at least one is set. */
+  match: {
+    buildIdPrefix: string | null;    // .nup NSO module id prefix, lowercase hex
+    gameCode: string | null;         // N64 cartridge code (`NBKE`, `NZSE`)
+    canonicalSha256: string | null;  // dump-independent SHA-256
+    titleId: string | null;          // Switch program id, uppercase hex
+  };
+  toolchain: {
+    kind: "builder" | "launcher" | "runtime-extract";
+    /** Support-check command; `{game}` is the dump path. Empty when undocumented. */
+    check: string[];
+    /** Build command; `{game}` and `{profile}` are placeholders. */
+    build: string[];
+    requirements: string[];
+  };
+  notes: string;
+}
+
+/** Whether the stored dump is a build the project supports. */
+type RecompVerdict = "supported" | "differentBuild" | "unknown";
+
+interface RecompCandidate {
+  entry: RecompEntry;
+  verdict: RecompVerdict;
+  /** One sentence: which fingerprint matched, or which one differs. */
+  reason: string;
+}
+
 interface GameVideo {
   title: string;
   url: string;
@@ -545,6 +581,7 @@ payload are ignored. New and existing accounts default to
 | GET | `/api/games` | query: `q`, `genre`, `state`, `bookmarked`, `earlyAccess`, `yearFrom`, `yearTo`, `players`, `playtimeMin`, `playtimeMax`, `minRating`, `provider`, `platform`, `kind` (`game\|rom`), `status` (`available` default, `missing`, `partial`, `all`; #210), `sort` (`title\|releaseDate\|rating\|addedAt\|lastPlayed\|playtime`), `order` (`asc\|desc`), `page` (1), `limit` (48, max 200) → `{ items, total, page, limit }`. The default hides games with zero available versions; `status=all` is the "show missing" view, `status=missing` its count/listing. |
 | GET | `/api/games/suggest` | query: `q`, `limit` (8, max 20) → `{ query, suggestions: [{ id, title, year, coverUrl, matchedField, matchedTitle, score }] }`; top matches, best first |
 | GET | `/api/games/{id}` | `GameDetail`; a `kind = "rom"` entry carries `romIdentity` (header platform, game code, title, region, revision, dump byte order, canonical SHA-256, confidence) — or `nupIdentity` (`formatMajor`, `buildId`, `titles`) for a `.nup` container — and `null` in the other field. Both are `null` when the file could not be identified |
+| GET | `/api/games/{id}/recomp` | session; `{ candidates: RecompCandidate[] }`. The dump identity is read server-side from `nup_identities`/`rom_identities` (pinned version first, else the newest available), never from the client. Entries that concern the dump are returned `supported` first: `supported` when a published build-id prefix, game code or canonical SHA-256 matches (or the entry publishes no build fingerprint and only the program id/game code identifies the game); `differentBuild` when a catalogued project targets the same program/game but the stored build differs, including when no build id could be read. Unrelated entries are omitted, so an unknown ROM, an unidentified ROM, or a non-ROM game returns `{ candidates: [] }` — `unknown` is never emitted. 404 `game_not_found` for an unknown game id |
 | GET | `/api/games/random` | same filters as list → `GameSummary`; 404 when empty |
 | PATCH | `/api/games/{id}` | editor; editable metadata fields (`altTitles`, `players`) + `launch` object; returns `GameDetail` |
 | POST | `/api/games/{id}/refresh-metadata` | editor; 202 `{ queued: true }`. The job fetches the stored provider id when one is set instead of searching by title again (#135) |
@@ -561,6 +598,20 @@ payload are ignored. New and existing accounts default to
 | DELETE | `/api/games/{id}/versions/{versionId}?confirm=true` | editor; deletes one archive file (local and object storage) and its row, keeps the game/metadata/saves and appends `game.version_deleted` to the audit log. 400 `confirmation_required`, 409 `version_missing`, `root_unavailable`, `version_in_use` (download or stream running) or `last_version`; when the deleted row was the default, the pin moves to the newest remaining version. Returns `{ versionId, freedBytes, defaultVersionId }` |
 | DELETE | `/api/games/{id}?mode=library\|archives&confirm=true` | removes a whole game (#209, #210). `mode=library` requires editor and deletes the rows only: archives stay on disk and a scan re-adds the game. `mode=archives` requires administrator and unlinks the archive files first, then the rows. `keepFiles=true` is accepted as a legacy spelling of `mode=library`. Every file must canonicalise below its resolved library root; a symlink or a path that escapes the root is refused with `409 unsafe_path` and nothing is deleted. A file that is already gone is not an error. An offline root (`root_unavailable`) or an in-flight transfer is `409`. Requires `confirm=true` (`400 confirmation_required`), `400 mode_required` without a mode, and `404 game_not_found`. Returns `{ gameId, mode, versions, missingVersions, deletedFiles, freedBytes, keptFiles }` and appends `game.deleted` (actor, mode, paths, counts) to the audit log. Cascade: versions, progress, bookmarks, play sessions, collection entries, share links, achievements + unlocks + sources/scans, cloud-save snapshots and remote installs. Kept: the activity feed and notifications (game id set to null), audit logs, health findings, uploads and provider fetches. |
 | GET | `/api/games/{id}/versions/{versionId}/local-path` | embedded/local mode + loopback only → `{ path }`, else 404 |
+
+### Recomp / native-port candidates
+
+`GET /api/games/{id}/recomp` tells a dump that the server already identified
+whether a native port targets it. The catalog is vendored in
+`crates/ludex-core/data/recomp-catalog.json` and embedded with `include_str!`,
+so the server and the desktop read the same facts; it carries only claims
+verified against the project's own repository, documentation or release API
+(as of 2026-12-02: Longshot, Recompia, the Xenoblade Chronicles 2 Switch 2
+Edition port, and the N64 decompilation ports matched by US game code).
+`RecompMatch.verdict` is a verdict on the stored dump, not on the game: a
+different `.nup` build of the right program is `differentBuild`, not
+`supported`. The matcher is pure and lives in `ludex_core::recomp`; `validate`
+checks ids, required fields and command vectors before a catalog update ships.
 
 ### Version management and rollback (#168)
 

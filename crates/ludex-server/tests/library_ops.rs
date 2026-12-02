@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use common::nup_fixture;
+use common::{nup_fixture, nup_fixture_with_title};
 use ludex_server::{start, Config, ServerHandle};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{json, Value};
@@ -675,11 +675,15 @@ async fn a_reconnected_root_reuses_its_index_without_marking_versions_missing() 
 /// code at 0x3B and the revision byte at 0x3F, where a real cartridge keeps
 /// them.
 fn n64_fixture(revision: u8) -> Vec<u8> {
+    n64_fixture_with_code(b"NZLE", revision)
+}
+
+fn n64_fixture_with_code(code: &[u8; 4], revision: u8) -> Vec<u8> {
     let mut rom = vec![0_u8; 0x2000];
     rom[0..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
     rom[0x20..0x2D].copy_from_slice(b"MYSTERY QUEST");
     rom[0x2D..0x34].fill(b' ');
-    rom[0x3B..0x3F].copy_from_slice(b"NZLE");
+    rom[0x3B..0x3F].copy_from_slice(code);
     rom[0x3F] = revision;
     for (index, byte) in rom[0x40..].iter_mut().enumerate() {
         *byte = (index % 241) as u8;
@@ -875,4 +879,171 @@ async fn nup_container_is_identified_and_exposed_alongside_cartridge_headers() {
         .expect("rom identity count");
     assert_eq!(rom_identities, 1, "a cartridge must stay in rom_identities");
     pool.close().await;
+}
+
+/// `GET /api/games/{id}/recomp` reads the stored identity, never the client:
+/// a supported `.nup` build, the same program with another build, a published
+/// Pokopia build, an N64 cartridge matched by game code, and unknown dumps.
+#[tokio::test]
+async fn recomp_candidates_are_matched_from_the_stored_identity() {
+    let server = TestServer::start().await;
+    let token = server.setup().await;
+    wait_for_scan(&server, &token).await;
+
+    let roms = server.temp.path().join("recomp-roms");
+    std::fs::create_dir_all(&roms).expect("mkdir");
+    // Longshot accepts build prefix e0f3ccfa for the OoT Switch 2 program.
+    let mut longshot_build = [0_u8; 32];
+    longshot_build[..4].copy_from_slice(&[0xE0, 0xF3, 0xCC, 0xFA]);
+    std::fs::write(
+        roms.join("Ocarina of Time.nup"),
+        nup_fixture_with_title(longshot_build, 0x0400_4860_24DE_C000),
+    )
+    .expect("nup");
+    // Same program, another build: the title must not be grouped with the
+    // supported dump, so it gets its own file name.
+    std::fs::write(
+        roms.join("Old Ocarina Dump.nup"),
+        nup_fixture_with_title([0xAB; 32], 0x0400_4860_24DE_C000),
+    )
+    .expect("nup");
+    let pokopia_build = hex::decode("76a489f3bd3642fa5e18bd83d32c98bacc5f7d0e").expect("hex");
+    let mut pokopia = [0_u8; 32];
+    // The project publishes the first 20 bytes; the module id is 32 bytes.
+    pokopia[..pokopia_build.len()].copy_from_slice(&pokopia_build);
+    std::fs::write(
+        roms.join("Pokopia.nup"),
+        nup_fixture_with_title(pokopia, 0x0400_A3A0_1EE4_C000),
+    )
+    .expect("nup");
+    // N64 US Banjo-Kazooie: matched by game code only.
+    std::fs::write(
+        roms.join("Banjo-Kazooie.z64"),
+        n64_fixture_with_code(b"NBKE", 0),
+    )
+    .expect("n64");
+    // A cartridge no catalog entry knows.
+    std::fs::write(roms.join("Mystery Quest.z64"), n64_fixture(2)).expect("n64");
+
+    let (status, created) = server
+        .post(
+            "/api/library/roots",
+            Some(&token),
+            Some(json!({
+                "path": roms.display().to_string(),
+                "label": "Recomp",
+                "kind": "rom"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    trigger_root_scan(&server, &token, created["id"].as_i64().expect("root id")).await;
+
+    let (status, games) = server
+        .get("/api/games?kind=rom&limit=50", Some(&token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{games}");
+    let games = games["items"].as_array().expect("items");
+    let game_id = |title: &str| {
+        games
+            .iter()
+            .find(|game| game["title"] == title)
+            .unwrap_or_else(|| panic!("missing {title}: {games:?}"))["id"]
+            .as_i64()
+            .expect("id")
+    };
+
+    let supported = recomp_candidates(&server, &token, game_id("Ocarina of Time")).await;
+    let candidates = supported["candidates"].as_array().expect("candidates");
+    assert_eq!(candidates.len(), 1, "{supported}");
+    assert_eq!(
+        candidates[0]["entry"]["id"], "longshot-oot-switch2",
+        "{supported}"
+    );
+    assert_eq!(
+        candidates[0]["entry"]["project"]["license"], "GPL-3.0-or-later",
+        "{supported}"
+    );
+    assert_eq!(candidates[0]["verdict"], "supported", "{supported}");
+    assert!(
+        candidates[0]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("e0f3ccfa")),
+        "{supported}"
+    );
+
+    let older = recomp_candidates(&server, &token, game_id("Old Ocarina Dump")).await;
+    let candidates = older["candidates"].as_array().expect("candidates");
+    assert_eq!(candidates.len(), 1, "{older}");
+    assert_eq!(
+        candidates[0]["entry"]["id"], "longshot-oot-switch2",
+        "{older}"
+    );
+    assert_eq!(candidates[0]["verdict"], "differentBuild", "{older}");
+
+    let pokopia = recomp_candidates(&server, &token, game_id("Pokopia")).await;
+    let candidates = pokopia["candidates"].as_array().expect("candidates");
+    assert_eq!(candidates.len(), 1, "{pokopia}");
+    assert_eq!(
+        candidates[0]["entry"]["id"], "recompia-pokopia-switch2",
+        "{pokopia}"
+    );
+    assert_eq!(candidates[0]["verdict"], "supported", "{pokopia}");
+
+    let banjo = recomp_candidates(&server, &token, game_id("Banjo-Kazooie")).await;
+    let candidates = banjo["candidates"].as_array().expect("candidates");
+    assert_eq!(candidates.len(), 1, "{banjo}");
+    assert_eq!(
+        candidates[0]["entry"]["id"], "lighthouse-banjo-kazooie",
+        "{banjo}"
+    );
+    assert_eq!(candidates[0]["verdict"], "supported", "{banjo}");
+
+    let unknown = recomp_candidates(&server, &token, game_id("Mystery Quest")).await;
+    assert_eq!(
+        unknown["candidates"].as_array().map(Vec::len),
+        Some(0),
+        "{unknown}"
+    );
+
+    // Non-ROM games answer with an empty list instead of a 404.
+    let now = "2026-12-02T00:00:00Z";
+    let pool = ludex_server::db::connect(&ludex_server::config::default_database_url(
+        &server.data_dir,
+    ))
+    .await
+    .expect("test database");
+    let archive_game: i64 = ludex_server::db::query(
+        "INSERT INTO games (title, sort_title, kind, created_at, updated_at)
+         VALUES (?, ?, 'game', ?, ?)",
+    )
+    .bind("Archive Game")
+    .bind("archive game")
+    .bind(now)
+    .bind(now)
+    .returning_id(&pool)
+    .await
+    .expect("archive game");
+    pool.close().await;
+    let archive = recomp_candidates(&server, &token, archive_game).await;
+    assert_eq!(
+        archive["candidates"].as_array().map(Vec::len),
+        Some(0),
+        "{archive}"
+    );
+
+    // Unknown game: the usual 404; no token: 401.
+    let (status, body) = server.get("/api/games/999999/recomp", Some(&token)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "game_not_found", "{body}");
+    let (status, body) = server.get("/api/games/999999/recomp", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+}
+
+async fn recomp_candidates(server: &TestServer, token: &str, game_id: i64) -> Value {
+    let (status, body) = server
+        .get(&format!("/api/games/{game_id}/recomp"), Some(token))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
 }
