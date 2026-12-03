@@ -272,6 +272,16 @@ pub struct LocalSettings {
     /// system window menu. Ignored on macOS, which always keeps its native
     /// traffic lights.
     pub native_title_bar: bool,
+    /// Launch Ludex when the user signs in to this computer (#393). Off by
+    /// default. The OS entry is written by `set_launch_at_login`; this flag
+    /// only records the choice (`docs/STARTUP.md`).
+    #[serde(default)]
+    pub launch_at_login: bool,
+    /// Keep a login start in the tray instead of opening the window (#393).
+    /// Only read on a start carrying `--autostart`, so a manual launch always
+    /// shows the window; cleared when `launchAtLogin` is off.
+    #[serde(default)]
+    pub start_minimized: bool,
     /// Release channel followed by the updater.
     pub update_channel: UpdateChannel,
     /// Check for app updates shortly after startup (at most once per 24 h).
@@ -847,6 +857,8 @@ impl Default for LocalSettings {
             install_transport: None,
             close_to_tray: true,
             native_title_bar: false,
+            launch_at_login: false,
+            start_minimized: false,
             update_channel: UpdateChannel::Stable,
             check_updates_on_startup: true,
             last_update_check_at: None,
@@ -1200,6 +1212,13 @@ impl LocalSettings {
                 Some((game_id, preference.clone().normalized()?))
             })
             .collect();
+        // #393: "start minimized" describes the login start only, so it cannot
+        // be stored while the login entry is off. Repairing the pair here keeps
+        // the toggle honest after a hand edit or a save from an older bundle
+        // instead of leaving a switch that silently does nothing.
+        if !self.launch_at_login {
+            self.start_minimized = false;
+        }
     }
 
     /// Trim, deduplicate and migrate the GameVault roots (#134).
@@ -2355,6 +2374,51 @@ mod tests {
         // The value survives a reload, which is what the offline cache needs.
         let parsed: LocalSettings = serde_json::from_value(json).expect("deserialize");
         assert_eq!(parsed.ui_language, "pt-br");
+    }
+
+    #[test]
+    fn startup_settings_default_off_and_round_trip() {
+        // #393: both switches are off on an older settings file, and the pair
+        // survives a save/load cycle as `launchAtLogin`/`startMinimized`.
+        let legacy: LocalSettings = serde_json::from_str("{}").expect("legacy settings");
+        assert!(!legacy.launch_at_login);
+        assert!(!legacy.start_minimized);
+
+        let dir = temp_dir("startup");
+        let path = dir.join("settings.json");
+        let mut settings = LocalSettings::for_app_data(&dir);
+        settings.launch_at_login = true;
+        settings.start_minimized = true;
+        save(&path, &settings).expect("save");
+
+        let loaded = load(&path, &dir);
+        assert!(loaded.launch_at_login);
+        assert!(loaded.start_minimized);
+        let json = serde_json::to_value(&loaded).expect("serialize");
+        assert_eq!(json["launchAtLogin"], true);
+        assert_eq!(json["startMinimized"], true);
+    }
+
+    #[test]
+    fn start_minimized_needs_launch_at_login() {
+        // #393: the tray-only start belongs to the login entry. A pair that
+        // says otherwise (hand edit, older bundle) is repaired on save so the
+        // switch never describes something the next start cannot do.
+        let mut settings = LocalSettings {
+            launch_at_login: false,
+            start_minimized: true,
+            ..LocalSettings::default()
+        };
+        settings.normalize(Path::new("/tmp/ludex-test"));
+        assert!(!settings.start_minimized);
+
+        let mut enabled = LocalSettings {
+            launch_at_login: true,
+            start_minimized: true,
+            ..LocalSettings::default()
+        };
+        enabled.normalize(Path::new("/tmp/ludex-test"));
+        assert!(enabled.start_minimized);
     }
 
     #[test]

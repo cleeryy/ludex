@@ -26,6 +26,7 @@ import { ConsoleShellPanel } from "@/components/settings/console-shell-panel";
 import { AvatarPanel } from "@/components/settings/avatar-panel";
 import { PreferencesSyncPanel } from "@/components/settings/preferences-sync";
 import { SecurityBody } from "@/components/settings/security-panel";
+import { StartupPanel } from "@/components/settings/startup-panel";
 import type { DesktopSettingsController } from "@/components/settings/use-desktop-settings";
 import { GettingStartedCard } from "@/components/onboarding/getting-started";
 import { qk } from "@/lib/query-keys";
@@ -306,25 +307,29 @@ export function AppearanceBody({ desktop }: { desktop: DesktopSettingsController
     <div className="border-t border-line pt-5">
       <AppearancePanel />
       {isNative() && desktop.draft && (
-        <SettingsGroup
-          title={t("Window")}
-          description={t("Desktop window chrome. Applies immediately, no restart.")}
-        >
-          {titleBar && (
+        <>
+          <SettingsGroup
+            title={t("Window")}
+            description={t("Desktop window chrome. Applies immediately, no restart.")}
+          >
+            {titleBar && (
+              <SettingsSwitchRow
+                title={t("Use the native title bar")}
+                description={t("Draw the system title bar instead of Ludex's own. Applies immediately, no restart. Turn it on for Windows Snap Layouts, screen readers or remote desktop.")}
+                checked={desktop.draft.nativeTitleBar}
+                onCheckedChange={(next) => void desktop.applyNativeTitleBar(next)}
+              />
+            )}
             <SettingsSwitchRow
-              title={t("Use the native title bar")}
-              description={t("Draw the system title bar instead of Ludex's own. Applies immediately, no restart. Turn it on for Windows Snap Layouts, screen readers or remote desktop.")}
-              checked={desktop.draft.nativeTitleBar}
-              onCheckedChange={(next) => void desktop.applyNativeTitleBar(next)}
+              title={t("Close to tray")}
+              description={t("Closing the window keeps Ludex running in the system tray so downloads continue. Quit from the tray menu.")}
+              checked={desktop.draft.closeToTray}
+              onCheckedChange={(closeToTray) => desktop.update({ closeToTray })}
             />
-          )}
-          <SettingsSwitchRow
-            title={t("Close to tray")}
-            description={t("Closing the window keeps Ludex running in the system tray so downloads continue. Quit from the tray menu.")}
-            checked={desktop.draft.closeToTray}
-            onCheckedChange={(closeToTray) => desktop.update({ closeToTray })}
-          />
-        </SettingsGroup>
+          </SettingsGroup>
+          {/* #393: the OS login entry and the tray-only start. */}
+          <StartupPanel desktop={desktop} />
+        </>
       )}
     </div>
   );

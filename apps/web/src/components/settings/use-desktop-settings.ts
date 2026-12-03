@@ -25,6 +25,10 @@ export interface DesktopSettingsController {
   pick: (key: "steamRoot", title: string) => Promise<void>;
   /** The title bar belongs to the window: applied and saved on its own (#111). */
   applyNativeTitleBar: (next: boolean) => Promise<void>;
+  /** The OS login entry is written by the backend: applied on its own (#393). */
+  applyLaunchAtLogin: (next: boolean) => Promise<void>;
+  /** "Start minimized" only affects the next login start; saved on its own (#393). */
+  applyStartMinimized: (next: boolean) => Promise<void>;
   /** Launcher sources save themselves (#155). */
   applyLauncherSources: (sources: LauncherId[]) => Promise<void>;
   openInstallFolder: () => void;
@@ -79,6 +83,58 @@ export function useDesktopSettings(): DesktopSettingsController {
       update({ nativeTitleBar: !next });
       setTitleBarPreference(!next);
       push({ title: t("Could not change the title bar"), description: errorMessage(cause), tone: "danger" });
+    }
+  };
+
+  /**
+   * The login entry lives on the machine (#393): the backend writes it and
+   * persists the flag, so the toggle applies on its own like the title bar.
+   * A failed write (a read-only autostart folder, a locked registry) reverts
+   * the switch instead of showing an entry the OS refused.
+   */
+  const applyLaunchAtLogin = async (next: boolean) => {
+    update({ launchAtLogin: next, ...(next ? {} : { startMinimized: false }) });
+    try {
+      await installBridge.setLaunchAtLogin(next);
+      if (!dirty) await queryClient.invalidateQueries({ queryKey: qk.desktopSettings });
+    } catch (cause) {
+      // Fall back to the saved pair: disabling would also have cleared the
+      // tray-only start in the draft.
+      update({
+        launchAtLogin: settings?.launchAtLogin ?? false,
+        startMinimized: settings?.startMinimized ?? false,
+      });
+      push({
+        title: t("Could not change the login entry"),
+        description: errorMessage(cause),
+        tone: "danger",
+      });
+    }
+  };
+
+  /**
+   * "Start minimized" only describes the next login start, but it saves on its
+   * own so the switch is honest without a save bar in Appearance (#393).
+   */
+  const applyStartMinimized = async (next: boolean) => {
+    update({ startMinimized: next });
+    try {
+      const saved = await installBridge.saveStartMinimized(next);
+      // Only patch the snapshot when the form holds nothing else: the effect
+      // that mirrors the snapshot into the draft would drop unsaved edits from
+      // another category.
+      if (saved && !dirty) {
+        queryClient.setQueryData<LocalSettings | null>(qk.desktopSettings, (current) =>
+          current ? { ...current, startMinimized: saved.startMinimized } : current,
+        );
+      }
+    } catch (cause) {
+      update({ startMinimized: settings?.startMinimized ?? false });
+      push({
+        title: t("Could not save the startup setting"),
+        description: errorMessage(cause),
+        tone: "danger",
+      });
     }
   };
 
@@ -158,6 +214,8 @@ export function useDesktopSettings(): DesktopSettingsController {
     save,
     pick,
     applyNativeTitleBar,
+    applyLaunchAtLogin,
+    applyStartMinimized,
     applyLauncherSources,
     openInstallFolder,
   };

@@ -8,6 +8,17 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- Launch at login and start minimized (#393): desktop Settings → Appearance →
+  Startup gains two device switches. `launchAtLogin` writes one current-user OS
+  entry through `tauri-plugin-autostart` (macOS LaunchAgent, Linux XDG
+  autostart file, Windows `HKCU\…\Run`) carrying `--autostart`;
+  `startMinimized` keeps that login start in the tray, while a manual launch and
+  a console session always open the window. The main window is created hidden
+  (`visible: false`) and opened by the setup hook, so a tray-only start never
+  flashes; a forwarded login entry leaves a running instance's window alone.
+  The Windows value is rewritten quoted, since `auto-launch` 0.6 writes a path
+  with spaces unquoted. New command `set_launch_at_login`; paths and contents in
+  `docs/STARTUP.md`.
 - AUR publishing runs in the release: `release.yml` gains an `aur` job after
   `publish` (stable tags only) that runs `scripts/ci-publish-aur.sh` — it reads
   the release `SHA256SUMS`, bumps `pkgver` and the AppImage/icon digests,

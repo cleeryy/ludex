@@ -106,6 +106,19 @@ export const installBridge = {
       : native.saveLauncherSources(sources);
   },
 
+  /**
+   * Write or remove the OS login entry (#393). Applies on the machine, so the
+   * switch never waits for a save elsewhere.
+   */
+  setLaunchAtLogin(enabled: boolean): Promise<LocalSettings | null> {
+    return USING_MOCKS ? mockInstalls.setLaunchAtLogin(enabled) : native.setLaunchAtLogin(enabled);
+  },
+
+  /** Persist only "start minimized to tray" (#393). */
+  saveStartMinimized(enabled: boolean): Promise<LocalSettings | null> {
+    return USING_MOCKS ? mockInstalls.saveStartMinimized(enabled) : native.saveStartMinimized(enabled);
+  },
+
   diskUsage(path: string): Promise<DiskUsage> {
     return USING_MOCKS ? mockInstalls.diskUsage(path) : native.getDiskUsage(path);
   },

@@ -108,6 +108,10 @@ pub fn save_settings(
         // queue. A settings draft from another tab must not overwrite the
         // state of a run it never saw.
         object.remove("shaderPrep");
+        // #393: the login entry is written by `set_launch_at_login`; a full
+        // settings draft (another tab, an older bundle) must not flip the
+        // stored flag without touching the machine.
+        object.remove("launchAtLogin");
         // #235: the download policy replaces `installTransport`. Translate an
         // older payload once and drop the key so a stale draft cannot override
         // the stored choice on every save.
@@ -160,6 +164,23 @@ pub fn save_settings(
     install::dispatch(&app);
 
     Ok(saved)
+}
+
+/// Launch Ludex when the user signs in to this computer (#393).
+///
+/// The OS entry is the source of truth: the plugin call runs first and the flag
+/// is persisted only when it succeeded, so a machine that refuses the entry (a
+/// read-only XDG autostart folder, a locked registry) never shows the switch as
+/// on. Disabling also drops `startMinimized`, which only describes a login
+/// start. Applies immediately, no restart.
+#[tauri::command]
+pub fn set_launch_at_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<LocalSettings, String> {
+    crate::autostart::apply_launch_at_login(&app, enabled)?;
+    state.update_settings(|settings| settings.launch_at_login = enabled)
 }
 
 /// Switch between the custom title bar and the native one (#111).

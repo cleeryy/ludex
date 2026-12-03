@@ -91,7 +91,7 @@ export const SETTINGS_SECTIONS = [
     icon: "appearance",
     availability: "always",
     tier: "default",
-    keywords: ["theme", "dark", "light", "colour", "color", "accent", "contrast", "title bar", "big picture"],
+    keywords: ["theme", "dark", "light", "colour", "color", "accent", "contrast", "title bar", "big picture", "startup", "autostart", "launch at login", "minimized"],
     panels: ["theme", "accent", "tint", "theme-file", "bigpicture-layout", "window-chrome"],
   },
   {

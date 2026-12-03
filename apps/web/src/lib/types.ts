@@ -1493,6 +1493,17 @@ export interface LocalSettings {
   closeToTray: boolean;
   /** Use the OS title bar instead of Ludex's own (#111). Off by default. */
   nativeTitleBar: boolean;
+  /**
+   * Start Ludex when the user signs in to this computer (#393). Off by
+   * default; the OS entry is written by the desktop app, never by the browser.
+   */
+  launchAtLogin: boolean;
+  /**
+   * A login start stays in the tray instead of opening the window (#393).
+   * Manual launches always open the window; the pair is off unless
+   * `launchAtLogin` is on.
+   */
+  startMinimized: boolean;
   /** Release channel followed by the app updater. */
   updateChannel: "stable" | "early";
   /** Check for app updates at startup (throttled to once per 24 h). */

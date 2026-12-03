@@ -290,6 +290,27 @@ export const native = {
     return invoke<LocalSettings>("set_native_title_bar", { enabled });
   },
 
+  /**
+   * Write or remove the OS login entry (#393). Runs the platform call and
+   * persists the flag only when it succeeded, so a refused entry (a read-only
+   * XDG autostart folder, a locked registry) leaves the switch off. Desktop
+   * only: a browser returns `null` and never touches the OS.
+   */
+  async setLaunchAtLogin(enabled: boolean): Promise<LocalSettings | null> {
+    if (!isNative()) return null;
+    return invoke<LocalSettings>("set_launch_at_login", { enabled });
+  },
+
+  /**
+   * Persist only "start minimized to tray" (#393). The flag is read on the next
+   * login start; `save_settings` merges partial payloads, so the rest of the
+   * form is untouched.
+   */
+  async saveStartMinimized(enabled: boolean): Promise<LocalSettings | null> {
+    if (!isNative()) return null;
+    return invoke<LocalSettings>("save_settings", { settings: { startMinimized: enabled } });
+  },
+
   async pickFolder(title?: string): Promise<string | null> {
     if (!isNative()) return null;
     return invoke<string | null>("pick_folder", { title });
@@ -2173,6 +2194,8 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   shaderPrep: {},
   closeToTray: true,
   nativeTitleBar: false,
+  launchAtLogin: false,
+  startMinimized: false,
   updateChannel: "stable",
   checkUpdatesOnStartup: true,
   lastUpdateCheckAt: null,

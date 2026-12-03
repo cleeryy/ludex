@@ -18,6 +18,12 @@ platform configs with RFC 7396, which replaces arrays instead of merging them,
 so a partial `app.windows` entry there would drop `minWidth`, `resizable`, and
 the rest.
 
+The main window is also created with `"visible": false` (#393): the Tauri
+`setup` hook is the only place that opens it, so a login start configured to
+stay in the tray never flashes on screen. `tauri-plugin-window-state` keeps its
+size, position, maximised and fullscreen flags but not `VISIBLE`, which would
+otherwise show the window at creation. See [`STARTUP.md`](STARTUP.md).
+
 ## Setting: "Use the native title bar"
 
 Settings → Appearance → *Use the native title bar* (off by default,

@@ -2205,6 +2205,8 @@ interface LocalSettings {
   shaderPrep: Record<string, { state: "never"|"queued"|"running"|"done"|"failed"|"cancelled"; enabled: boolean; preparedAt: string|null; cacheBytes: number; durationMs: number|null; message: string|null }>; // #293: per-game preparation records, keyed by game id as a string; device-local, never synced
   closeToTray: boolean;         // closing the window hides to the tray (default true)
   nativeTitleBar: boolean;      // OS title bar instead of Ludex's own (#111), default false
+  launchAtLogin: boolean;       // #393: one current-user OS entry starts Ludex at sign-in, default false; written by `set_launch_at_login`, see docs/STARTUP.md
+  startMinimized: boolean;      // #393: a start made by that entry stays in the tray, default false; ignored on a manual launch and cleared when `launchAtLogin` is off
   updateChannel: "stable" | "early"; // app updater channel (default stable)
   checkUpdatesOnStartup: boolean;    // throttled to once per 24 h
   lastUpdateCheckAt: string | null;  // RFC 3339, drives the throttle
@@ -3306,6 +3308,7 @@ interface RemotePlayCleanup {
 | `get_settings` | — | `LocalSettings` |
 | `save_settings` | `{ settings }` | `LocalSettings`; also re-applies the window decorations when `nativeTitleBar` changed (#111) |
 | `set_native_title_bar` | `{ enabled }` | `LocalSettings`; shows the OS title bar (`true`) or Ludex's own (`false`) on the live window and persists it, no restart. No-op decoration change on macOS (#111) |
+| `set_launch_at_login` | `{ enabled }` | `LocalSettings`; writes (`true`) or removes (`false`) the current-user login entry — LaunchAgent, XDG autostart file, `HKCU\…\Run` value — with the `--autostart` argument, then persists `launchAtLogin`. The flag is only stored when the OS call succeeded; disabling also clears `startMinimized`. Applies immediately, never elevates. Per-platform paths and contents: [`STARTUP.md`](STARTUP.md) (#393) |
 | `apply_account_preferences` | `{ document }` | `LocalSettings`; mirrors the synced account document into `settings.json` (`accountTheme`, `accountBigPictureLayout`, `accountLibraryView`, `accountSound`, `accountHaptics`, `accountUpdatePrompt`, `accountUpdateNotifications`). Rejects unknown keys and never touches device paths, bandwidth, overlay settings, tokens or server profiles (#201, #213) |
 | `overlay_status` | — | `OverlayStatus`; overlay feature switch/opacity/scale/tabs, running game with pid, presentation (`closed`, `window`, `inApp`), native listener status (backend, available, running, controllers, battery), capabilities, trigger deliverability, the "why it does not open" checklist, the foreground fullscreen hint, the last trigger verdict and the platform limitation note (#144, #190). Also re-arms a listener thread that failed to spawn. Local only |
 | `set_overlay_settings` | `{ settings: OverlaySettingsPatch }` | `OverlayStatus`; merges any subset of `enabled`, `trigger`, `opacity`, `scale`, `tabs`, `disabledGames`, validates/clamps it, persists it and applies it live (an open overlay picks up opacity/scale/tabs; disabling closes it) (#144) |
@@ -4299,6 +4302,12 @@ stops every write. Each applied change appears in the Backups tab with
   quitting; the tray menu offers Show/Hide, Downloads, Recent games (latest
   launch, else import/install date), Check for updates and Quit. Left click
   toggles the window and the tooltip reports active downloads.
+- **Launch at login (#393).** `launchAtLogin` writes one current-user OS entry
+  (LaunchAgent, XDG autostart file, `HKCU\…\Run`) carrying `--autostart`, so
+  `startMinimized` can keep that start in the tray while a manual launch always
+  opens the window; a console session is never hidden. The window is created
+  with `"visible": false` and the setup hook is the only place that opens it.
+  See [`STARTUP.md`](STARTUP.md) for the exact paths.
 - **App updates (#16, #163).** `stable` follows the latest GitHub release,
   `early` follows the newest per-build `-edge.N` prerelease (resolved from the
   release list through the GitHub API, then that release's `latest.json`).

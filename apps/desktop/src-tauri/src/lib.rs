@@ -3,6 +3,7 @@
 mod adopt;
 mod archive_verify;
 mod audio;
+mod autostart;
 mod bridge;
 mod chrome;
 mod commands;
@@ -120,6 +121,21 @@ pub fn run() {
     let context = tauri::generate_context!();
     webview_profile::maybe_reset(&context);
 
+    // #393: the OS login entry owns `--autostart`; the plugin writes the entry
+    // (LaunchAgent / XDG autostart / current-user Run key) and is the only
+    // owner of it, so disabling the setting removes exactly what enabling wrote.
+    let autostart_plugin = {
+        let builder = tauri_plugin_autostart::Builder::new()
+            .app_name(autostart::APP_NAME)
+            .arg(autostart::AUTOSTART_FLAG);
+        // Never AppleScript: it needs a "System Events" automation grant and
+        // shows a permission prompt at login. The LaunchAgent plist writes the
+        // entry directly under ~/Library/LaunchAgents.
+        #[cfg(target_os = "macos")]
+        let builder = builder.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
+        builder.build()
+    };
+
     let app = tauri::Builder::default()
         // The single-instance plugin must be registered first. #227: a second
         // `Ludex.exe --console` (the Sunshine app) must promote the running
@@ -135,6 +151,13 @@ pub fn run() {
                 ?argv,
                 "second instance forwarded to the running app"
             );
+            // #393: the OS entry can fire while Ludex already runs (a fast user
+            // switch, a login after a console promotion). That launch only asks
+            // for the login entry, so it must not pop the window the user hid.
+            if action == console::InstanceAction::ShowWindow && autostart::login_entry_only(&argv) {
+                tracing::info!("login entry fired on a running instance; keeping the window as is");
+                return;
+            }
             match action {
                 console::InstanceAction::ShowWindow => tray::show_window(app),
                 console::InstanceAction::Promote { fullscreen } => {
@@ -149,7 +172,20 @@ pub fn run() {
         // click handler below focuses Ludex on the update center.
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // #393: the login entry (see `autostart_plugin` above).
+        .plugin(autostart_plugin)
+        // Visibility is deliberately not restored: the config creates the main
+        // window hidden (#393), and the startup decision is the only owner of
+        // whether it opens. Restoring it here would flash the window on a
+        // login start and ignore "start minimized".
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         // Registered even without a signing key: the plugin refuses to install
         // and `crate::update::app::check_now` reports the missing key explicitly.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -240,7 +276,21 @@ pub fn run() {
             crate::update::notify::register_click_handler(app.handle())
                 .map_err(std::io::Error::other)?;
 
+            // #393: a login start is the only launch that may stay in the tray,
+            // and only when the user turned "start minimized" on. The config
+            // creates the main window hidden, so this is the single place that
+            // opens it; a manual launch always lands here with `Shown`.
+            let startup_window = autostart::startup_window(autostart::StartupInput {
+                launched_by_entry: autostart::launched_by_entry(std::env::args()),
+                start_minimized: settings.start_minimized,
+                console_active: console_mode.active,
+            });
+
             if console_mode.active {
+                // A console session is never minimized: Moonlight has to see
+                // it. Show first, then apply the policy, because some window
+                // managers ignore fullscreen on a hidden window.
+                tray::show_window(app.handle());
                 let _ = console::apply_window(app.handle());
             } else {
                 // Window chrome (#111) and fullscreen are applied from the one
@@ -249,6 +299,15 @@ pub fn run() {
                 // native title bar back. macOS keeps its native chrome.
                 let _ = window_policy::apply(app.handle());
                 tray::init(app.handle()).map_err(std::io::Error::other)?;
+                match startup_window {
+                    autostart::StartupWindow::Hidden => {
+                        tracing::info!("started by the login entry; staying in the tray");
+                        // Also drops the macOS dock icon, so a login start never
+                        // takes the desktop from the user.
+                        tray::hide_window(app.handle());
+                    }
+                    autostart::StartupWindow::Shown => tray::show_window(app.handle()),
+                }
             }
             // Discord Rich Presence (#12): off unless enabled in settings.
             presence::start(settings.discord_presence, &settings.discord_client_id);
@@ -329,6 +388,7 @@ pub fn run() {
             commands::get_settings,
             commands::save_settings,
             commands::set_native_title_bar,
+            commands::set_launch_at_login,
             commands::pick_folder,
             commands::local_server_start,
             commands::local_server_stop,

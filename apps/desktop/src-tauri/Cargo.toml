@@ -24,6 +24,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
+# Launch at login (#393): the OS entry is written by the official plugin, with
+# the `--autostart` argument the app uses to tell a login start from a manual
+# one. macOS uses a LaunchAgent (never AppleScript: no automation prompt at
+# login), Linux an XDG autostart entry and Windows the current-user Run key.
+tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
@@ -95,6 +100,11 @@ windows = { version = "0.62", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# The autostart plugin writes the Run value unquoted, which breaks a login
+# start when the install path contains a space (a user folder with a space is
+# common). `windows-registry` is already compiled for Windows through
+# auto-launch; `autostart::quote_run_entry` rewrites the value with quotes.
+windows-registry = "0.6"
 
 # Native global gamepad listener (#144). `gilrs` reads controllers directly so
 # the overlay can open while a game owns the focus; it never injects into the

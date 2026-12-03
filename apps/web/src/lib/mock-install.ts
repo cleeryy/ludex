@@ -437,6 +437,8 @@ const DEFAULT_SETTINGS: LocalSettings = {
   shaderPrep: {},
   closeToTray: true,
   nativeTitleBar: false,
+  launchAtLogin: false,
+  startMinimized: false,
   updateChannel: "stable",
   checkUpdatesOnStartup: true,
   lastUpdateCheckAt: null,
@@ -814,6 +816,29 @@ export const mockInstalls = {
   /** Persist only the launcher sources (#155), like `save_settings` does. */
   saveLauncherSources(sources: LocalSettings["launcherSources"]): Promise<LocalSettings | null> {
     const next: LocalSettings = { ...loadSettings(), launcherSources: sources };
+    localStorage.setItem("ludex.demo.desktop", JSON.stringify(next));
+    return Promise.resolve(clone(next));
+  },
+
+  /**
+   * The browser has no OS login entry to write (#393): the demo flips the flag
+   * so the switch and the "start minimized" row behave like the desktop app.
+   */
+  setLaunchAtLogin(enabled: boolean): Promise<LocalSettings | null> {
+    const next: LocalSettings = {
+      ...loadSettings(),
+      launchAtLogin: enabled,
+      // Mirrors `LocalSettings::normalize`: the tray-only start belongs to the
+      // login entry.
+      ...(enabled ? {} : { startMinimized: false }),
+    };
+    localStorage.setItem("ludex.demo.desktop", JSON.stringify(next));
+    return Promise.resolve(clone(next));
+  },
+
+  /** Persist only "start minimized to tray" (#393), like `save_settings` does. */
+  saveStartMinimized(enabled: boolean): Promise<LocalSettings | null> {
+    const next: LocalSettings = { ...loadSettings(), startMinimized: enabled };
     localStorage.setItem("ludex.demo.desktop", JSON.stringify(next));
     return Promise.resolve(clone(next));
   },
