@@ -11,8 +11,10 @@
 # Verification: SHA-256 against the release SHA256SUMS, and the minisign
 # signature over that list when minisign.exe is on PATH (same updater key as
 # the desktop, pinned below). A mismatch aborts before anything is written.
-# Windows server zips are not published by the release workflow yet; until they
-# are, this script stops with a clear message instead of installing nothing.
+# Windows server zips come from the release workflow
+# (`ludex-server-<tag>-x86_64-pc-windows-msvc.zip`, covered by SHA256SUMS);
+# older tags predate it and stop with a clear message instead of installing
+# nothing.
 #
 #Requires -Version 5.1
 [CmdletBinding()]
@@ -508,9 +510,9 @@ function Get-ServerAsset {
   $names = @($Checksums.Map.Keys | Where-Object { $_ -match '(?i)^ludex-server-.+-x86_64-pc-windows-msvc\.zip$' })
   if ($names.Count -eq 0) {
     Stop-WithCode -Code 1 -Message @"
-No Windows server zip in SHA256SUMS. The release does not publish Windows
-server artifacts yet (the desktop installers are separate). Track the release
-assets, or run the server from source (docs/DEPLOY.md).
+No Windows server zip in SHA256SUMS. This release does not publish one (older
+tags predate the Windows build; the desktop installers are separate). Use a
+newer release, run the server in Docker, or build from source (docs/DEPLOY.md).
 "@
   }
   $preferred = @($names | Where-Object { $_ -match [regex]::Escape($Tag) })
@@ -700,7 +702,7 @@ function Invoke-Install {
   foreach ($dir in @($ConfigValues.DataDir, $ConfigValues.GamesDir, $ConfigValues.MediaDir)) {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
   }
-  WriteEnvFile -ConfigValues $ConfigValues
+  Write-EnvFile -ConfigValues $ConfigValues
   $launcher = Write-Launcher -Root $ConfigValues.Root
   $files = @(
     (Join-Path $ConfigValues.BinDir 'ludex-server.exe'),

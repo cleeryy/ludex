@@ -201,6 +201,108 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: gh release upload "$TAG" dist/*.tar.gz dist/*.sha256 --clobber
 
+  # install-server.ps1 looks this asset up in SHA256SUMS by name
+  # (`ludex-server-<tag>-x86_64-pc-windows-msvc.zip`), so it has to be attached
+  # before `publish` generates the signed list. The desktop crate already links
+  # the server library on Windows; this job covers the binaries (main + backup).
+  server-windows:
+    name: Server binary (windows x86_64)
+    runs-on: windows-latest
+    needs: create-release
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || '' }}"
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install web dependencies
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
+
+      # `embed-web` embeds apps/web/dist at compile time: without this step the
+      # zip would serve the JSON banner instead of the UI.
+      - name: Build web UI
+        shell: bash
+        run: pnpm --filter @ludex/web build
+
+      - name: Build server
+        shell: bash
+        run: |
+          if [ -f Cargo.lock ]; then
+            cargo build --release --locked -p ludex-server --bins --features embed-web \
+              --target x86_64-pc-windows-msvc
+          else
+            cargo build --release -p ludex-server --bins --features embed-web \
+              --target x86_64-pc-windows-msvc
+          fi
+
+      # Same layout as the Linux tarball (binaries + README/LICENSE at the zip
+      # root). The tag stays in the name because install-server.ps1 prefers the
+      # asset carrying the requested tag.
+      - name: Package archive
+        shell: pwsh
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "ludex-server-$($env:VERSION)-x86_64-pc-windows-msvc"
+          $stage = Join-Path 'dist' $name
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          $bin = 'target/x86_64-pc-windows-msvc/release'
+          Copy-Item (Join-Path $bin 'ludex-server.exe') $stage
+          if (Test-Path (Join-Path $bin 'ludex-backup.exe')) {
+            Copy-Item (Join-Path $bin 'ludex-backup.exe') $stage
+          }
+          foreach ($file in @('README.md', 'LICENSE')) {
+            if (Test-Path $file) { Copy-Item $file $stage }
+          }
+          $zip = Join-Path 'dist' "$name.zip"
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+          Get-ChildItem $stage | Select-Object Name, Length
+          Get-FileHash -LiteralPath $zip -Algorithm SHA256 | Format-List
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ludex-server-windows-x86_64
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Upload to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @(Get-ChildItem -Path 'dist' -Filter '*.zip' | Select-Object -ExpandProperty FullName)
+          if ($assets.Count -eq 0) { throw 'no release zip to upload' }
+          gh release upload "$env:TAG" $assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload exited $LASTEXITCODE" }
+
   # CycloneDX SBOMs (#263) for everything the release ships: the Rust
   # workspace, the desktop crate (its own workspace) and the pnpm graph.
   # CycloneDX JSON because it is the format both cargo-cyclonedx and cdxgen
@@ -467,7 +569,7 @@ jobs:
   publish:
     name: Publish release (notes, checksums, signature)
     runs-on: ubuntu-24.04
-    needs: [create-release, server, desktop, docker]
+    needs: [create-release, server, server-windows, desktop, docker]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

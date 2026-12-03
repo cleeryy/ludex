@@ -443,9 +443,9 @@ NSSM. `-Status`, `-PrintConfig`, `-Upgrade`, `-Uninstall` and the configuration
 flags match `install-server.sh` (`-Bind`, `-Port`, `-DataDir`, `-GamesDir`,
 `-MediaDir`, `-PublicUrl`, `-Config`, `-NoService`, `-Yes`).
 
-The release workflow does not build a Windows server zip yet, so the installer
-stops with a clear message about the missing asset. Until that asset exists,
-build from source and set the paths in PowerShell:
+Releases publish `ludex-server-<tag>-x86_64-pc-windows-msvc.zip`; the installer
+finds it in `SHA256SUMS`, so no admin rights and no local toolchain are needed.
+To run the server from source instead:
 
 ```powershell
 cargo build --release -p ludex-server --features embed-web
@@ -465,9 +465,9 @@ New-NetFirewallRule -DisplayName "Ludex" -Direction Inbound `
   -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
 ```
 
-Put a TLS reverse proxy in front before exposing it beyond the LAN. Windows
-server binaries are not published as server artifacts yet; the desktop
-installers are.
+Put a TLS reverse proxy in front before exposing it beyond the LAN. The zip
+carries `ludex-server.exe` and `ludex-backup.exe`; the desktop installers are
+separate artifacts.
 
 ## Configuration reference
 

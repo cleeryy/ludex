@@ -8,6 +8,12 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- Windows server builds: `release.yml` gains a `server-windows` job that builds
+  `ludex-server.exe` and `ludex-backup.exe` with the embedded web UI on
+  `windows-latest` and attaches
+  `ludex-server-<tag>-x86_64-pc-windows-msvc.zip` to the release before
+  `SHA256SUMS` is generated, so the `install-server.ps1` one-liner installs a
+  verified binary instead of stopping on the missing asset.
 - Native-port setup in the desktop web UI (#393): a supported `cli` plate
   probes the catalogued builder, runs the project's own check and build on a
   local dump with the exact argv and streamed output, cancels cleanly, and
