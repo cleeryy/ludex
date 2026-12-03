@@ -8,7 +8,33 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- ROM dumps and native ports (#393): `ludex_core` identifies cartridge
+  dumps from their headers (N64 game code/region/revision, GBA, NDS, GameCube,
+  SNES) and `.nup` Switch 1/2 containers from the MIT format spec, with a
+  byte-order-independent canonical SHA-256. The scanner and the upload path
+  record the identity (`rom_identities` / `nup_identities`, migrations 0039 and
+  0041), bare ROM upload lands in a ROM root, and `GET /api/games/{id}/recomp`
+  matches it against the vendored catalog (Longshot, Recompia, Xenoblade and
+  five N64 ports) with a `supported` / `differentBuild` verdict. The game page
+  shows the match and, for CLI entries, drives the installed `longshot-builder`:
+  check, build with the exact argv and streamed output, cancel, then register
+  the produced binary as a `recomp` install that launches directly.
+- Global save manager screen (#393): `/saves` lists every snapshot of the
+  account with search, manual/auto/primary/conflict filters, one-click promote
+  and unpromote, batch delete (conflicts refused) and a zip download; the rail
+  badge counts open conflicts, and the desktop restores the promoted save.
+- Server install (#393): `curl -fsSL …/install-server.sh | sh` and
+  `irm …/install-server.ps1 | iex` one-liners, plus `ludex-server install`
+  with the same interactive prompts and non-interactive flags, config-file
+  precedence, a hardened systemd unit (or a user unit), `--status`,
+  `--upgrade`, `--uninstall` and `--print-config`. Docker gets a standalone
+  `compose.yaml` (image only, no clone) and a `docker run` one-liner.
 - Windows server builds: `release.yml` gains a `server-windows` job that builds
+  `ludex-server.exe` and `ludex-backup.exe` with the embedded web UI on
+  `windows-latest` and attaches
+  `ludex-server-<tag>-x86_64-pc-windows-msvc.zip` to the release before
+  `SHA256SUMS` is generated, so the `install-server.ps1` one-liner installs a
+  verified binary instead of stopping on the missing asset. `release.yml` gains a `server-windows` job that builds
   `ludex-server.exe` and `ludex-backup.exe` with the embedded web UI on
   `windows-latest` and attaches
   `ludex-server-<tag>-x86_64-pc-windows-msvc.zip` to the release before
@@ -35,6 +61,14 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Website (`apps/site`): dark is now the default theme (light stays available
+  through a persisted toggle), with dedicated dark tokens instead of an
+  inverted palette, an automated AA contrast check, and an OS-aware download
+  card that recommends the Windows setup, the Linux AppImage or the macOS DMG.
+  The docs stop advertising packages that do not exist: AUR `ludex-bin` is
+  prepared in-repo but not published, `scripts/publish-aur.sh` performs the
+  first push once an AUR account and key exist, winget and Scoop manifests are
+  prepared but not submitted, and Homebrew stays blocked on a notarised DMG.
 - Console art direction (`docs/console`): the player's three screens are now one
   composition each instead of a web page in a TV frame. **Home** is a single row
   whose selected game is a 16:9 printed hero card carrying its key art, title,
@@ -62,6 +96,12 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Fixed
 
+- Desktop: a database written by a newer Ludex no longer exits silently. The app
+  hides the window, shows a native dialog with the found and supported schema
+  versions and the backup path, then exits non-zero (#394).
+- Compatibility: a Windows game on a host without UMU falls back to an installed
+  GE-Proton build or Wine instead of failing, and the plan sentence, the launch
+  log and the header name the tool that actually ran.
 - Security: bumped `sevenz-rust2` to 0.21.6 (RUSTSEC path traversal during
   extraction, fixed in 0.21.1) with a `../escape.txt` regression test. Ludex
   streams entries and applies its own entry-path guards, which stay the
