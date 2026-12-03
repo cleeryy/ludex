@@ -113,7 +113,7 @@ export function GettingStartedCard({ className }: { className?: string }) {
           onClick={() => openOnboarding()}
           className="inline-flex items-center gap-1.5 text-label font-medium text-ink transition-colors hover:text-signal-text"
         >
-          {t("Resume")}
+          {t("Resume the tour")}
           <ArrowRight className="rtl:-scale-x-100 size-3.5" aria-hidden="true" />
         </button>
       </div>

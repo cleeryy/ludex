@@ -46,6 +46,7 @@ import { ThemeScope } from "@/components/theme/theme-scope";
 import { GameCard } from "@/components/game/game-card";
 import { InstallDialog } from "@/components/game/install-dialog";
 import { GettingStartedCard } from "@/components/onboarding/getting-started";
+import { FirstRunTourPrompt } from "@/components/onboarding/first-run-prompt";
 import { EmptyState, ErrorState, SectionHeader } from "@/components/page";
 import { Button, Led, Skeleton } from "@/components/ui/controls";
 import { t, tn } from "@/lib/i18n";
@@ -287,6 +288,7 @@ export function HomeScreen() {
 
   return (
     <div className="page page-in pt-5">
+      <FirstRunTourPrompt className="mb-3" />
       <GettingStartedCard className="mb-6" />
 
       {/* Flagship multi-game spotlight hero */}

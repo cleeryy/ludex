@@ -379,7 +379,7 @@ export function HelpBody() {
                 openOnboarding({ restart: true });
               }}
             >
-              {t("Restart onboarding")}
+              {t("Replay the tour")}
             </Button>
             <Button variant="ghost" size="sm" icon={<Keyboard className="size-3.5" />} onClick={openShortcutsHelp}>
               {t("Keyboard shortcuts")}
@@ -389,7 +389,7 @@ export function HelpBody() {
       >
         <GettingStartedCard />
         <p className="mt-3 text-meta text-ink-3">
-          {t("This clears the completed flag and reopens the wizard at the first step.")}
+          {t("Starts again at the first step. Your settings and library are untouched.")}
         </p>
       </SettingsGroup>
 

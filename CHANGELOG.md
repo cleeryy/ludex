@@ -6,6 +6,18 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- First-run tour (#119/#393): the wizard follows the client flow — server,
+  library, install and launch, cloud saves, controller and console, startup,
+  administration for admins, done — and reads the live state of each step
+  (connected profile, indexed games, install folders, sync switch, connected
+  pads). Browser-irrelevant and admin-only steps are skipped. The desktop home
+  now invites the player with a one-line “New here? Take the 60-second tour”
+  strip instead of opening the wizard over the app, and Settings → Help gains
+  “Replay the tour”. A advances, B steps back and Escape closes in console
+  mode; open toasts move to the top while the tour is on screen.
+
 ### Added
 
 - Launch at login and start minimized (#393): desktop Settings → Appearance →

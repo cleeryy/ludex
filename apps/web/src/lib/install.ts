@@ -32,6 +32,14 @@ export const installBridge = {
     return USING_MOCKS ? mockInstalls.list() : native.listInstallJobs();
   },
 
+  /**
+   * Games this machine already links, for the onboarding count. The browser
+   * and the demo return the same shape; neither writes anything here.
+   */
+  installed(): Promise<InstalledGame[]> {
+    return USING_MOCKS ? mockInstalls.installed() : native.listInstalled();
+  },
+
   start(args: InstallGameArgs): Promise<InstallJob> {
     return USING_MOCKS ? mockInstalls.start(args) : native.installGame(args);
   },

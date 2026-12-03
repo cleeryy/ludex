@@ -1,16 +1,26 @@
+import { useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { AlertTriangle, Check, X } from "lucide-react";
 import { useToast } from "@/state/toasts";
+import { isWizardActive, subscribeWizard } from "@/lib/onboarding";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 
 export function ToastViewport() {
   const { toasts, dismiss } = useToast();
   const reduce = useReducedMotion();
+  // The tour sits where toasts land. While it is open, notifications move to
+  // the top so neither the tour's controls nor the message is covered.
+  const wizardActive = useSyncExternalStore(subscribeWizard, isWizardActive);
 
   return (
     <div
-      className="pointer-events-none fixed bottom-[calc(56px+env(safe-area-inset-bottom)+12px)] end-4 z-[100] lg:bottom-4 flex w-[min(360px,calc(100vw-32px))] flex-col gap-2"
+      className={cn(
+        "pointer-events-none fixed end-4 z-[100] flex w-[min(360px,calc(100vw-32px))] flex-col gap-2",
+        wizardActive
+          ? "top-[calc(60px+env(safe-area-inset-top)+12px)] bottom-auto"
+          : "bottom-[calc(56px+env(safe-area-inset-bottom)+12px)] lg:bottom-4",
+      )}
       role="region"
       aria-label={t("Notifications")}
     >
