@@ -21,6 +21,7 @@ export function Dialog({
   footer,
   size = "md",
   dismissible = true,
+  scrollBody = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -30,6 +31,12 @@ export function Dialog({
   footer?: ReactNode;
   size?: keyof typeof SIZES;
   dismissible?: boolean;
+  /**
+   * Cap the panel to the viewport and scroll only the body. The header (title,
+   * close button) and the footer stay in place on short windows. Opt-in so
+   * every other dialog keeps its current layout.
+   */
+  scrollBody?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -124,9 +131,16 @@ export function Dialog({
               "relative z-10 w-full rounded-[var(--r-lg)] border border-line-2 bg-elevated outline-none",
               "shadow-dialog",
               SIZES[size],
+              scrollBody &&
+                "flex max-h-[calc(100dvh-8vh-16px)] flex-col overflow-hidden sm:max-h-[calc(100dvh-12vh-16px)]",
             )}
           >
-            <div className="flex items-start justify-between gap-6 border-b border-line px-6 pb-4 pt-5">
+            <div
+              className={cn(
+                "flex items-start justify-between gap-6 border-b border-line px-6 pb-4 pt-5",
+                scrollBody && "shrink-0",
+              )}
+            >
               <div className="flex flex-col gap-1">
                 <h2 id={titleId} className="text-title font-semibold leading-tight tracking-[-0.02em]">
                   {title}
@@ -148,9 +162,18 @@ export function Dialog({
                 <X className="size-4" />
               </Button>
             </div>
-            {children && <div className="px-6 py-5">{children}</div>}
+            {children && (
+              <div className={cn("px-6 py-5", scrollBody && "min-h-0 flex-1 overflow-y-auto")}>
+                {children}
+              </div>
+            )}
             {footer && (
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4">
+              <div
+                className={cn(
+                  "flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4",
+                  scrollBody && "shrink-0",
+                )}
+              >
                 {footer}
               </div>
             )}

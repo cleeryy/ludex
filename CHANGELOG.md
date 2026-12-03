@@ -6,6 +6,17 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Install dialog (#395): the transport is an explicit per-install choice —
+  Automatic (recommended), Stream (ZIP only, resumes file by file) or Download
+  archive — and the Stream card stays visible with the reason when it cannot
+  run (non-ZIP archive, server veto, or disabled in Settings, with a link to
+  the setting). The setup is split into Where / How it arrives / Disk cost, the
+  header and actions stay fixed on short windows, and the progress view reports
+  Done, speed, time left and files once, without the duplicated byte count or
+  empty metric tile.
+
 ## [0.6.1] - 2026-12-03
 
 ### Changed

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { contrastRatio, normalizeHex } from "@/theme/contrast";
+import { AA_TEXT, contrastRatio, normalizeHex } from "@/theme/contrast";
 import { applyAccent, applyInfo, applyTint, tvTokens } from "@/theme/derive";
-import { builtinTheme, resolveMode } from "@/theme/registry";
+import { BUILTIN_THEMES, builtinTheme, resolveMode } from "@/theme/registry";
 import {
   applyAppearance,
   buildAppearance,
@@ -111,6 +111,19 @@ describe("background tint", () => {
 
   it("rejects a non-hex tint", () => {
     expect(applyTint(speranza.tokens, "rgb(1,2,3)").issue?.code).toBe("bad-color");
+  });
+});
+
+describe("built-in theme surfaces", () => {
+  it("keeps muted meta text at AA on elevated and surface", () => {
+    for (const theme of BUILTIN_THEMES) {
+      for (const background of ["elevated", "surface"] as const) {
+        expect(
+          contrastRatio(theme.tokens["ink-3"], theme.tokens[background]),
+          `${theme.id} ink-3/${background}`,
+        ).toBeGreaterThanOrEqual(AA_TEXT);
+      }
+    }
   });
 });
 

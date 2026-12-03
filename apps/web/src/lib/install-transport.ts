@@ -16,8 +16,9 @@ export type DownloadTransport = "files" | "stream" | "archive" | "automatic" | "
 export type InstallTransportChoice = "automatic" | "stream" | "archive";
 
 /**
- * Why the Stream choice is unavailable. The order in `streamAvailability`
- * matters: a setting the user can change comes before a property of the file.
+ * Why the Stream choice is unavailable. `streamAvailability` puts a reason the
+ * user cannot fix (the server, the container) before the settings switch, so
+ * the dialog never sends someone to Settings for a switch that will not help.
  */
 export type StreamBlockReason =
   | "disabled-in-settings"
