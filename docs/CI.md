@@ -30,8 +30,12 @@ Concurrency: one run per ref, a new push cancels the previous run.
 | `Coverage (Rust workspace)` | `cargo llvm-cov` + Codecov/artifact (#263) | ~7 min |
 | `Coverage (web)` | `vitest --coverage` + Codecov/artifact (#263) | ~2 min |
 | `Coverage (desktop crate)` | `cargo llvm-cov --lib` for the desktop crate, pull requests that touch it only | ~12 min |
-| `Edge desktop (Linux x64/Windows x64)` | rolling `edge` prerelease, `main` only | 9–14 min |
-| `Edge release (main)` | edge server tarball, `main` only | ~3 min |
+| `Edge release (tag)` | computes `v<next>-edge.<run>` and creates the prerelease, `main` only | ~1 min |
+| `Edge desktop (Linux x64/Windows x64)` | uploads the desktop bundles to that release, `main` only | 9–14 min |
+| `Edge release (server)` | edge server tarball, `main` only | ~3 min |
+| `Edge checksums` | installers, `compose.yaml` and a signed `SHA256SUMS` on the edge release | ~1 min |
+| `Edge updater guard (never latest)` | manifest, platforms, URLs, `/releases/latest` untouched | ~1 min |
+| `Prune old edge builds` | keeps the newest 10 `-edge.` prereleases | ~1 min |
 
 ### `.github/workflows/security.yml` — supply chain
 

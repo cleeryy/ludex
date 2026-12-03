@@ -754,10 +754,84 @@ jobs:
       - name: Smoke test the window under Xvfb
         run: xvfb-run -a -s "-screen 0 1440x900x24" scripts/desktop-smoke.sh
 
+  # Per-build edge prereleases (AFFiNE-style channel). Every green `main` push
+  # publishes its own `vX.Y.Z-edge.<run_number>` release instead of mutating a
+  # single rolling `edge` tag. The tag is unique per run, so two concurrent
+  # builds never share a release and no asset is replaced in place. Old builds
+  # are pruned after the newest 10 by `edge-prune`.
+  edge-prepare:
+    name: Edge release (tag)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [rust, web, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One creator per run. A re-run keeps its run number and therefore its own
+    # tag; it never edits another run's release.
+    concurrency:
+      group: edge-prepare-${{ github.run_id }}
+      cancel-in-progress: false
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      name: ${{ steps.meta.outputs.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create the per-build prerelease
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          base="$(node - <<'JS'
+          const config = require('./apps/desktop/src-tauri/tauri.conf.json');
+          const [major, minor, patch] = config.version.split('-')[0].split('.').map(Number);
+          console.log(`${major}.${minor}.${patch + 1}`);
+          JS
+          )"
+          version="${base}-edge.${RUN_NUMBER}"
+          tag="v${version}"
+          name="Ludex ${base} edge.${RUN_NUMBER}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+          scripts/release-notes.sh --tag "$tag" --channel edge --version "$version" \
+            --commit "$SHA" --out "$RUNNER_TEMP/edge-notes.md"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # A re-run of this workflow keeps its run number: same tag, same
+            # commit, same artifacts. Reuse it, never touch another run's tag.
+            target="$(gh release view "$tag" --json targetCommitish --jq '.targetCommitish')"
+            prerelease="$(gh release view "$tag" --json isPrerelease --jq '.isPrerelease')"
+            if [ "$prerelease" != "true" ]; then
+              echo "::error::$tag already exists and is not a prerelease"
+              exit 1
+            fi
+            if [ "$target" != "$SHA" ]; then
+              echo "::error::$tag already targets $target, not $SHA"
+              exit 1
+            fi
+            echo "$tag already exists for this run; reusing it"
+          else
+            # The tag is created through the API at the pushed commit. Do not
+            # `git push` it: a pushed v* tag would start release.yml.
+            gh release create "$tag" --prerelease --target "$SHA" \
+              --title "$name" --notes-file "$RUNNER_TEMP/edge-notes.md"
+          fi
+
   edge-desktop:
     name: Edge desktop (${{ matrix.label }})
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [rust, web, e2e]
+    needs: [edge-prepare]
     runs-on: ${{ matrix.platform }}
     # A cold cache with the full Tauri release build + linuxdeploy regularly
     # lands around 30-35 min; 40 was tight enough that one slow runner hit the
@@ -765,10 +839,11 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-    # One uploader per platform: two runs must never merge latest.json against
-    # the same rolling release at the same time (#264).
+    # Two legs of the *same* release merge latest.json; serialize per tag and
+    # platform so one platform never loses the other's entry. Different runs
+    # carry different tags and never wait for each other.
     concurrency:
-      group: edge-desktop-${{ matrix.label }}
+      group: edge-desktop-${{ needs.edge-prepare.outputs.tag }}-${{ matrix.label }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
@@ -823,168 +898,37 @@ jobs:
             pnpm install --no-frozen-lockfile
           fi
 
+      # The version is computed once in edge-prepare: the tag, the bundle names
+      # and latest.json must all agree, on both platforms.
       - name: Stamp the edge version
-        id: version
         shell: bash
+        env:
+          VERSION: ${{ needs.edge-prepare.outputs.version }}
         run: |
           node - <<'JS'
           const fs = require('node:fs');
           const path = 'apps/desktop/src-tauri/tauri.conf.json';
           const config = JSON.parse(fs.readFileSync(path, 'utf8'));
-          const [major, minor, patch] = config.version.split('-')[0].split('.').map(Number);
-          const next = `${major}.${minor}.${patch + 1}-edge.${{ github.run_number }}`;
-          config.version = next;
+          config.version = process.env.VERSION;
           fs.writeFileSync(path, JSON.stringify(config, null, 2) + '\n');
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${next}\n`);
           JS
-
-      - name: Ensure the edge release exists
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release view edge >/dev/null 2>&1 || \
-            gh release create edge --prerelease --title "Ludex edge" \
-              --notes "Rolling prerelease built from main. E2E-gated; not for production."
 
       - name: Build web UI
         run: pnpm --filter @ludex/web build
 
-      # A re-run of the same workflow keeps the run number, so the stamped edge
-      # version and the asset names repeat. In addition, GitHub caps each
-      # release at 1000 assets: prune older builds for this platform while
-      # keeping the two newest previous builds and anything still referenced by
-      # latest.json, and drop this run's assets so re-runs stay idempotent.
-      - name: Prune stale edge assets
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
-          TARGET_OS: ${{ runner.os }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          import subprocess
-          import sys
-
-          repo = os.environ["GH_REPO"]
-          version = os.environ["VERSION"]
-          target_os = os.environ["TARGET_OS"]
-
-          rel_proc = subprocess.run(
-              ["gh", "api", f"repos/{repo}/releases/tags/edge"],
-              capture_output=True,
-              text=True,
-          )
-          if rel_proc.returncode != 0:
-              print("edge release does not exist yet; skipping prune")
-              sys.exit(0)
-          rel_id = json.loads(rel_proc.stdout)["id"]
-
-          assets = []
-          page = 1
-          while True:
-              batch = json.loads(
-                  subprocess.check_output(
-                      ["gh", "api", f"repos/{repo}/releases/{rel_id}/assets?per_page=100&page={page}"],
-                      text=True,
-                  )
-              )
-              if not batch:
-                  break
-              assets.extend(batch)
-              if len(batch) < 100:
-                  break
-              page += 1
-
-          protected = set()
-          latest_proc = subprocess.run(
-              ["gh", "release", "download", "edge", "--pattern", "latest.json", "--output", "-"],
-              capture_output=True,
-              text=True,
-          )
-          if latest_proc.returncode == 0 and latest_proc.stdout.strip():
-              try:
-                  latest = json.loads(latest_proc.stdout)
-                  for entry in (latest.get("platforms") or {}).values():
-                      url = entry.get("url") or ""
-                      if url:
-                          protected.add(url.rsplit("/", 1)[-1])
-              except Exception as err:
-                  print(f"warning: could not parse latest.json: {err}", file=sys.stderr)
-
-          if target_os == "Linux":
-              suffixes = (
-                  ".AppImage", ".AppImage.sig", ".AppImage.sha256",
-                  ".AppImage.tar.gz", ".AppImage.tar.gz.sig",
-                  ".deb", ".deb.sig", ".deb.sha256",
-                  ".rpm", ".rpm.sig", ".rpm.sha256",
-              )
-          else:
-              suffixes = (
-                  ".exe", ".exe.sig", ".exe.sha256",
-                  ".msi", ".msi.sig", ".msi.sha256",
-                  ".zip", ".zip.sig", ".zip.sha256",
-              )
-
-          ver_re = re.compile(r"(\d+)\.(\d+)\.(\d+)-edge\.(\d+)")
-          by_version = {}
-          to_delete = []
-
-          for asset in assets:
-              name = asset["name"]
-              if version in name:
-                  to_delete.append(asset)
-                  continue
-              if not name.endswith(suffixes):
-                  continue
-              match = ver_re.search(name)
-              if not match:
-                  continue
-              key = tuple(int(part) for part in match.groups())
-              by_version.setdefault(key, []).append(asset)
-
-          keep_versions = set(sorted(by_version.keys(), reverse=True)[:2])
-          for key, items in by_version.items():
-              if key in keep_versions:
-                  continue
-              for asset in items:
-                  if asset["name"] in protected:
-                      continue
-                  to_delete.append(asset)
-
-          deleted = 0
-          for asset in to_delete:
-              res = subprocess.run(
-                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{asset['id']}"],
-                  capture_output=True,
-                  text=True,
-              )
-              if res.returncode == 0:
-                  deleted += 1
-              else:
-                  print(f"warning: could not delete {asset['name']}: {res.stderr.strip()}", file=sys.stderr)
-
-          print(f"pruned {deleted} stale {target_os} edge asset(s) (scanned {len(assets)}, kept {len(keep_versions)} prior version(s))")
-          PY
-
+      # #186: stamp the commit so an installed edge build can identify itself.
+      # The release already exists (edge-prepare): this only adds assets.
       - name: Build and upload the edge desktop bundle
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # #186: stamp the commit so an installed edge build can identify itself.
           LUDEX_BUILD_COMMIT: ${{ github.sha }}
         with:
           projectPath: apps/desktop
-          tagName: edge
-          releaseName: "Ludex edge"
+          tagName: ${{ needs.edge-prepare.outputs.tag }}
+          releaseName: ${{ needs.edge-prepare.outputs.name }}
           releaseDraft: false
           prerelease: true
           includeUpdaterJson: true
@@ -1004,7 +948,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ needs.edge-prepare.outputs.tag }}
           LABEL: ${{ matrix.label }}
         run: |
           node - <<'JS'
@@ -1039,12 +983,12 @@ jobs:
           const checksums = `edge-checksums-${process.env.LABEL.replace(/\s+/g, '-')}.txt`;
           fs.writeFileSync(checksums, sums.join('\n') + '\n');
           const upload = (args) =>
-            execFileSync('gh', ['release', 'upload', 'edge', ...args, '--clobber'], {
+            execFileSync('gh', ['release', 'upload', process.env.TAG, ...args, '--clobber'], {
               stdio: 'inherit',
             });
           upload([checksums]);
           for (const file of files) upload([file, `${file}.sha256`]);
-          console.log(`uploaded ${files.length} bundle(s) for ${process.env.VERSION}`);
+          console.log(`uploaded ${files.length} bundle(s) to ${process.env.TAG}`);
           JS
 
       - name: Upload the bundle as a workflow artifact
@@ -1060,131 +1004,31 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # #264: the edge manifest must stay a prerelease payload. The stable
-      # updater reads /releases/latest/download/latest.json, which GitHub only
-      # resolves for non-prerelease releases, so a stable edge release would
-      # hijack every stable client.
-      - name: Guard the edge updater manifest (#264)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          prerelease="$(gh release view edge --json isPrerelease --jq '.isPrerelease')"
-          if [ "$prerelease" != "true" ]; then
-            echo "::error::the edge release must stay a prerelease so /releases/latest ignores it"
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/edge"
-          gh release download edge --pattern latest.json --dir "$RUNNER_TEMP/edge" --clobber
-          python3 - "$VERSION" "$RUNNER_TEMP/edge/latest.json" <<'PY'
-          import json
-          import sys
-
-          version, path = sys.argv[1], sys.argv[2]
-          data = json.load(open(path, encoding="utf-8"))
-          # The new build is published later by the release job, so this guard
-          # checks the *published* edge manifest is an edge build on the edge
-          # tag; the exact version is verified by `edge-latest` after publishing.
-          published = str(data.get("version", ""))
-          if "-edge." not in published:
-              sys.exit(f"::error::edge latest.json must carry an -edge. version: {published!r}")
-          _ = version
-          for name, entry in (data.get("platforms") or {}).items():
-              if "/releases/download/edge/" not in (entry.get("url") or ""):
-                  sys.exit(f"::error::{name} url does not point at the edge tag")
-          print(f"edge latest.json OK: {version}")
-          PY
-
-  edge-latest:
-    name: Edge updater guard (never latest)
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [edge-release]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Check the edge manifest and the /releases/latest pointer
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/edge"
-          gh release download edge --pattern latest.json --dir "$RUNNER_TEMP/edge" --clobber
-          python3 - "$RUNNER_TEMP/edge/latest.json" <<'PY'
-          import json
-          import sys
-
-          path = sys.argv[1]
-          data = json.load(open(path, encoding="utf-8"))
-          version = str(data.get("version", ""))
-          if "-edge." not in version:
-              sys.exit(f"::error::edge latest.json version is not an edge build: {version!r}")
-          platforms = data.get("platforms") or {}
-          missing = {"windows-x86_64", "linux-x86_64"} - set(platforms)
-          if missing:
-              sys.exit(f"::error::edge latest.json lost a platform to a concurrent upload: {sorted(missing)}")
-          for name, entry in platforms.items():
-              if "/releases/download/edge/" not in (entry.get("url") or ""):
-                  sys.exit(f"::error::{name} url does not point at the edge tag")
-          print(f"edge latest.json OK: {version}, platforms {', '.join(sorted(platforms))}")
-          PY
-          stable_tag="$(gh release view --json tagName,isPrerelease --jq 'select(.isPrerelease == false) | .tagName' 2>/dev/null || true)"
-          if [ "$stable_tag" = "edge" ]; then
-            echo "::error::/releases/latest resolves to the edge release"
-            exit 1
-          fi
-          echo "stable /releases/latest -> ${stable_tag:-none}"
-
   edge-release:
-    name: Edge release (main)
+    name: Edge release (server)
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [rust, web, e2e]
+    needs: [edge-prepare]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: write
-    # One owner for the rolling tag: the force-push and the release edit must
-    # never interleave with another run (#264).
     concurrency:
-      group: edge-release
+      group: edge-release-${{ needs.edge-prepare.outputs.tag }}
       cancel-in-progress: false
+    env:
+      TAG: ${{ needs.edge-prepare.outputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Check for server-affecting changes
-        id: changed
-        run: |
-          set -euo pipefail
-          git fetch --force --tags origin || true
-          previous="$(git rev-list -n 1 refs/tags/edge 2>/dev/null || true)"
-          if [ -z "$previous" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "no edge tag yet; publishing the first edge build"
-          elif git diff --quiet "$previous" HEAD -- \
-            crates apps/web Cargo.toml Cargo.lock package.json pnpm-lock.yaml pnpm-workspace.yaml docker; then
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "no server-affecting changes since edge ($previous); skipping"
-          else
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            echo "server-affecting changes since edge ($previous)"
-          fi
-
       - name: Install pnpm
-        if: steps.changed.outputs.code == 'true'
         uses: pnpm/action-setup@v4
         with:
           version: 9.15.0
 
       - name: Install Node
-        if: steps.changed.outputs.code == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -1192,15 +1036,12 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Install Rust
-        if: steps.changed.outputs.code == 'true'
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust
-        if: steps.changed.outputs.code == 'true'
         uses: Swatinem/rust-cache@v2
 
       - name: Install web dependencies
-        if: steps.changed.outputs.code == 'true'
         run: |
           if [ -f pnpm-lock.yaml ]; then
             pnpm install --frozen-lockfile
@@ -1209,11 +1050,9 @@ jobs:
           fi
 
       - name: Build web UI
-        if: steps.changed.outputs.code == 'true'
         run: pnpm --filter @ludex/web build
 
       - name: Build server with embedded web
-        if: steps.changed.outputs.code == 'true'
         run: |
           if [ -f Cargo.lock ]; then
             cargo build --release --locked -p ludex-server --bins --features embed-web
@@ -1222,10 +1061,9 @@ jobs:
           fi
 
       - name: Package edge archive
-        if: steps.changed.outputs.code == 'true'
         run: |
           set -euo pipefail
-          NAME="ludex-server-edge-x86_64-unknown-linux-gnu"
+          NAME="ludex-server-${TAG}-x86_64-unknown-linux-gnu"
           mkdir -p "dist/${NAME}"
           cp target/release/ludex-server "dist/${NAME}/"
           cp target/release/ludex-backup "dist/${NAME}/"
@@ -1237,41 +1075,230 @@ jobs:
           tar -czf "dist/${NAME}.tar.gz" -C "dist/${NAME}" .
           (cd dist && sha256sum "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256")
 
-      - name: Generate the edge release notes (#264)
-        if: steps.changed.outputs.code == 'true'
+      - name: Upload the server archive
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          version="$(node - <<'JS'
-          const config = require('./apps/desktop/src-tauri/tauri.conf.json');
-          const [major, minor, patch] = config.version.split('-')[0].split('.').map(Number);
-          console.log(`${major}.${minor}.${patch + 1}-edge.${process.env.GITHUB_RUN_NUMBER}`);
-          JS
-          )"
-          scripts/release-notes.sh --tag edge --channel edge --version "$version" \
-            --commit "$SHA" --out "$RUNNER_TEMP/edge-notes.md"
-          cat "$RUNNER_TEMP/edge-notes.md"
+        run: gh release upload "$TAG" dist/*.tar.gz dist/*.sha256 --clobber
 
-      - name: Publish edge prerelease
-        if: steps.changed.outputs.code == 'true'
+  # A signed SHA256SUMS over every published asset, exactly like a stable
+  # release, so `install.sh --channel edge` and `install.ps1 -Channel edge`
+  # verify the same way stable does. The digests come from the asset metadata
+  # GitHub computed at upload time; an asset without a digest is downloaded
+  # and hashed instead.
+  edge-checksums:
+    name: Edge checksums
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [edge-prepare, edge-desktop, edge-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.edge-prepare.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The installers and the standalone compose file are small and live in
+      # the tree: attaching them keeps an edge release as self-contained as a
+      # stable one. They are uploaded before SHA256SUMS so the signed list
+      # covers them.
+      - name: Attach the installers and the compose file
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          TAG="edge"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -f "$TAG" "$SHA"
-          git push origin "refs/tags/${TAG}" --force
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" --prerelease --title "Ludex edge" --notes-file "$RUNNER_TEMP/edge-notes.md"
-          else
-            gh release create "$TAG" --prerelease --title "Ludex edge" --notes-file "$RUNNER_TEMP/edge-notes.md"
+          for file in install.sh install.ps1 install-server.sh install-server.ps1 compose.yaml; do
+            if [ ! -f "$file" ]; then
+              echo "::error::$file is missing from $TAG; the release would ship without it."
+              exit 1
+            fi
+          done
+          mkdir -p dist
+          cp install.sh install.ps1 install-server.sh install-server.ps1 compose.yaml dist/
+          gh release upload "$TAG" dist/install.sh dist/install.ps1 \
+            dist/install-server.sh dist/install-server.ps1 dist/compose.yaml --clobber
+
+      - name: Build SHA256SUMS over the published assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          python3 - "$TAG" > dist/SHA256SUMS <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+
+          repo = os.environ["GH_REPO"]
+          tag = sys.argv[1]
+          release = json.loads(
+              subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/releases/tags/{tag}"], text=True
+              )
+          )
+          lines = []
+          with tempfile.TemporaryDirectory() as tmp:
+              for asset in sorted(release["assets"], key=lambda item: item["name"]):
+                  name = asset["name"]
+                  # Never checksum the checksum list itself.
+                  if name in ("SHA256SUMS", "SHA256SUMS.sig"):
+                      continue
+                  digest = asset.get("digest") or ""
+                  if digest.startswith("sha256:"):
+                      value = digest.split(":", 1)[1]
+                  else:
+                      subprocess.run(
+                          ["gh", "release", "download", tag, "--pattern", name,
+                           "--dir", tmp, "--clobber"],
+                          check=True,
+                      )
+                      value = hashlib.sha256(
+                          (pathlib.Path(tmp) / name).read_bytes()
+                      ).hexdigest()
+                  lines.append(f"{value}  {name}")
+          if not lines:
+              sys.exit("::error::no assets to checksum")
+          print("\n".join(lines))
+          PY
+          test -s dist/SHA256SUMS || { echo "::error::SHA256SUMS is empty"; exit 1; }
+          cat dist/SHA256SUMS
+
+      # Same minisign key as the updater bundles: SHA256SUMS.sig is verifiable
+      # with plugins.updater.pubkey (docs/RELEASING.md).
+      - name: Sign SHA256SUMS with the updater key
+        working-directory: dist
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          key="${TAURI_SIGNING_PRIVATE_KEY:-}"
+          password="${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}"
+          if [ -z "$key" ] || [ -z "$password" ]; then
+            echo "::error::release checksums must be signed: TAURI_SIGNING_PRIVATE_KEY / _PASSWORD are missing."
+            exit 1
           fi
-          gh release upload "$TAG" dist/*.tar.gz dist/*.sha256 --clobber
+          key_file="$RUNNER_TEMP/ludex-updater.key"
+          if [ -f "$key" ]; then key_file="$key"; else printf '%s' "$key" > "$key_file"; fi
+          chmod 600 "$key_file"
+          # The Tauri CLI maps TAURI_SIGNING_PRIVATE_KEY(_PASSWORD) to
+          # --private-key/--password automatically, which conflicts with the
+          # explicit flags; clear them for this one command.
+          env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+            pnpm dlx "@tauri-apps/cli@^2" signer sign \
+              --private-key-path "$key_file" --password "$password" SHA256SUMS
+          test -s SHA256SUMS.sig || { echo "::error::SHA256SUMS.sig was not produced"; exit 1; }
+
+      - name: Upload SHA256SUMS and its signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/SHA256SUMS dist/SHA256SUMS.sig --clobber
+
+  edge-latest:
+    name: Edge updater guard (never latest)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [edge-prepare, edge-checksums]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ needs.edge-prepare.outputs.tag }}
+    steps:
+      # #264: the edge releases must stay prereleases. The stable updater reads
+      # /releases/latest/download/latest.json, which GitHub only resolves for
+      # non-prerelease releases; a stable edge release would hijack every
+      # stable client. The manifest must also name this build and this tag.
+      - name: Check the edge manifest and the /releases/latest pointer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prerelease="$(gh release view "$TAG" --json isPrerelease --jq '.isPrerelease')"
+          if [ "$prerelease" != "true" ]; then
+            echo "::error::$TAG must stay a prerelease so /releases/latest ignores it"
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/edge"
+          gh release download "$TAG" --pattern latest.json --dir "$RUNNER_TEMP/edge" --clobber
+          gh release download "$TAG" --pattern SHA256SUMS --dir "$RUNNER_TEMP/edge" --clobber
+          python3 - "$RUNNER_TEMP/edge/latest.json" "$RUNNER_TEMP/edge/SHA256SUMS" "$TAG" <<'PY'
+          import json
+          import sys
+
+          manifest_path, sums_path, tag = sys.argv[1], sys.argv[2], sys.argv[3]
+          data = json.load(open(manifest_path, encoding="utf-8"))
+          version = str(data.get("version", ""))
+          if "-edge." not in version:
+              sys.exit(f"::error::edge latest.json version is not an edge build: {version!r}")
+          platforms = data.get("platforms") or {}
+          missing = {"windows-x86_64", "linux-x86_64"} - set(platforms)
+          if missing:
+              sys.exit(
+                  f"::error::edge latest.json lost a platform to a concurrent upload: {sorted(missing)}"
+              )
+          for name, entry in platforms.items():
+              if f"/releases/download/{tag}/" not in (entry.get("url") or ""):
+                  sys.exit(f"::error::{name} url does not point at {tag}")
+          sums = open(sums_path, encoding="utf-8").read()
+          if "  latest.json" not in sums:
+              sys.exit("::error::SHA256SUMS does not cover latest.json")
+          print(f"edge manifest OK: {version}, platforms {', '.join(sorted(platforms))}")
+          PY
+
+          stable_tag="$(gh release view --json tagName,isPrerelease --jq 'select(.isPrerelease == false) | .tagName' 2>/dev/null || true)"
+          if [ "$stable_tag" = "$TAG" ]; then
+            echo "::error::/releases/latest resolves to the edge release"
+            exit 1
+          fi
+          echo "stable /releases/latest -> ${stable_tag:-none}"
+
+  edge-prune:
+    name: Prune old edge builds
+    # Runs even when a build leg failed: a broken release must not stop the
+    # cleanup of older ones. Only the current tag is protected by recency, so
+    # this never deletes the release that just failed to populate.
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [edge-prepare]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One pruner at a time: two runs must not compute the same stale set and
+    # race each other's deletes.
+    concurrency:
+      group: edge-prune
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Keep the 10 newest `-edge.` prereleases. Beta/RC (versioned) and
+      # stable releases are never touched; the script refuses any release that
+      # is not a prerelease.
+      - name: Prune edge prereleases beyond the newest 10
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/prune-releases.sh --channel edge --keep 10

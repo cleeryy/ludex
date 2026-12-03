@@ -8,12 +8,19 @@
 # Usage:
 #   ludex-update             # apply an update if one is available
 #   ludex-update --check     # dry-run: 0 = up to date, 10 = update available
+#   ludex-update --channel beta
+#   ludex-update --tag v0.5.4-edge.42
+#
+# Channels resolve from the GitHub release list (newest by created_at):
+#   stable  newest non-prerelease release (`vX.Y.Z`)
+#   beta    newest `vX.Y.Z-beta.N` or `vX.Y.Z-rc.N` prerelease
+#   edge    newest `vX.Y.Z-edge.N` prerelease (one release per main build)
 #
 # Environment:
-#   LUDEX_UPDATE_CHANNEL     edge (default) or stable
-#   LUDEX_UPDATE_TAG         release tag; defaults to "edge" for the edge channel.
-#                            Required for stable, e.g. v0.2.0.
+#   LUDEX_UPDATE_CHANNEL     edge (default), beta or stable
+#   LUDEX_UPDATE_TAG         exact release tag; overrides the channel lookup
 #   LUDEX_UPDATE_BASE_URL    default https://github.com/cleeryy/ludex/releases/download
+#   LUDEX_UPDATE_API_BASE    default https://api.github.com/repos/cleeryy/ludex
 #   LUDEX_UPDATE_INSTALL_DIR default /srv/ludex
 #   LUDEX_UPDATE_SERVICE     default ludex.service
 #   LUDEX_UPDATE_HEALTH_URL  default http://127.0.0.1:8080/api/health
@@ -23,27 +30,56 @@ set -euo pipefail
 CHANNEL="${LUDEX_UPDATE_CHANNEL:-edge}"
 BASE_URL="${LUDEX_UPDATE_BASE_URL:-https://github.com/cleeryy/ludex/releases/download}"
 BASE_URL="${BASE_URL%/}"
+API_BASE="${LUDEX_UPDATE_API_BASE:-https://api.github.com/repos/cleeryy/ludex}"
+API_BASE="${API_BASE%/}"
+RELEASES_API="$API_BASE/releases?per_page=30"
 INSTALL_DIR="${LUDEX_UPDATE_INSTALL_DIR:-/srv/ludex}"
 SERVICE="${LUDEX_UPDATE_SERVICE:-ludex.service}"
 HEALTH_URL="${LUDEX_UPDATE_HEALTH_URL:-http://127.0.0.1:8080/api/health}"
 LOCK_FILE="${LUDEX_UPDATE_LOCK:-/run/ludex-update.lock}"
+TAG="${LUDEX_UPDATE_TAG:-}"
 
 CHECK=0
-case "${1:-}" in
-  --check)
-    CHECK=1
-    ;;
-  --help | -h)
-    sed -n '2,20p' "${BASH_SOURCE[0]}"
-    exit 0
-    ;;
-  "")
-    ;;
-  *)
-    echo "Unknown argument: $1 (use --check or --help)" >&2
-    exit 2
-    ;;
-esac
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --check)
+      CHECK=1
+      shift
+      ;;
+    --channel)
+      [ "$#" -ge 2 ] || {
+        echo "ludex-update: --channel needs stable, beta or edge" >&2
+        exit 2
+      }
+      CHANNEL="$2"
+      shift 2
+      ;;
+    --channel=*)
+      CHANNEL="${1#*=}"
+      shift
+      ;;
+    --tag)
+      [ "$#" -ge 2 ] || {
+        echo "ludex-update: --tag needs a release tag" >&2
+        exit 2
+      }
+      TAG="$2"
+      shift 2
+      ;;
+    --tag=*)
+      TAG="${1#*=}"
+      shift
+      ;;
+    --help | -h)
+      sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1 (use --check, --channel, --tag or --help)" >&2
+      exit 2
+      ;;
+  esac
+done
 
 fail() {
   echo "ludex-update: $*" >&2
@@ -57,19 +93,68 @@ log() {
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
 command -v tar >/dev/null 2>&1 || fail "tar is required"
+command -v mktemp >/dev/null 2>&1 || fail "mktemp is required"
+command -v awk >/dev/null 2>&1 || fail "awk is required"
 
 case "$CHANNEL" in
-  edge | stable) ;;
-  *) fail "LUDEX_UPDATE_CHANNEL must be 'edge' or 'stable' (got '$CHANNEL')" ;;
+  stable | beta | edge) ;;
+  *) fail "LUDEX_UPDATE_CHANNEL must be 'stable', 'beta' or 'edge' (got '$CHANNEL')" ;;
 esac
 
-TAG="${LUDEX_UPDATE_TAG:-}"
+channel_tag() {
+  # $1 channel, $2 GitHub `/releases` JSON array. Prints the newest matching
+  # tag, newest by created_at (ISO-8601 UTC sorts lexicographically).
+  awk -v channel="$1" '
+  function text(record, key,    marker, start) {
+    marker = "\"" key "\":\""
+    start = index(record, marker)
+    if (start == 0) return ""
+    record = substr(record, start + length(marker))
+    return substr(record, 1, index(record, "\"") - 1)
+  }
+  function flag(record, key,    marker, start) {
+    marker = "\"" key "\":"
+    start = index(record, marker)
+    if (start == 0) return ""
+    record = substr(record, start + length(marker))
+    return (substr(record, 1, 4) == "true") ? "true" : "false"
+  }
+  {
+    gsub(/\{"url":"https:\/\/api\.github\.com\/repos\/[^"]*\/releases\/[0-9]+",/, "\n&")
+    n = split($0, records, "\n")
+    for (i = 1; i <= n; i++) {
+      if (records[i] == "") continue
+      tag = text(records[i], "tag_name")
+      if (tag == "") continue
+      if (flag(records[i], "draft") != "false") continue
+      pre = flag(records[i], "prerelease")
+      if (channel == "stable") {
+        if (pre != "false") continue
+      } else {
+        if (pre != "true") continue
+        if (channel == "beta" && tag !~ /-(beta|rc)\.[0-9]+$/) continue
+        if (channel == "edge" && tag !~ /-edge\.[0-9]+$/) continue
+      }
+      created = text(records[i], "created_at")
+      if (created == "") created = "0000"
+      if (created > best) { best = created; best_tag = tag }
+    }
+  }
+  END { print best_tag }' "$2"
+}
+
 if [[ -z "$TAG" ]]; then
-  if [[ "$CHANNEL" == "edge" ]]; then
-    TAG="edge"
-  else
-    fail "LUDEX_UPDATE_TAG is required for the stable channel (for example v0.2.0)"
+  TMP_RELEASES="$(mktemp "${TMPDIR:-/tmp}/ludex-releases.XXXXXX")"
+  trap 'rm -f "$TMP_RELEASES"' EXIT
+  if curl -fsSL --retry 3 --connect-timeout 10 --max-time 60 \
+    -H "Accept: application/vnd.github+json" \
+    "$RELEASES_API" -o "$TMP_RELEASES"; then
+    TAG="$(channel_tag "$CHANNEL" "$TMP_RELEASES")"
   fi
+  rm -f "$TMP_RELEASES"
+  trap - EXIT
+  [[ -n "$TAG" ]] ||
+    fail "no published $CHANNEL release found (queried $RELEASES_API); set LUDEX_UPDATE_TAG or pass --tag to pin one"
 fi
 
 ASSET="ludex-server-${TAG}-x86_64-unknown-linux-gnu.tar.gz"

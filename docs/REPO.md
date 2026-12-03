@@ -47,8 +47,9 @@ field, so it is the one setting that stays manual.
   and `SECURITY.md` are linked from both).
 - **Issue templates**: bug report and feature request, both asking for the server version from
   `GET /api/health`, the client (browser / desktop / console) and the archive format.
-- **Releases**: `latest` is the newest stable tag; the rolling `edge` prerelease is built from
-  `main` and is what the homelab GitOps timer consumes ([`GITOPS.md`](GITOPS.md)).
+- **Releases**: `latest` is the newest stable tag; each green `main` push publishes its own
+  `v<next>-edge.<run>` prerelease (newest 10 kept) and that is what the homelab GitOps timer
+  consumes ([`GITOPS.md`](GITOPS.md)).
 
 ## Branch protection
 

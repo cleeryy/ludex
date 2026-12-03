@@ -36,7 +36,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::app::{configured_pubkey, endpoint_for, UpdateStatus};
+use super::app::{configured_pubkey, resolve_endpoint, UpdateStatus};
 use super::{scrub_text, scrub_url, UpdateProgress};
 use crate::install_health;
 use crate::state::AppState;
@@ -869,8 +869,8 @@ pub async fn run(
     let state = app
         .try_state::<AppState>()
         .ok_or_else(|| "Could not read the application state.".to_string())?;
-    let endpoint = endpoint_for(status.channel);
-    let mut attempt = AttemptFields::new("portable", expected, &status.current_version, endpoint);
+    let endpoint = resolve_endpoint(&state.http, status.channel).await?;
+    let mut attempt = AttemptFields::new("portable", expected, &status.current_version, &endpoint);
     attempt.target = Some(target.display().to_string());
     tracing::info!(attempt = %attempt.summary(), "application update attempt");
 

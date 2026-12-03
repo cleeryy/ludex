@@ -26,10 +26,12 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
   # Release channel used when -Version is not given.
-  [ValidateSet('stable', 'edge')]
+  [ValidateSet('stable', 'beta', 'edge')]
   [string]$Channel = 'stable',
 
   # Release tag to install, e.g. v0.4.22 (0.4.22 also works). Overrides -Channel.
+  # -Tag is accepted as an alias (the install.sh escape hatch).
+  [Alias('Tag')]
   [string]$Version,
 
   # Install directory, passed to the NSIS installer as /D=<path>.
@@ -279,23 +281,64 @@ function Format-Tag {
   return $tag
 }
 
+# Newest release tag for a channel, from the GitHub release list. The channels
+# are the same as install.sh: stable = newest non-prerelease, beta = newest
+# `-beta.N`/`-rc.N` prerelease, edge = newest per-build `-edge.N` prerelease.
+function Select-ChannelTag {
+  param([string]$Name)
+
+  $url = "https://api.github.com/repos/$script:Repo/releases?per_page=30"
+  $releases = Get-ResourceJsonOrNull -Uri $url
+  if ($null -eq $releases) { return $null }
+  if ($releases -isnot [array]) { $releases = @($releases) }
+
+  $candidates = @($releases | Where-Object {
+      $_.draft -ne $true -and $_.tag_name -and (
+        ($Name -eq 'stable' -and $_.prerelease -ne $true) -or
+        ($Name -ne 'stable' -and $_.prerelease -eq $true)
+      )
+    })
+  if ($Name -eq 'beta') {
+    $candidates = @($candidates | Where-Object { $_.tag_name -match '-(beta|rc)\.[0-9]+$' })
+  } elseif ($Name -eq 'edge') {
+    $candidates = @($candidates | Where-Object { $_.tag_name -match '-edge\.[0-9]+$' })
+  }
+
+  $newest = $candidates |
+    Sort-Object -Descending -Property @{ Expression = {
+        if ($_.created_at) { [datetimeoffset]$_.created_at } else { [datetimeoffset]::MinValue }
+      } } |
+    Select-Object -First 1
+  if ($newest) { return [string]$newest.tag_name }
+  return $null
+}
+
 function Get-ReleaseTag {
-  if ($Version) { return (Format-Tag -Value $Version) }
-  if ($Channel -eq 'edge') { return 'edge' }
-
-  # Stable: latest.json is the updater manifest and is fetched by redirect, so
-  # no GitHub API quota is involved. The API is only a fallback.
-  $meta = Get-ResourceJsonOrNull -Uri "$script:ReleaseRoot/latest/download/latest.json"
-  if ($meta -and $meta.version) {
-    return "v$($meta.version)"
+  if ($Version) {
+    if ($Version -match '^(?i)(stable|beta|edge)$') {
+      Fail "'$Version' is a channel now; use -Channel $Version or pass an exact -Tag vX.Y.Z."
+    }
+    return (Format-Tag -Value $Version)
   }
 
-  $release = Get-ResourceJsonOrNull -Uri "https://api.github.com/repos/$script:Repo/releases/latest"
-  if ($release -and $release.tag_name) {
-    return [string]$release.tag_name
+  $tag = Select-ChannelTag -Name $Channel
+  if ($tag) { return $tag }
+
+  # Rate-limited or mirrored hosts: the updater manifest names the newest
+  # stable version, and /releases/latest is only served for stable releases.
+  if ($Channel -eq 'stable') {
+    $meta = Get-ResourceJsonOrNull -Uri "$script:ReleaseRoot/latest/download/latest.json"
+    if ($meta -and $meta.version) {
+      return "v$($meta.version)"
+    }
+
+    $release = Get-ResourceJsonOrNull -Uri "https://api.github.com/repos/$script:Repo/releases/latest"
+    if ($release -and $release.tag_name) {
+      return [string]$release.tag_name
+    }
   }
 
-  Fail "Could not resolve the latest stable release (latest.json and the GitHub API both failed). Pass -Version <tag> or -Channel edge."
+  Fail "No published $Channel release found (queried https://api.github.com/repos/$script:Repo/releases?per_page=30). Pass -Tag <tag> to pin one."
 }
 
 function Get-ChecksumFile {
@@ -663,8 +706,11 @@ function Invoke-Main {
   if ($Uninstall -and $Dir) {
     Fail '-Dir cannot be combined with -Uninstall.'
   }
-  if ($Version -and $Version -ne 'edge' -and $Channel -eq 'edge') {
-    Fail 'Use either -Channel edge or -Version <tag>, not both.'
+  # $PSBoundParameters inside this function is the function's own (empty) set:
+  # the script-scope copy captured below is what tells -Channel apart from the
+  # default value.
+  if ($Version -and $script:ChannelGiven) {
+    Fail 'Use either -Channel or -Tag/-Version, not both.'
   }
 
   $script:ShouldProcess = $PSCmdlet
@@ -743,6 +789,8 @@ function Invoke-Main {
 
   Install-Ludex -Installer $installer -InstallerPath $installerPath
 }
+
+$script:ChannelGiven = $PSBoundParameters.ContainsKey('Channel')
 
 try {
   Invoke-Main

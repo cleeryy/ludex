@@ -18,8 +18,7 @@ export type UpdateChannel = UpdateStatus["channel"];
  */
 
 /** Release list, used when no version-specific page is known. */
-export const RELEASES_URL = "https://github.com/cleeryy/ludex/releases";/** Rolling early-access release. */
-export const EDGE_RELEASE_URL = `${RELEASES_URL}/tag/edge`;
+export const RELEASES_URL = "https://github.com/cleeryy/ludex/releases";
 /** localStorage key holding the end of a "remind me later" window. */
 export const REMIND_LATER_STORAGE_KEY = "ludex.update.remindAfter";
 /** localStorage key remembering the version whose launch prompt was closed. */
@@ -32,11 +31,17 @@ export const REMIND_LATER_MS = 24 * 60 * 60 * 1000;
 const MAX_NOTES_CHARS = 20_000;
 
 
-/** Release page for a channel and version, mirroring `updater::release_url_for`. */
+/**
+ * Release page for a channel and version, mirroring `updater::release_url_for`.
+ *
+ * Every build has its own tag (`vX.Y.Z`, `vX.Y.Z-beta.N` or `vX.Y.Z-edge.N`),
+ * so both channels link to the exact release. Only an unknown version falls
+ * back to the channel landing page.
+ */
 export function releaseUrl(channel: UpdateChannel, version?: string | null): string {
-  if (channel === "early") return EDGE_RELEASE_URL;
   const tag = (version ?? "").trim().replace(/^v/, "");
-  return tag ? `${RELEASES_URL}/tag/v${tag}` : `${RELEASES_URL}/latest`;
+  if (tag) return `${RELEASES_URL}/tag/v${tag}`;
+  return channel === "early" ? RELEASES_URL : `${RELEASES_URL}/latest`;
 }
 
 /** True for `edge` versions such as `0.3.2-edge.179`. */

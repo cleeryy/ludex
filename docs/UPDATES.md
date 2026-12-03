@@ -20,6 +20,38 @@ executable, the owning package and the `install.sh` record).
 authority: it resolves the real file behind a wrapper or a symlink and is
 ignored when it names another prefix or when the package database disagrees.
 
+## Channels
+
+The updater checks one channel at a time; the choice is persisted in desktop
+settings (`updateChannel`) and shown in the update center together with the
+endpoint that was queried.
+
+| Channel | What it follows | Tag scheme | How it is resolved |
+|---|---|---|---|
+| `stable` | the newest normal release | `vX.Y.Z` | `/releases/latest/download/latest.json` (GitHub only answers for non-prerelease releases) |
+| `early` | the newest green `main` build | `vX.Y.Z-edge.<run_number>` | GitHub API `/releases?per_page=30`: newest `prerelease: true` whose tag ends in `-edge.N`, then that release's `latest.json` |
+| beta / RC | the newest beta or RC | `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N` | GitHub API, newest `prerelease: true` tag ending in `-beta.N` or `-rc.N` (used by the installers and `ludex-update`, not by the desktop channel switch) |
+
+Rules that matter to the app:
+
+- **Nothing is a rolling tag any more.** Every build is its own release, so an
+  installed early build can always name the exact release page it came from
+  (`releaseUrl` → `/releases/tag/v<version>`).
+- **A failed lookup is reported, not hidden.** When the release list cannot be
+  read, or no `-edge.N` release exists yet, the check fails with that reason;
+  it never silently falls back to stable (which would downgrade an early
+  install) or to a stale tag.
+- **Prereleases never reach stable clients.** `/releases/latest` ignores every
+  prerelease, so a beta/RC or edge build cannot be offered to a stable install
+  unless the user switches channels.
+- **Pruning is bounded.** Only the oldest `-edge.N` prereleases are deleted
+  (newest 10 kept); beta/RC releases are versioned and kept, stable releases
+  are never deleted. An installed build keeps working after its release is
+  pruned; it simply cannot re-download that exact version.
+- **Switching back to stable does not downgrade the index.** A newer desktop
+  database is refused with a recovery path (see
+  [`RELEASING.md`](RELEASING.md#desktop-database-schema-across-channels)).
+
 ## The portable path
 
 `apps/desktop/src-tauri/src/update/portable.rs`:

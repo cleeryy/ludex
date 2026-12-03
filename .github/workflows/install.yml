@@ -15,7 +15,11 @@ on:
     branches: [main, master]
     paths:
       - install.sh
+      - install.ps1
       - install-server.sh
+      - scripts/ludex-update.sh
+      - scripts/prune-releases.sh
+      - scripts/release.sh
       - scripts/test-install.sh
       - scripts/test-install-server.sh
       - scripts/check-portable-scripts.sh
@@ -27,7 +31,11 @@ on:
   pull_request:
     paths:
       - install.sh
+      - install.ps1
       - install-server.sh
+      - scripts/ludex-update.sh
+      - scripts/prune-releases.sh
+      - scripts/release.sh
       - scripts/test-install.sh
       - scripts/test-install-server.sh
       - scripts/check-portable-scripts.sh
@@ -62,7 +70,10 @@ jobs:
       # the shebang, so a bashism is reported here instead of at a user's first
       # run. The fixture tests are bash.
       - name: Lint the installers and their tests
-        run: shellcheck install.sh install-server.sh scripts/test-install.sh scripts/test-install-server.sh
+        run: |
+          shellcheck install.sh install-server.sh \
+            scripts/ludex-update.sh scripts/prune-releases.sh scripts/release.sh \
+            scripts/test-install.sh scripts/test-install-server.sh
 
   fixture:
     name: Fixture verification tests

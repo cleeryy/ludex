@@ -4,8 +4,9 @@
 //!
 //! - `stable`: the latest GitHub release (`/releases/latest/download/latest.json`),
 //!   which GitHub only serves for non-prerelease tags.
-//! - `early`: the moving `edge` prerelease (`/releases/download/edge/latest.json`),
-//!   published from `main` between releases.
+//! - `early`: the newest per-build `-edge.N` prerelease, resolved from the
+//!   release list (`/releases?per_page=30`) and then read from that release's
+//!   `latest.json`; one release per green `main` build.
 //!
 //! Releases are signed with a minisign key (`TAURI_SIGNING_PRIVATE_KEY` in CI).
 //! The public key lives in `tauri.conf.json` under `plugins.updater.pubkey`.
@@ -43,13 +44,10 @@ use crate::util::now_rfc3339;
 /// Stable channel endpoint (latest non-prerelease release).
 pub const STABLE_ENDPOINT: &str =
     "https://github.com/cleeryy/ludex/releases/latest/download/latest.json";
-/// Early-access channel endpoint (moving `edge` prerelease).
-pub const EARLY_ENDPOINT: &str =
-    "https://github.com/cleeryy/ludex/releases/download/edge/latest.json";
+/// Release list the early-access channel resolves its per-build tag from.
+pub const RELEASES_API: &str = "https://api.github.com/repos/cleeryy/ludex/releases?per_page=30";
 /// Human-facing release list, used by the update center and the web build.
 pub const RELEASES_URL: &str = "https://github.com/cleeryy/ludex/releases";
-/// Tag of the rolling early-access prerelease.
-const EDGE_TAG: &str = "edge";
 
 /// Minimum delay between two automatic checks.
 const AUTO_CHECK_INTERVAL_HOURS: i64 = 24;
@@ -106,13 +104,105 @@ struct UpdateInstalled {
     restarted: bool,
 }
 
-/// Endpoint for a channel.
+/// Endpoint that discovers a channel's release, shown in the update center
+/// before a check runs. `early` lists the releases; the check then swaps in
+/// the newest per-build release's `latest.json` (see [`resolve_endpoint`]).
 #[must_use]
 pub fn endpoint_for(channel: UpdateChannel) -> &'static str {
     match channel {
         UpdateChannel::Stable => STABLE_ENDPOINT,
-        UpdateChannel::Early => EARLY_ENDPOINT,
+        UpdateChannel::Early => RELEASES_API,
     }
+}
+
+/// Updater manifest of one exact release.
+#[must_use]
+pub fn manifest_endpoint(tag: &str) -> String {
+    format!("{RELEASES_URL}/download/{tag}/latest.json")
+}
+
+/// True for a per-build edge tag (`v0.5.4-edge.42`).
+#[must_use]
+pub fn is_edge_tag(tag: &str) -> bool {
+    let Some((_, build)) = tag.rsplit_once("-edge.") else {
+        return false;
+    };
+    !build.is_empty() && build.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Newest release tag for a channel from a GitHub `/releases` array.
+///
+/// `stable` picks the newest non-prerelease release, `early` the newest
+/// `-edge.N` prerelease. Drafts and unrelated prereleases (`-beta.N`, `-rc.N`)
+/// never match. `created_at` is ISO-8601 UTC, so comparing the strings orders
+/// the releases correctly.
+#[must_use]
+pub fn select_release_tag(channel: UpdateChannel, releases: &serde_json::Value) -> Option<String> {
+    let mut newest: Option<(&str, &str)> = None;
+    for release in releases.as_array()? {
+        let tag = release
+            .get("tag_name")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if tag.is_empty() || release.get("draft").and_then(|value| value.as_bool()) == Some(true) {
+            continue;
+        }
+        let prerelease = release
+            .get("prerelease")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        let matches = match channel {
+            UpdateChannel::Stable => !prerelease,
+            UpdateChannel::Early => prerelease && is_edge_tag(tag),
+        };
+        if !matches {
+            continue;
+        }
+        let created = release
+            .get("created_at")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if newest.is_none_or(|(best, _)| created > best) {
+            newest = Some((created, tag));
+        }
+    }
+    newest.map(|(_, tag)| tag.to_string())
+}
+
+/// Endpoint the updater queries for a channel.
+///
+/// Stable is a static redirect GitHub only serves for non-prerelease releases.
+/// Early access has one release per build, so the newest `-edge.N` tag is
+/// resolved from the release list first; a failure is reported instead of
+/// silently checking a stale tag.
+pub async fn resolve_endpoint(
+    http: &reqwest::Client,
+    channel: UpdateChannel,
+) -> Result<String, String> {
+    if channel == UpdateChannel::Stable {
+        return Ok(STABLE_ENDPOINT.to_string());
+    }
+
+    let response = http
+        .get(RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await
+        .map_err(|error| format!("Could not list the edge builds: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Could not list the edge builds: GitHub answered {}",
+            response.status()
+        ));
+    }
+    let payload: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|error| format!("Could not read the edge release list: {error}"))?;
+    let tag = select_release_tag(channel, &payload)
+        .ok_or_else(|| "No edge build has been published yet.".to_string())?;
+    Ok(manifest_endpoint(&tag))
 }
 
 /// Parse a channel coming from the UI. Unknown values are rejected loudly
@@ -165,18 +255,27 @@ pub fn should_notify(available: Option<&str>, skipped: Option<&str>) -> bool {
 }
 
 /// Release page for a channel and version.
+///
+/// Every build has its own tag now, so both channels link to the exact
+/// release. An unknown version falls back to the channel's landing page.
 #[must_use]
 pub fn release_url_for(channel: UpdateChannel, version: &str) -> String {
+    let version = version.trim().trim_start_matches('v');
     match channel {
         UpdateChannel::Stable => {
-            let version = version.trim().trim_start_matches('v');
             if version.is_empty() {
                 format!("{RELEASES_URL}/latest")
             } else {
                 format!("{RELEASES_URL}/tag/v{version}")
             }
         }
-        UpdateChannel::Early => format!("{RELEASES_URL}/tag/{EDGE_TAG}"),
+        UpdateChannel::Early => {
+            if version.is_empty() {
+                RELEASES_URL.to_string()
+            } else {
+                format!("{RELEASES_URL}/tag/v{version}")
+            }
+        }
     }
 }
 
@@ -271,15 +370,10 @@ async fn probe_size(http: &reqwest::Client, url: &str) -> Option<u64> {
     response.content_length().filter(|length| *length > 0)
 }
 
-fn build_updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
-    let channel = app
-        .try_state::<AppState>()
-        .map(|state| state.settings_snapshot().update_channel)
-        .unwrap_or_default();
-    let endpoint = tauri::Url::parse(endpoint_for(channel))
-        .map_err(|e| format!("Invalid update endpoint: {e}"))?;
+fn build_updater(app: &AppHandle, endpoint: &str) -> Result<tauri_plugin_updater::Updater, String> {
+    let url = tauri::Url::parse(endpoint).map_err(|e| format!("Invalid update endpoint: {e}"))?;
     app.updater_builder()
-        .endpoints(vec![endpoint])
+        .endpoints(vec![url])
         .map_err(|e| format!("Could not configure the update endpoint: {e}"))?
         .build()
         .map_err(|e| format!("Could not start the updater: {e}"))
@@ -324,7 +418,16 @@ pub async fn check_now(app: AppHandle, manual: bool) -> Result<UpdateStatus, Str
         return Ok(status);
     }
 
-    let updater = build_updater(&app)?;
+    let updater = {
+        // Early access resolves the newest per-build release first; stable is
+        // the static /releases/latest redirect.
+        let state = app
+            .try_state::<AppState>()
+            .ok_or_else(|| "Could not read the application state.".to_string())?;
+        let endpoint = resolve_endpoint(&state.http, status.channel).await?;
+        status.endpoint = endpoint.clone();
+        build_updater(&app, &endpoint)?
+    };
     let found = updater
         .check()
         .await
@@ -453,7 +556,13 @@ pub async fn install(app: AppHandle) -> Result<UpdateStatus, String> {
         );
     }
 
-    let updater = build_updater(&app)?;
+    let updater = {
+        let state = app
+            .try_state::<AppState>()
+            .ok_or_else(|| "Could not read the application state.".to_string())?;
+        let endpoint = resolve_endpoint(&state.http, status.channel).await?;
+        build_updater(&app, &endpoint)?
+    };
     let Some(update) = updater
         .check()
         .await
@@ -683,13 +792,13 @@ mod tests {
     #[test]
     fn channels_point_at_distinct_github_endpoints() {
         assert!(STABLE_ENDPOINT.contains("/releases/latest/download/"));
-        assert!(EARLY_ENDPOINT.contains("/releases/download/edge/"));
+        assert!(RELEASES_API.starts_with("https://api.github.com/repos/cleeryy/ludex/releases"));
         assert_ne!(
             endpoint_for(UpdateChannel::Stable),
             endpoint_for(UpdateChannel::Early)
         );
         assert_eq!(endpoint_for(UpdateChannel::Stable), STABLE_ENDPOINT);
-        assert_eq!(endpoint_for(UpdateChannel::Early), EARLY_ENDPOINT);
+        assert_eq!(endpoint_for(UpdateChannel::Early), RELEASES_API);
     }
 
     #[test]
@@ -697,8 +806,60 @@ mod tests {
         for channel in [UpdateChannel::Stable, UpdateChannel::Early] {
             let url = tauri::Url::parse(endpoint_for(channel)).unwrap();
             assert_eq!(url.scheme(), "https");
-            assert_eq!(url.host_str(), Some("github.com"));
+            let expected = match channel {
+                UpdateChannel::Stable => "github.com",
+                UpdateChannel::Early => "api.github.com",
+            };
+            assert_eq!(url.host_str(), Some(expected));
         }
+        let manifest = tauri::Url::parse(&manifest_endpoint("v0.5.4-edge.42")).unwrap();
+        assert_eq!(
+            manifest.as_str(),
+            "https://github.com/cleeryy/ludex/releases/download/v0.5.4-edge.42/latest.json"
+        );
+    }
+
+    #[test]
+    fn edge_tags_are_per_build() {
+        assert!(is_edge_tag("v0.5.4-edge.42"));
+        assert!(is_edge_tag("0.5.4-edge.1"));
+        assert!(!is_edge_tag("v0.5.4-edge."));
+        assert!(!is_edge_tag("v0.5.4-edge.next"));
+        assert!(!is_edge_tag("v0.5.4"));
+        assert!(!is_edge_tag("v0.5.4-beta.1"));
+        assert!(!is_edge_tag("edge"));
+    }
+
+    #[test]
+    fn release_list_resolves_the_newest_tag_per_channel() {
+        let payload: serde_json::Value = serde_json::from_str(
+            r#"[
+              {"tag_name":"v0.5.5","draft":true,"prerelease":false,"created_at":"2026-12-01T10:00:00Z"},
+              {"tag_name":"v0.5.4-edge.42","draft":false,"prerelease":true,"created_at":"2026-12-02T12:00:00Z"},
+              {"tag_name":"v0.5.4-edge.41","draft":false,"prerelease":true,"created_at":"2026-12-01T12:00:00Z"},
+              {"tag_name":"v0.5.4-beta.2","draft":false,"prerelease":true,"created_at":"2026-11-30T12:00:00Z"},
+              {"tag_name":"v0.5.4-rc.1","draft":false,"prerelease":true,"created_at":"2026-11-29T12:00:00Z"},
+              {"tag_name":"v0.5.3","draft":false,"prerelease":false,"created_at":"2026-11-27T12:00:00Z"}
+            ]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            select_release_tag(UpdateChannel::Stable, &payload).as_deref(),
+            Some("v0.5.3")
+        );
+        assert_eq!(
+            select_release_tag(UpdateChannel::Early, &payload).as_deref(),
+            Some("v0.5.4-edge.42")
+        );
+        assert_eq!(
+            select_release_tag(UpdateChannel::Early, &serde_json::json!([])),
+            None
+        );
+        // A beta is not an edge build: the early channel stays empty.
+        let beta_only = serde_json::json!([
+            {"tag_name":"v0.6.0-beta.1","draft":false,"prerelease":true,"created_at":"2026-12-01T00:00:00Z"}
+        ]);
+        assert_eq!(select_release_tag(UpdateChannel::Early, &beta_only), None);
     }
 
     #[test]
@@ -722,10 +883,15 @@ mod tests {
             release_url_for(UpdateChannel::Stable, "v0.3.2"),
             "https://github.com/cleeryy/ludex/releases/tag/v0.3.2"
         );
-        // The early channel always links to the rolling release.
+        // The early channel links to the exact per-build release, not a
+        // rolling tag.
         assert_eq!(
             release_url_for(UpdateChannel::Early, "0.3.2-edge.179"),
-            "https://github.com/cleeryy/ludex/releases/tag/edge"
+            "https://github.com/cleeryy/ludex/releases/tag/v0.3.2-edge.179"
+        );
+        assert_eq!(
+            release_url_for(UpdateChannel::Early, ""),
+            "https://github.com/cleeryy/ludex/releases"
         );
         assert_eq!(
             release_url_for(UpdateChannel::Stable, "  "),

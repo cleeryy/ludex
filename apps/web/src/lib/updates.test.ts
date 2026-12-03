@@ -47,11 +47,14 @@ const update = {
 };
 
 describe("update channel and release links", () => {
-  it("links stable versions to their tag and early to the rolling edge release", () => {
+  it("links both channels to the exact per-build release tag", () => {
     expect(releaseUrl("stable", "0.3.2")).toBe("https://github.com/cleeryy/ludex/releases/tag/v0.3.2");
     expect(releaseUrl("stable", "v0.3.2")).toBe("https://github.com/cleeryy/ludex/releases/tag/v0.3.2");
     expect(releaseUrl("stable", "")).toBe("https://github.com/cleeryy/ludex/releases/latest");
-    expect(releaseUrl("early", "0.3.2-edge.179")).toBe("https://github.com/cleeryy/ludex/releases/tag/edge");
+    expect(releaseUrl("early", "0.3.2-edge.179")).toBe(
+      "https://github.com/cleeryy/ludex/releases/tag/v0.3.2-edge.179",
+    );
+    expect(releaseUrl("early", "")).toBe("https://github.com/cleeryy/ludex/releases");
   });
 
   it("recognises edge builds and their run number", () => {

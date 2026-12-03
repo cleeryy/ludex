@@ -10,7 +10,10 @@
 # Cases: valid install, --version pin, in-place upgrade, tampered artifact,
 # tampered SHA256SUMS (before the artifact is fetched), tampered signature,
 # unsupported architecture, missing minisign, missing libwebkit2gtk-4.1,
-# --uninstall keeps user data, --purge removes it, usage errors, edge channel.
+# --uninstall keeps user data, --purge removes it, usage errors, and the
+# channel resolver: stable ignores prereleases, edge ignores beta/rc, beta
+# picks the newest beta/rc, --tag pins an exact prerelease, and an empty
+# release list is a clear error.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,8 +22,15 @@ ICON_SOURCE="$ROOT/apps/desktop/src-tauri/icons/128x128@2x.png"
 VERSION="0.4.22"
 TAG="v$VERSION"
 ASSET="Ludex_${VERSION}_amd64.AppImage"
-EDGE_VERSION="0.4.23-edge.1"
-EDGE_ASSET="Ludex_${EDGE_VERSION}_amd64.AppImage"
+# Per-build edge releases (one tag per main build) plus a versioned RC.
+EDGE_VERSION="0.4.23-edge.2"
+EDGE_TAG="v$EDGE_VERSION"
+EDGE_PINNED_VERSION="0.4.23-edge.1"
+EDGE_PINNED_TAG="v$EDGE_PINNED_VERSION"
+RC_VERSION="0.4.23-rc.1"
+RC_TAG="v$RC_VERSION"
+BETA_VERSION="0.4.23-beta.2"
+BETA_TAG="v$BETA_VERSION"
 
 CASE="setup"
 OUT=""
@@ -111,9 +121,10 @@ INSTALLER_TEST="$WORK/install-fixed.sh"
 
 SERVE="$WORK/serve"
 REL="$SERVE/releases/download/$TAG"
-EDGE_DIR="$SERVE/releases/download/edge"
+EDGE_DIR="$SERVE/releases/download/$EDGE_TAG"
 LATEST_DIR="$SERVE/releases/latest/download"
-mkdir -p "$REL" "$EDGE_DIR" "$LATEST_DIR"
+API_DIR="$SERVE/api"
+mkdir -p "$REL" "$EDGE_DIR" "$LATEST_DIR" "$API_DIR"
 
 make_artifact() {
 	printf 'ludex fixture artifact\n' >"$1"
@@ -125,7 +136,7 @@ sign_asset() { # $1 file, $2 signature output (base64 like the release assets)
 	base64 <"$1.minisig" | tr -d '\n' >"$2"
 }
 
-write_manifest() { # $1 version
+write_manifest() { # $1 version, $2 output
 	cat >"$2" <<EOF
 {
   "version": "$1",
@@ -141,15 +152,84 @@ write_manifest() { # $1 version
 EOF
 }
 
-make_artifact "$REL/$ASSET"
-(cd "$REL" && sha256sum "$ASSET" >SHA256SUMS)
-sign_asset "$REL/SHA256SUMS" "$REL/SHA256SUMS.sig"
-rm -f "$REL/SHA256SUMS.minisig"
+# A complete release directory: AppImage, its per-asset signature (the older
+# edge layout) and a signed SHA256SUMS (the layout every new build publishes).
+make_release() { # $1 tag
+	local version=$1 dir="$SERVE/releases/download/$1" asset
+	version=${version#v}
+	asset="Ludex_${version}_amd64.AppImage"
+	mkdir -p "$dir"
+	make_artifact "$dir/$asset"
+	sign_asset "$dir/$asset" "$dir/$asset.sig"
+	(cd "$dir" && sha256sum "$asset" >SHA256SUMS)
+	sign_asset "$dir/SHA256SUMS" "$dir/SHA256SUMS.sig"
+	rm -f "$dir/SHA256SUMS.minisig" "$dir/$asset.minisig"
+	write_manifest "$version" "$dir/latest.json"
+}
+
+make_release "$TAG"
+make_release "$EDGE_TAG"
+make_release "$BETA_TAG"
+make_release "$RC_TAG"
+make_release "$EDGE_PINNED_TAG"
 write_manifest "$VERSION" "$LATEST_DIR/latest.json"
 
-make_artifact "$EDGE_DIR/$EDGE_ASSET"
-sign_asset "$EDGE_DIR/$EDGE_ASSET" "$EDGE_DIR/$EDGE_ASSET.sig"
-write_manifest "$EDGE_VERSION" "$EDGE_DIR/latest.json"
+# The fake GitHub release list. GitHub returns one compact array; the URLs
+# inside are api.github.com URLs even when the list is served by the fixture,
+# because that is what the parser sees in production. The newest release is a
+# draft (ignored), then an edge build, an RC, a beta and the stable release.
+python3 - "$API_DIR/releases" <<'PY'
+import json
+import sys
+
+releases = [
+    # draft, newest by created_at, ignored by every channel
+    ("v0.6.0", "2026-12-03T09:00:00Z", False, True),
+    ("v0.4.23-edge.2", "2026-12-02T12:00:00Z", True, False),
+    ("v0.4.23-edge.1", "2026-12-01T12:00:00Z", True, False),
+    ("v0.4.23-rc.1", "2026-11-30T12:00:00Z", True, False),
+    ("v0.4.23-beta.2", "2026-11-29T12:00:00Z", True, False),
+    ("v0.4.22", "2026-11-18T12:00:00Z", False, False),
+    ("v0.4.21", "2026-11-10T12:00:00Z", False, False),
+]
+payload = []
+for index, (tag, created, prerelease, draft) in enumerate(releases, start=100):
+    payload.append(
+        {
+            "url": f"https://api.github.com/repos/cleeryy/ludex/releases/{index}",
+            "assets_url": f"https://api.github.com/repos/cleeryy/ludex/releases/{index}/assets",
+            "upload_url": "https://uploads.github.com/repos/cleeryy/ludex/releases/{index}/assets{?name,label}",
+            "html_url": f"https://github.com/cleeryy/ludex/releases/tag/{tag}",
+            "id": index,
+            "node_id": f"RE_{index}",
+            "tag_name": tag,
+            "target_commitish": "main",
+            "name": tag,
+            "draft": draft,
+            "author": {"login": "cleeryy", "id": 1, "type": "User", "site_admin": False},
+            "prerelease": prerelease,
+            "created_at": created,
+            "published_at": created,
+            # Asset objects carry their own created_at: the parser must take
+            # the release-level one, which comes first.
+            "assets": [
+                {
+                    "url": f"https://api.github.com/repos/cleeryy/ludex/releases/assets/{index}",
+                    "id": index,
+                    "name": "Ludex_0.0.0_amd64.AppImage",
+                    "created_at": "2020-01-01T00:00:00Z",
+                }
+            ],
+        }
+    )
+open(sys.argv[1], "w", encoding="utf-8").write(
+    json.dumps(payload, separators=(",", ":"))
+)
+PY
+
+# An empty release list, for the "missing channel" case.
+mkdir -p "$SERVE/empty"
+printf '[]' >"$SERVE/empty/releases"
 
 cp "$REL/$ASSET" "$WORK/asset.orig"
 cp "$REL/SHA256SUMS" "$WORK/sums.orig"
@@ -188,6 +268,7 @@ run_installer() { # $1 home dir, remaining args
 	fi
 	set +e
 	OUT=$(HOME="$home" PATH="$path_value" LC_ALL=C LUDEX_BASE_URL="$BASE" \
+		LUDEX_API_BASE="${API_BASE_OVERRIDE:-$BASE/api}" \
 		LUDEX_ARCH_OVERRIDE="$ARCH_OVERRIDE" "$shell_bin" "$INSTALLER_TEST" "$@" 2>&1)
 	RC=$?
 	set -e
@@ -232,6 +313,7 @@ assert_file "$HOME_A/.local/share/icons/hicolor/256x256/apps/ludex.png" "the ico
 assert_file "$HOME_A/.local/share/ludex/install.json" "the install record must exist"
 assert_contains "$OUT" "signature verified (SHA256SUMS)" "the checksum list must be signature-verified"
 assert_contains "$OUT" "sha256 verified ($ASSET)" "the artifact hash must be checked"
+assert_contains "$OUT" "channel stable, tag $TAG, version $VERSION" "stable must resolve the newest non-prerelease"
 assert_contains "$OUT" "ludex $VERSION installed at $HOME_A/.local/bin/ludex" "the final line must name the version and path"
 grep -qF "Exec=\"$HOME_A/.local/bin/ludex\" %U" "$HOME_A/.local/share/applications/ludex.desktop" ||
 	fail "the desktop entry must exec the installed binary"
@@ -432,7 +514,7 @@ ok "--uninstall --purge removes the user data directory"
 CASE="usage errors"
 HOME_K="$WORK/home-k"
 mkdir -p "$HOME_K"
-for args in "--nope" "--channel beta" "--dir" "--purge" "--uninstall --dir $HOME_K/x" "--uninstall --version v1.0.0" "--version v0.4.22 --channel edge"; do
+for args in "--nope" "--channel nope" "--version edge" "--dir" "--purge" "--uninstall --dir $HOME_K/x" "--uninstall --version v1.0.0" "--version v0.4.22 --channel edge"; do
 	# shellcheck disable=SC2086 # the argument list is intentionally split
 	run_installer "$HOME_K" $args
 	assert_eq "$RC" 3 "usage error expected for: $args (got $RC):
@@ -441,7 +523,7 @@ $OUT"
 done
 ok "usage errors exit 3"
 
-# --- 13. edge channel ------------------------------------------------------
+# --- 13. edge channel resolves the newest per-build release ---------------
 
 CASE="edge channel"
 HOME_L="$WORK/home-l"
@@ -449,8 +531,8 @@ mkdir -p "$HOME_L"
 run_installer "$HOME_L" --channel edge --force
 assert_eq "$RC" 0 "the edge channel must install:
 $OUT"
-assert_contains "$OUT" "channel edge, tag edge, version $EDGE_VERSION" "the edge manifest must resolve the version"
-assert_contains "$OUT" "signature verified ($EDGE_ASSET)" "the edge artifact must be signature-verified"
+assert_contains "$OUT" "channel edge, tag $EDGE_TAG, version $EDGE_VERSION" "the edge channel must resolve the newest -edge. release"
+assert_contains "$OUT" "signature verified (SHA256SUMS)" "the edge artifact must be signature-verified"
 assert_contains "$OUT" "ludex $EDGE_VERSION installed at" "the edge version must be reported"
 python3 - "$HOME_L/.local/share/ludex/install.json" "$EDGE_VERSION" <<'PY'
 import json, sys
@@ -459,6 +541,50 @@ record = json.load(open(sys.argv[1], encoding="utf-8"))
 assert record["channel"] == "edge", record
 assert record["version"] == sys.argv[2], record
 PY
-ok "--channel edge verifies the per-asset signature"
+ok "--channel edge resolves the newest -edge. prerelease"
+
+# --- 14. beta channel picks the newest beta/rc, not the edge build --------
+
+CASE="beta channel"
+HOME_M="$WORK/home-m"
+mkdir -p "$HOME_M"
+run_installer "$HOME_M" --channel beta --force
+assert_eq "$RC" 0 "the beta channel must install:
+$OUT"
+assert_contains "$OUT" "channel beta, tag $RC_TAG, version $RC_VERSION" "beta must pick the newest beta/rc prerelease"
+assert_contains "$OUT" "ludex $RC_VERSION installed at" "the rc version must be reported"
+ok "--channel beta picks the rc and ignores edge"
+
+# --- 15. a pinned --tag still works, prerelease included ------------------
+
+CASE="--tag pin"
+HOME_N="$WORK/home-n"
+mkdir -p "$HOME_N"
+# This release keeps only the per-asset signature: the fallback path for a
+# mirror that predates the signed SHA256SUMS list.
+rm -f "$SERVE/releases/download/$EDGE_PINNED_TAG/SHA256SUMS" \
+	"$SERVE/releases/download/$EDGE_PINNED_TAG/SHA256SUMS.sig"
+run_installer "$HOME_N" --tag "$EDGE_PINNED_VERSION" --force
+assert_eq "$RC" 0 "--tag must install the pinned build:
+$OUT"
+assert_contains "$OUT" "tag $EDGE_PINNED_TAG" "--tag must resolve to the exact tag"
+assert_contains "$OUT" "channel edge" "a pinned -edge. tag must be recorded as the edge channel"
+assert_contains "$OUT" "signature verified (Ludex_${EDGE_PINNED_VERSION}_amd64.AppImage)" "the per-asset signature must be the fallback"
+assert_contains "$OUT" "ludex $EDGE_PINNED_VERSION installed at" "the pinned version must be installed"
+ok "--tag pins an exact prerelease and falls back to the per-asset signature"
+
+# --- 16. a missing channel is a clear error -------------------------------
+
+CASE="missing channel"
+HOME_O="$WORK/home-o"
+mkdir -p "$HOME_O"
+API_BASE_OVERRIDE="$BASE/empty"
+run_installer "$HOME_O" --channel beta --force
+API_BASE_OVERRIDE=""
+assert_eq "$RC" 1 "an empty release list must fail the beta channel"
+assert_contains "$OUT" "no published beta release found" "the error must name the channel"
+assert_contains "$OUT" "pass --tag <tag> to pin one" "the error must offer the --tag escape hatch"
+assert_no_file "$HOME_O/.local/bin/ludex" "a missing channel must not install anything"
+ok "a missing channel fails with the channel named and --tag suggested"
 
 printf '\nall install.sh fixture cases passed\n'

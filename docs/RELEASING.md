@@ -40,38 +40,95 @@ key); unsigned dev builds report updates as *not configured*.
 
 ### Channels
 
-| Channel | Endpoint | Published from | GitHub release |
+Every build is published as its own GitHub release and tag. Nothing moves a tag
+and nothing overwrites an asset: the tag is created once, at the commit it was
+built from.
+
+| Channel | Tag scheme | GitHub release | Resolved by |
 |---|---|---|---|
-| `stable` | `/releases/latest/download/latest.json` | annotated tag `vX.Y.Z` | normal release |
-| `early` (`edge`) | `/releases/download/edge/latest.json` | green `main` push | `edge`, always a **prerelease** |
+| `stable` | `vX.Y.Z` | normal release | newest non-prerelease (`/releases/latest` also works) |
+| `beta` | `vX.Y.Z-beta.N`, `vX.Y.Z-rc.N` | prerelease | newest `-beta.N` / `-rc.N` prerelease |
+| `edge` | `vX.Y.Z-edge.<run_number>` | prerelease | newest `-edge.N` prerelease |
 
-Two invariants keep stable clients safe, and CI enforces both:
+`stable` is what `/releases/latest` points at, because GitHub only resolves that
+URL for non-prerelease releases. The two invariants that keep stable clients
+safe are enforced by CI:
 
-1. **The `edge` release is always a prerelease.** GitHub resolves
-   `/releases/latest` to the newest non-prerelease release, so an edge build is
-   never served by the stable endpoint. `edge-desktop` passes
-   `prerelease: true`, `edge-release` passes `--prerelease`, and
-   `Guard the edge updater manifest (#264)` fails the build when
-   `gh release view edge --json isPrerelease` returns `false`.
+1. **Every edge build is a prerelease.** `edge-prepare` creates it with
+   `--prerelease`; `edge-latest` fails the build when
+   `gh release view <tag> --json isPrerelease` answers `false`, when
+   `/releases/latest` resolves to the tag, or when the published `latest.json`
+   is not an `-edge.` build pointing at that tag.
 2. **The stable release publishes its own `latest.json`.** The `publish` job
    reads the draft back and fails when `latest.json.version` is not the tag
-   version, when a stable release carries a `-edge.` version, when
+   version, when a stable release carries a prerelease version, when
    `windows-x86_64`/`linux-x86_64` is missing, or when a platform URL does not
-   point at `/releases/download/<tag>/` with an updater signature. The
-   `edge-latest` job re-checks the merged edge manifest after both matrix legs
-   (`-edge.` version, both platforms, edge URLs) and that `/releases/latest`
-   does not resolve to `edge`.
+   point at `/releases/download/<tag>/` with an updater signature.
 
-A tag that carries a prerelease suffix (`v0.5.0-rc.1`) is published with
-`--prerelease` and is invisible to `/releases/latest`; the same rule applies.
-The `edge-desktop` CI job publishes the early channel on every `main` push that
-passes `rust`, `web` and `E2E`: it builds Linux (AppImage/deb) and Windows
-(NSIS) bundles with a monotonic version (`<next patch>-edge.<run_number>`, for
-example `0.3.1-edge.42`), signs them, merges the updater entries into
-`latest.json` and uploads everything to the rolling `edge` prerelease together
-with `.sha256` checksums. The same bundles are kept as a 14-day workflow
-artifact named `ludex-edge-<platform>-<sha>` so a specific commit can be tested
-without keeping a release per commit.
+The install scripts and the desktop updater resolve a channel through the
+GitHub API (`/releases?per_page=30`): filter drafts and prereleases according to
+the channel, then pick the newest by `created_at`. `--tag` / `-Tag` (and
+`LUDEX_UPDATE_TAG`) pin an exact release and bypass the lookup.
+
+### Edge builds
+
+`edge-prepare` runs on every `main` push that passed `rust`, `web` and `E2E`:
+
+1. It computes `<next patch>` from the workspace version (0.5.3 → 0.5.4) and the
+   tag `v<next patch>-edge.<run_number>` (`v0.5.4-edge.42`). The run number
+   makes the tag unique, so two pushes never share a release and a re-run
+   reuses its own tag instead of editing another build's.
+2. It creates the prerelease at the pushed commit through the API — never a
+   `git push` of the tag, which would also trigger `release.yml`.
+3. `edge-desktop` builds the Linux (AppImage/deb) and Windows (NSIS) bundles
+   with that exact version, signs them and merges both entries into
+   `latest.json`; `edge-release` builds the server tarball
+   (`ludex-server-<tag>-x86_64-unknown-linux-gnu.tar.gz`).
+4. `edge-checksums` attaches the installers, `compose.yaml` and a signed
+   `SHA256SUMS` over every asset — the same verification path as stable.
+5. The same bundles are kept as a 14-day workflow artifact named
+   `ludex-edge-<platform>-<sha>`.
+
+### Cutting a beta or an RC
+
+```sh
+scripts/release.sh --beta        # 0.5.4-beta.1, then .2, .3, ...
+scripts/release.sh --rc          # 0.5.4-rc.1, then .2, ...
+scripts/release.sh 0.6.0 --beta  # target a minor explicitly
+scripts/release.sh --dry-run     # show the tag without touching anything
+```
+
+`N` continues from the existing tags for that base version. A prerelease does
+**not** touch `CHANGELOG.md`: its notes are the `[Unreleased]` body, and the
+stable release is what moves that body into a versioned section. The script
+bumps every version file, commits, tags and pushes; `release.yml` publishes any
+tag with a suffix as a prerelease, so `/releases/latest` and `--channel stable`
+keep pointing at the last stable release.
+
+To promote an RC, run `scripts/release.sh` from it: the current version carries
+a suffix, so the stable target is the same `X.Y.Z` (0.5.4-rc.2 → 0.5.4).
+
+### Pruning old releases
+
+| Channel | Policy |
+|---|---|
+| `edge` | keep the newest **10**; delete the rest (release and tag) |
+| `beta` / `rc` | keep all: they are versioned records of what was tested |
+| `stable` | never deleted |
+
+`edge-prune` runs after every `main` push (even when a build leg failed, so a
+broken build cannot block the cleanup) and calls
+`scripts/prune-releases.sh --channel edge --keep 10`. The script lists the
+releases, keeps the newest `-edge.N` prereleases by `created_at`, re-checks
+`prerelease: true` / `draft: false` on each candidate before deleting, and
+refuses to touch any release whose tag is not a per-build edge tag. Dry run:
+
+```sh
+scripts/prune-releases.sh --channel edge --keep 10 --dry-run
+```
+
+Deleting a release also deletes its tag (`gh release delete --cleanup-tag`), so
+a pruned build can never be resolved by a channel again.
 
 Signing keys rotate by publishing a release signed with the new key **and**
 shipping the new public key in the previous release, otherwise existing installs
@@ -264,25 +321,28 @@ Apple Silicon notes:
 
 ## Channels
 
-| Channel | Trigger | Version | Updater endpoint | GitHub release |
+| Channel | Trigger | Tag | Updater endpoint | GitHub release |
 |---|---|---|---|---|
-| `stable` | annotated tag `vX.Y.Z` | `X.Y.Z` | `/releases/latest/download/latest.json` | normal release, published by `publish` |
-| `edge` | green `main` push (`rust`, `web`, `E2E`) | `<next patch>-edge.<run_number>` | `/releases/download/edge/latest.json` | rolling `edge` prerelease |
+| `stable` | annotated tag `vX.Y.Z` | `vX.Y.Z` | `/releases/latest/download/latest.json` | normal release, published by `publish` |
+| `beta` | annotated tag `vX.Y.Z-beta.N` / `-rc.N` | `vX.Y.Z-beta.N` | `/releases/download/<tag>/latest.json` | prerelease |
+| `edge` | green `main` push (`rust`, `web`, `E2E`) | `v<next patch>-edge.<run_number>` | `/releases/download/<tag>/latest.json` | per-build prerelease |
 
 Rules:
 
-- A tag with a prerelease suffix (`v0.5.0-rc.1`) is published with
-  `--prerelease`; `/releases/latest` skips it, exactly like `edge`.
-- `edge` is force-moved to the latest `main` commit. It may contain unreleased
-  or breaking code. The CT258 updater follows it by default; pin a stable tag to
-  stop following edge (see [`GITOPS.md`](GITOPS.md)).
-- One run owns a tag at a time: `concurrency` groups `release-<tag>` (stable),
-  `edge-desktop-<platform>` (per-platform uploads) and `edge-release` (tag
-  force-push) never interleave.
-- `edge` never becomes the updater's latest: the release is always a
-  prerelease, the `edge-latest` job rejects a manifest that lost a platform or
-  points outside `/releases/download/edge/`, and the stable `publish` job
-  rejects a `-edge.` version in a stable `latest.json`.
+- Any tag with a prerelease suffix (`-beta.N`, `-rc.N`, `-edge.N`) is published
+  with `--prerelease`; `/releases/latest` skips all of them.
+- The edge tag is **never moved**: each build creates a new release at its own
+  commit. Re-running a build reuses its run number's tag (same commit), so no
+  asset is replaced in place.
+- Edge builds may contain unreleased or breaking code. The CT258 updater
+  follows the `edge` channel by default; pin a stable tag to stop following
+  edge (see [`GITOPS.md`](GITOPS.md)).
+- Nothing in the repository deletes a stable release. `edge-prune` only removes
+  `-edge.N` prereleases beyond the newest 10; beta/RC releases are kept.
+- `edge` never becomes the updater's latest: every edge release is a
+  prerelease, `edge-latest` rejects a manifest that lost a platform or points
+  outside `/releases/download/<tag>/`, and the stable `publish` job rejects a
+  prerelease version in a stable `latest.json`.
 
 ## Release notes
 
@@ -316,7 +376,7 @@ Run it locally before tagging (it needs no network when `gh` is unavailable):
 scripts/release-notes.sh --tag v0.4.14 --previous v0.4.13 --repo cleeryy/ludex
 scripts/release-notes.sh --tag v0.4.14 --assets dist --sums-out dist/SHA256SUMS \
   --sums-signature SHA256SUMS.sig --out release-body.md
-scripts/release-notes.sh --tag edge --channel edge --version 0.4.15-edge.247
+scripts/release-notes.sh --tag v0.4.15-edge.247 --channel edge --version 0.4.15-edge.247
 ```
 
 `--assets DIR` checksums every file in the directory (recursive, `*.sig`,
@@ -327,14 +387,15 @@ page.
 
 ## Checksums and signatures
 
-Every stable release carries:
+Every release (stable, beta/RC and edge) carries:
 
 | Asset | Content |
 |---|---|
 | `SHA256SUMS` | `sha256sum` output for every other artifact, `latest.json` included |
 | `SHA256SUMS.sig` | minisign signature of `SHA256SUMS`, made with the updater key |
 | `*.sig` (next to each installer) | updater signature consumed through `latest.json` |
-| `*.sha256` (edge, server archive) | per-file digest used by the GitOps updater and scripts |
+| `*.sha256` (server archive, desktop bundles) | per-file digest used by the GitOps updater and scripts |
+| `edge-checksums-<platform>.txt` (edge) | the desktop bundles of one platform, uploaded by that build leg |
 
 Verify a download:
 
@@ -463,7 +524,7 @@ curl -fsSL "https://github.com/cleeryy/ludex/releases/latest/download/latest.jso
   `%LOCALAPPDATA%\Ludex\Ludex.exe`.
 - Truncate a copy of an artifact and confirm the updater rejects it.
 - Confirm `latest` resolves to the stable release (prereleases are skipped) and
-  that `/releases/download/edge/latest.json` still reports an `-edge.` version.
+  that the newest `-edge.` release's `latest.json` reports an `-edge.` version.
 
 ## Desktop crash containment (#234)
 
@@ -536,25 +597,28 @@ SmartScreen and macOS Gatekeeper warnings are expected.
 
 ## Edge process
 
-Every push to `main` that passes `rust`, `web` and `E2E` updates two jobs:
+Every push to `main` that passes `rust`, `web` and `E2E` publishes a new
+prerelease through six jobs:
 
-- `edge-release` builds `ludex-server --features embed-web`, packages
-  `ludex-server-edge-x86_64-unknown-linux-gnu.tar.gz` + `.sha256`, generates the
-  edge notes from the `[Unreleased]` changelog section with
-  `scripts/release-notes.sh --channel edge` (stamped
-  `<next>-edge.<run_number>` version), force-moves the `edge` tag and
-  creates/updates the **Ludex edge** prerelease.
-- `edge-desktop` (Linux + Windows matrix) stamps a monotonic
-  `<next>-edge.<run_number>` version (the committed files are untouched), builds
-  the bundles, signs them, uploads `Ludex_<version>_amd64.AppImage`,
-  `_amd64.deb`, `_x64-setup.exe`, their `.sha256`, `.sig` and a merged
-  `latest.json` with `--clobber`, and posts the same files as a 14-day
-  workflow artifact. Each leg then re-reads the manifest and fails if it is not
-  an `-edge.` version pointing at the `edge` tag.
+- `edge-prepare` computes `<next patch>-edge.<run_number>`, creates the
+  prerelease at the pushed commit and generates its notes from the
+  `[Unreleased]` changelog section (`scripts/release-notes.sh --channel edge`).
+- `edge-release` builds `ludex-server --features embed-web` and packages
+  `ludex-server-<tag>-x86_64-unknown-linux-gnu.tar.gz` + `.sha256`.
+- `edge-desktop` (Linux + Windows matrix) stamps the prepare version into
+  `tauri.conf.json` (the committed file is untouched), builds the bundles,
+  signs them, uploads `Ludex_<version>_amd64.AppImage`, `_amd64.deb`,
+  `_x64-setup.exe`, their `.sha256`, `.sig` and a merged `latest.json`, and
+  posts the same files as a 14-day workflow artifact.
+- `edge-checksums` attaches the installers and `compose.yaml`, writes a
+  `SHA256SUMS` over every asset (digests from the GitHub asset metadata) and
+  signs it with the updater key.
+- `edge-prune` deletes the oldest `-edge.` prereleases, keeping the newest 10.
 
-`edge-latest` runs after the matrix and guards the rolling release: the manifest
-must still carry an `-edge.` version, both `windows-x86_64` and `linux-x86_64`,
-edge URLs, and `/releases/latest` must not resolve to `edge`.
+`edge-latest` runs after the checksums and guards the release: it must be a
+prerelease, its manifest must carry an `-edge.` version, both
+`windows-x86_64` and `linux-x86_64`, URLs under `/releases/download/<tag>/`,
+and `/releases/latest` must not resolve to the tag.
 
 E2E is the gate for both; the desktop matrix does not run on pull requests. The
 edge release is public so the CT258 timer and early-channel clients can consume

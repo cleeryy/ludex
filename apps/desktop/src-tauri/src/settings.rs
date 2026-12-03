@@ -20,8 +20,8 @@ pub enum Mode {
 
 /// Desktop update channel.
 ///
-/// `stable` follows the latest GitHub release; `early` follows the moving
-/// `edge` prerelease, which is published from `main` between releases.
+/// `stable` follows the latest GitHub release; `early` follows the newest
+/// per-build `-edge.N` prerelease, one release per green `main` build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateChannel {

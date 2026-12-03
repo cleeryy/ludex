@@ -84,8 +84,9 @@ irm https://raw.githubusercontent.com/cleeryy/ludex/main/install.ps1 -OutFile $i
 | Option | Effect |
 |---|---|
 | `-WhatIf` | Print the resolved tag, installer, expected SHA-256 and the exact install command; download and install nothing. |
-| `-Version <tag>` | Install a specific tag, e.g. `-Version v0.4.22` (`0.4.22` is accepted too). |
-| `-Channel edge` | Install the rolling `edge` prerelease instead of stable. |
+| `-Version <tag>` | Install a specific tag, e.g. `-Version v0.4.22` (`0.4.22` is accepted too). `-Tag` is an alias. |
+| `-Channel edge` | Install the newest `vX.Y.Z-edge.N` prerelease (one release per `main` build). |
+| `-Channel beta` | Install the newest `vX.Y.Z-beta.N` / `vX.Y.Z-rc.N` prerelease. |
 | `-Dir <path>` | Install somewhere else; mapped to the NSIS `/D=<path>` switch (must stay per-user; do not point it at `Program Files`). |
 | `-Force` | Reinstall even when the same version is already installed. |
 | `-Uninstall` | Remove Ludex instead of installing it. |

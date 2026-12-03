@@ -26,23 +26,29 @@ banner, and `sudo` is used by one code path only: `--deb`.
 
 ## Channels
 
-| Channel | Tag | Manifest | Notes |
-|---|---|---|---|
-| `stable` (default) | newest `v*` tag | `latest.json` of the stable release | Signed `SHA256SUMS` covers every asset |
-| `edge` | rolling `edge` prerelease | `/releases/download/edge/latest.json` | Built from `main`; each artifact carries its own minisign signature |
+| Channel | Tag | Notes |
+|---|---|---|
+| `stable` (default) | newest non-prerelease `vX.Y.Z` | Signed `SHA256SUMS` covers every asset |
+| `beta` | newest `vX.Y.Z-beta.N` / `vX.Y.Z-rc.N` prerelease | Same signed `SHA256SUMS` |
+| `edge` | newest `vX.Y.Z-edge.N` prerelease (one release per `main` build) | Same signed `SHA256SUMS` |
+
+The channel is resolved from the GitHub release list (newest matching release
+by `created_at`); a missing channel is an error naming the channel.
 
 ```sh
-sh install.sh --channel edge     # early build, always a prerelease
-sh install.sh --version v0.4.22  # pin an exact release
+sh install.sh --channel edge     # newest early build, always a prerelease
+sh install.sh --channel beta     # newest beta or RC
+sh install.sh --tag v0.4.22      # pin an exact release (--version also works)
 ```
 
 Every stable release publishes the same Linux bundles — AppImage, `.deb` and
 `.rpm`; `edge` builds only the AppImage and the `.deb`. They differ in how they
 are verified, not in what they install.
 
-`--version` accepts `v0.4.22` or `0.4.22` and skips the manifest entirely.
-GitHub resolves `/releases/latest` to the newest non-prerelease, so an edge
-build is never installed by the default command.
+`--version`/`--tag` accepts `v0.4.22`, `0.4.22` or a prerelease tag and skips the
+channel lookup entirely. GitHub resolves `/releases/latest` to the newest
+non-prerelease, so an edge or beta build is never installed by the default
+command.
 
 ## What it does
 
@@ -53,8 +59,9 @@ build is never installed by the default command.
    [Dependencies](#dependencies)).
 3. Downloads `SHA256SUMS` and `SHA256SUMS.sig`, verifies the signature with the
    pinned key, then downloads the artifact and checks its SHA-256 against the
-   now-trusted list. For `edge`, which publishes no `SHA256SUMS`, the artifact's
-   own `.sig` is verified instead.
+   now-trusted list. A release that only ships per-asset `.sig` files (an older
+   mirror) falls back to verifying the artifact's own signature — never to a
+   checksum-only install.
 4. Installs the AppImage to `~/.local/bin/ludex`, the desktop entry to
    `~/.local/share/applications/ludex.desktop`, the icon to
    `~/.local/share/icons/hicolor/256x256/apps/ludex.png` and writes
@@ -115,11 +122,12 @@ chmod +x Ludex_${version}_amd64.AppImage
 ./Ludex_${version}_amd64.AppImage
 ```
 
-The edge prerelease has no `SHA256SUMS` asset. Its artifacts are signed
-individually, so verify the bundle directly:
+Every current release (stable, beta/RC and edge) ships a signed `SHA256SUMS`.
+A release that only has per-asset signatures can still be verified directly:
 
 ```sh
-base=https://github.com/cleeryy/ludex/releases/download/edge
+tag=v0.4.23-edge.1
+base=https://github.com/cleeryy/ludex/releases/download/$tag
 version=0.4.23-edge.1
 
 curl -fsSLO "$base/Ludex_${version}_amd64.AppImage"

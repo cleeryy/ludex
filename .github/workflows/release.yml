@@ -3,7 +3,11 @@ name: Release
 on:
   push:
     tags:
+      # Per-build edge tags (`vX.Y.Z-edge.<run>`) are published by ci.yml
+      # through the API and must never start this workflow. Beta and RC tags
+      # (`vX.Y.Z-beta.N`, `vX.Y.Z-rc.N`) and stable `vX.Y.Z` tags do.
       - "v*"
+      - "!v*-edge.*"
 
 permissions:
   contents: write
@@ -105,7 +109,12 @@ jobs:
           set -euo pipefail
           version="${TAG#v}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          # GitHub's /releases/latest only resolves non-prerelease releases, so
+          # every suffixed tag is published as a prerelease: `-beta.N` and
+          # `-rc.N` are the supported pre-release channels, any other suffix
+          # (`-alpha.`, `-edge.`) is treated the same way.
           case "$version" in
+            *-beta.*|*-rc.*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
@@ -549,10 +558,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/ludex
+          # A beta/RC tag must never move `latest` (nor the major.minor alias):
+          # the Docker docs pin release deployments to the newest stable image.
           tags: |
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ needs.create-release.outputs.prerelease == 'false' }}
             type=ref,event=tag
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.create-release.outputs.prerelease == 'false' }}
 
       - name: Build and push
         uses: docker/build-push-action@v7

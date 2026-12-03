@@ -4300,7 +4300,9 @@ stops every write. Each applied change appears in the Backups tab with
   launch, else import/install date), Check for updates and Quit. Left click
   toggles the window and the tooltip reports active downloads.
 - **App updates (#16, #163).** `stable` follows the latest GitHub release,
-  `early` follows the moving `edge` prerelease. Checks run at startup at most
+  `early` follows the newest per-build `-edge.N` prerelease (resolved from the
+  release list through the GitHub API, then that release's `latest.json`).
+  Checks run at startup at most
   once per 24 h plus on demand from `/updates`, Settings or the tray. The update
   center shows the current version, the queried endpoint, the last check, the
   available version with sanitised release notes/date and a release-page link;

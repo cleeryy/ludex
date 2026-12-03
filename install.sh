@@ -16,7 +16,10 @@ set -eu
 
 REPO="cleeryy/ludex"
 BASE_URL="${LUDEX_BASE_URL:-https://github.com/$REPO}"
-API_URL="${LUDEX_API_URL:-https://api.github.com/repos/$REPO/releases/latest}"
+API_BASE="${LUDEX_API_BASE:-https://api.github.com/repos/$REPO}"
+# Channel resolution reads the release list once: the GitHub API caps a page at
+# 100 and 30 is enough to always contain the newest release of every channel.
+RELEASES_API="$API_BASE/releases?per_page=30"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 DATA_DIR="$DATA_HOME/ludex"
 RECORD="$DATA_DIR/install.json"
@@ -44,13 +47,19 @@ Ludex Linux installer
 usage: install.sh [options]
 
   --version <tag>   install an exact release (v0.4.22 or 0.4.22)
-  --channel <name>  stable (default) or edge
+  --tag <tag>       alias of --version, for pinning any build
+  --channel <name>  stable (default), beta or edge
   --deb             install the .deb with dpkg instead of the AppImage (apt only)
   --dir <path>      absolute install prefix (default: ~/.local, or the record)
   --uninstall       remove exactly what a previous run recorded
   --purge           with --uninstall: also delete the data in ~/.local/share/ludex
   --force           continue when libwebkit2gtk-4.1 is missing
   --help            print this text
+
+Channels are resolved from the GitHub release list:
+  stable  newest release that is not a prerelease (vX.Y.Z)
+  beta    newest vX.Y.Z-beta.N or vX.Y.Z-rc.N prerelease
+  edge    newest vX.Y.Z-edge.N prerelease (one release per main build)
 
 Exit codes: 0 ok, 1 verification/dependency/install failure,
 2 unsupported architecture, 3 usage error.
@@ -115,46 +124,95 @@ download() {
 
 normalize_tag() {
 	case $1 in
-		edge) printf 'edge' ;;
+		# Channels are not tags any more: every build has its own `v...` tag.
+		edge | beta | rc | stable) return 1 ;;
 		v*) printf '%s' "$1" ;;
 		*) printf 'v%s' "$1" ;;
 	esac
 }
 
+channel_tag() {
+	# $1 channel, $2 GitHub `/releases` JSON array. Prints the newest matching
+	# tag, newest by `created_at`, or nothing.
+	#
+	# The parser is deliberately narrow: GitHub returns one compact array whose
+	# objects start with `{"url":".../releases/<id>",` (an asset URL ends in
+	# `/assets/<id>` and never matches). Within one release object, `tag_name`,
+	# `draft`, `prerelease` and the release's `created_at` all appear before the
+	# nested `assets` array, so the first occurrence of each is the right one.
+	awk -v channel="$1" '
+	function text(record, key,    marker, start) {
+		marker = "\"" key "\":\""
+		start = index(record, marker)
+		if (start == 0) return ""
+		record = substr(record, start + length(marker))
+		return substr(record, 1, index(record, "\"") - 1)
+	}
+	function flag(record, key,    marker, start) {
+		marker = "\"" key "\":"
+		start = index(record, marker)
+		if (start == 0) return ""
+		record = substr(record, start + length(marker))
+		return (substr(record, 1, 4) == "true") ? "true" : "false"
+	}
+	{
+		gsub(/\{"url":"https:\/\/api\.github\.com\/repos\/[^"]*\/releases\/[0-9]+",/, "\n&")
+		n = split($0, records, "\n")
+		for (i = 1; i <= n; i++) {
+			if (records[i] == "") continue
+			tag = text(records[i], "tag_name")
+			if (tag == "") continue
+			if (flag(records[i], "draft") != "false") continue
+			pre = flag(records[i], "prerelease")
+			if (channel == "stable") {
+				if (pre != "false") continue
+			} else {
+				if (pre != "true") continue
+				if (channel == "beta" && tag !~ /-(beta|rc)\.[0-9]+$/) continue
+				if (channel == "edge" && tag !~ /-edge\.[0-9]+$/) continue
+			}
+			created = text(records[i], "created_at")
+			if (created == "") created = "0000"
+			if (created > best) { best = created; best_tag = tag }
+		}
+	}
+	END { print best_tag }' "$2"
+}
+
 resolve_tag() {
-	# --version pins a tag; edge is a rolling prerelease; stable comes from
-	# latest.json with the releases API as the fallback.
+	# --tag/--version pins an exact release. Otherwise the channel comes from
+	# the release list, so `edge` and `beta` follow the newest per-build or
+	# versioned prerelease without a mutable tag.
 	if [ -n "$WANT_TAG" ]; then
 		printf '%s' "$WANT_TAG"
 		return 0
 	fi
-	if [ "$CHANNEL" = "edge" ]; then
-		printf 'edge'
-		return 0
-	fi
-	if fetch "$BASE_URL/releases/latest/download/latest.json" "$TMP/latest.json"; then
-		_value=$(json_value "$TMP/latest.json" version)
-		if [ -n "$_value" ]; then
-			printf 'v%s' "$_value"
-			return 0
-		fi
-	fi
-	if fetch "$API_URL" "$TMP/release.json"; then
-		_value=$(json_value "$TMP/release.json" tag_name)
+	if fetch "$RELEASES_API" "$TMP/releases.json"; then
+		_value=$(channel_tag "$CHANNEL" "$TMP/releases.json")
 		if [ -n "$_value" ]; then
 			printf '%s' "$_value"
 			return 0
 		fi
 	fi
-	die 1 "could not resolve the latest release tag (network or GitHub API)"
-}
-
-resolve_edge_version() {
-	fetch "$BASE_URL/releases/download/edge/latest.json" "$TMP/edge.json" ||
-		die 1 "could not read the edge release manifest"
-	_value=$(json_value "$TMP/edge.json" version)
-	[ -n "$_value" ] || die 1 "the edge release manifest has no version field"
-	printf '%s' "$_value"
+	if [ "$CHANNEL" = "stable" ]; then
+		# Rate-limited or mirrored hosts: the updater manifest names the newest
+		# stable version, and `/releases/latest` is only served for stable.
+		if fetch "$BASE_URL/releases/latest/download/latest.json" "$TMP/latest.json"; then
+			_value=$(json_value "$TMP/latest.json" version)
+			if [ -n "$_value" ]; then
+				printf 'v%s' "$_value"
+				return 0
+			fi
+		fi
+		if fetch "$API_BASE/releases/latest" "$TMP/release.json"; then
+			_value=$(json_value "$TMP/release.json" tag_name)
+			if [ -n "$_value" ]; then
+				printf '%s' "$_value"
+				return 0
+			fi
+		fi
+	fi
+	die 1 "no published $CHANNEL release found (queried $RELEASES_API); pass --tag <tag> to pin one"
 }
 
 decode_signature() {
@@ -198,16 +256,18 @@ print_manual_verification() {
 	_m_tag=$1
 	_m_version=$2
 	_m_url="$BASE_URL/releases/download/$_m_tag"
-	if [ "$_m_tag" = "edge" ]; then
+	if fetch "$_m_url/SHA256SUMS" "$TMP/manual.SHA256SUMS"; then
 		cat >&2 <<EOF
 
 minisign is not installed, so nothing was installed: a checksum-only install
-is not a verified install. Verify the edge artifact yourself:
+is not a verified install. Verify the release yourself:
 
   curl -fsSLO "$_m_url/Ludex_${_m_version}_amd64.AppImage"
-  curl -fsSLO "$_m_url/Ludex_${_m_version}_amd64.AppImage.sig"
-  base64 -d Ludex_${_m_version}_amd64.AppImage.sig > Ludex.minisig
-  minisign -Vm Ludex_${_m_version}_amd64.AppImage -P '$PUB_KEY' -x Ludex.minisig
+  curl -fsSLO "$_m_url/SHA256SUMS"
+  curl -fsSLO "$_m_url/SHA256SUMS.sig"
+  base64 -d SHA256SUMS.sig > SHA256SUMS.minisig
+  minisign -Vm SHA256SUMS -P '$PUB_KEY' -x SHA256SUMS.minisig
+  sha256sum -c --ignore-missing SHA256SUMS
   chmod +x Ludex_${_m_version}_amd64.AppImage
   ./Ludex_${_m_version}_amd64.AppImage
 
@@ -216,14 +276,13 @@ EOF
 		cat >&2 <<EOF
 
 minisign is not installed, so nothing was installed: a checksum-only install
-is not a verified install. Verify the AppImage yourself:
+is not a verified install. This release ships a per-asset signature instead of
+a SHA256SUMS list; verify the AppImage yourself:
 
   curl -fsSLO "$_m_url/Ludex_${_m_version}_amd64.AppImage"
-  curl -fsSLO "$_m_url/SHA256SUMS"
-  curl -fsSLO "$_m_url/SHA256SUMS.sig"
-  base64 -d SHA256SUMS.sig > SHA256SUMS.minisig
-  minisign -Vm SHA256SUMS -P '$PUB_KEY' -x SHA256SUMS.minisig
-  sha256sum -c --ignore-missing SHA256SUMS
+  curl -fsSLO "$_m_url/Ludex_${_m_version}_amd64.AppImage.sig"
+  base64 -d Ludex_${_m_version}_amd64.AppImage.sig > Ludex.minisig
+  minisign -Vm Ludex_${_m_version}_amd64.AppImage -P '$PUB_KEY' -x Ludex.minisig
   chmod +x Ludex_${_m_version}_amd64.AppImage
   ./Ludex_${_m_version}_amd64.AppImage
 
@@ -418,17 +477,19 @@ do_uninstall() {
 
 while [ $# -gt 0 ]; do
 	case $1 in
-		--version)
-			[ $# -ge 2 ] || die 3 "usage error: --version needs a tag (see --help)"
-			WANT_TAG=$(normalize_tag "$2")
+		--version | --tag)
+			[ $# -ge 2 ] || die 3 "usage error: --version/--tag needs a tag (see --help)"
+			WANT_TAG=$(normalize_tag "$2") ||
+				die 3 "usage error: '$2' is a channel now; use --channel $2 or an exact vX.Y.Z tag"
 			shift 2
 			;;
-		--version=*)
-			WANT_TAG=$(normalize_tag "${1#*=}")
+		--version=* | --tag=*)
+			WANT_TAG=$(normalize_tag "${1#*=}") ||
+				die 3 "usage error: '${1#*=}' is a channel now; use --channel ${1#*=} or an exact vX.Y.Z tag"
 			shift
 			;;
 		--channel)
-			[ $# -ge 2 ] || die 3 "usage error: --channel needs stable or edge (see --help)"
+			[ $# -ge 2 ] || die 3 "usage error: --channel needs stable, beta or edge (see --help)"
 			CHANNEL=$2
 			CHANNEL_GIVEN=1
 			shift 2
@@ -474,15 +535,15 @@ done
 # --- validation ------------------------------------------------------------
 
 case $CHANNEL in
-	stable | edge) ;;
-	*) die 3 "usage error: --channel must be stable or edge" ;;
+	stable | beta | edge) ;;
+	*) die 3 "usage error: --channel must be stable, beta or edge" ;;
 esac
 if [ -n "$WANT_TAG" ] && [ "$CHANNEL_GIVEN" = 1 ]; then
-	die 3 "usage error: pass either --version or --channel, not both"
+	die 3 "usage error: pass either --version/--tag or --channel, not both"
 fi
 if [ "$UNINSTALL" = 1 ]; then
 	[ "$USE_DEB" = 0 ] || die 3 "usage error: --uninstall cannot be combined with --deb"
-	[ -z "$WANT_TAG" ] || die 3 "usage error: --uninstall cannot be combined with --version"
+	[ -z "$WANT_TAG" ] || die 3 "usage error: --uninstall cannot be combined with --version/--tag"
 	[ -z "$PREFIX" ] || die 3 "usage error: --uninstall cannot be combined with --dir"
 	[ "$CHANNEL_GIVEN" = 0 ] || die 3 "usage error: --uninstall cannot be combined with --channel"
 else
@@ -559,11 +620,13 @@ case $PUB_KEY in
 esac
 
 TAG=$(resolve_tag)
-if [ "$TAG" = "edge" ]; then
-	CHANNEL="edge"
-	VERSION=$(resolve_edge_version)
-else
-	VERSION=${TAG#v}
+VERSION=${TAG#v}
+if [ "$CHANNEL_GIVEN" = 0 ]; then
+	# A pinned tag carries its channel in the suffix; the record should say so.
+	case $TAG in
+		*-edge.*) CHANNEL="edge" ;;
+		*-beta.* | *-rc.*) CHANNEL="beta" ;;
+	esac
 fi
 ASSET="Ludex_${VERSION}_amd64.AppImage"
 DEB="Ludex_${VERSION}_amd64.deb"
@@ -591,18 +654,17 @@ fi
 
 # --- verify and install ----------------------------------------------------
 
-if [ "$CHANNEL" = "stable" ]; then
-	# Verify the signed digest list before the artifact is downloaded, then the
-	# artifact against it. A tampered SHA256SUMS.sig fails with nothing on disk.
-	download "$TAG_URL/SHA256SUMS" "$TMP/SHA256SUMS" "SHA256SUMS"
-	download "$TAG_URL/SHA256SUMS.sig" "$TMP/SHA256SUMS.sig" "SHA256SUMS.sig"
+# Every channel publishes a signed SHA256SUMS now. Verify that list before the
+# artifact is downloaded, then the artifact against it. A release that only has
+# per-asset `.sig` files (an older edge build, a hand-made mirror) falls back to
+# verifying the artifact signature directly — never to a checksum-only install.
+if fetch "$TAG_URL/SHA256SUMS" "$TMP/SHA256SUMS" &&
+	fetch "$TAG_URL/SHA256SUMS.sig" "$TMP/SHA256SUMS.sig"; then
 	decode_signature "$TMP/SHA256SUMS.sig" "$TMP/SHA256SUMS.minisig"
 	verify_minisign "$TMP/SHA256SUMS" "$TMP/SHA256SUMS.minisig" "SHA256SUMS"
 	download "$TAG_URL/$WANT_ASSET" "$TMP/$WANT_ASSET" "$WANT_ASSET"
 	verify_asset_sha "$TMP/$WANT_ASSET" "$WANT_ASSET"
 else
-	# The edge prerelease publishes no SHA256SUMS; the per-asset minisign
-	# signature covers the exact bytes instead (same key).
 	download "$TAG_URL/$WANT_ASSET" "$TMP/$WANT_ASSET" "$WANT_ASSET"
 	download "$TAG_URL/$WANT_ASSET.sig" "$TMP/$WANT_ASSET.sig" "$WANT_ASSET.sig"
 	decode_signature "$TMP/$WANT_ASSET.sig" "$TMP/$WANT_ASSET.minisig"
