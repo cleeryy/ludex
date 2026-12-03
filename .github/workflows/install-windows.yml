@@ -1,21 +1,23 @@
 name: Install (Windows)
 
-# install.ps1 is the one-line Windows installer (#276). It ships outside every
-# build, so it gets its own gate: parse under Windows PowerShell 5.1 (the
-# `#Requires -Version 5.1` promise) and under `pwsh -NoProfile`, plan a local
-# fixture through -WhatIf, then run the Pester-free test script. No network and
-# no installer is ever executed.
+# install.ps1 and install-server.ps1 ship outside every build, so they get their
+# own gate: parse under Windows PowerShell 5.1 (the `#Requires -Version 5.1`
+# promise) and under `pwsh -NoProfile`, plan a local fixture through -WhatIf for
+# the desktop installer, smoke the server installer's read-only modes, then run
+# the Pester-free test script. No network is used and no installer is executed.
 
 on:
   push:
     branches: [main]
     paths:
       - 'install.ps1'
+      - 'install-server.ps1'
       - 'scripts/test-install.ps1'
       - '.github/workflows/install-windows.yml'
   pull_request:
     paths:
       - 'install.ps1'
+      - 'install-server.ps1'
       - 'scripts/test-install.ps1'
       - '.github/workflows/install-windows.yml'
   workflow_dispatch:
@@ -42,20 +44,32 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
-            (Resolve-Path ./install.ps1), [ref]$tokens, [ref]$errors) | Out-Null
-          foreach ($parseError in $errors) {
-            Write-Host "::error file=install.ps1,line=$($parseError.Extent.StartLineNumber)::$($parseError.Message)"
+          foreach ($file in @('./install.ps1', './install-server.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            foreach ($parseError in $errors) {
+              Write-Host "::error file=$file,line=$($parseError.Extent.StartLineNumber)::$($parseError.Message)"
+            }
+            if ($errors.Count -gt 0) { exit 1 }
+            Write-Host "$file parses in $($PSVersionTable.PSVersion) ($($tokens.Count) tokens)."
           }
-          if ($errors.Count -gt 0) { exit 1 }
-          Write-Host "install.ps1 parses in $($PSVersionTable.PSVersion) ($($tokens.Count) tokens)."
 
       - name: Parse with pwsh -NoProfile
         shell: pwsh
         run: |
-          pwsh -NoProfile -Command '$tokens = $null; $errors = $null; [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path ./install.ps1), [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Host "::error file=install.ps1,line=$($_.Extent.StartLineNumber)::$($_.Message)" }; exit 1 }; Write-Host "pwsh -NoProfile parse OK ($($tokens.Count) tokens)."'
+          foreach ($file in @('./install.ps1', './install-server.ps1')) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Host "::error file=$file,line=$($_.Extent.StartLineNumber)::$($_.Message)" }
+              exit 1
+            }
+            Write-Host "$file parses under pwsh ($($tokens.Count) tokens)."
+          }
 
       # Local fixture: a fake SHA256SUMS and a fake setup. -WhatIf must print
       # the plan and leave the machine alone.
@@ -79,6 +93,26 @@ jobs:
           if ($text -match 'Installing Ludex') { throw '-WhatIf ran the installer.' }
           if (-not (Test-Path -LiteralPath $setup)) { throw '-WhatIf removed the fixture.' }
           Write-Host 'WhatIf fixture OK.'
+
+      # The server installer's read-only modes must work on a clean host. They
+      # never download, prompt or write outside the temp directory.
+      - name: Server installer read-only modes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $help = & pwsh -NoProfile -File ./install-server.ps1 -Help 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "-Help exited with $LASTEXITCODE." }
+          if (($help -join "`n") -notmatch '-PrintConfig') { throw '-Help did not list -PrintConfig.' }
+
+          $config = & pwsh -NoProfile -File ./install-server.ps1 -PrintConfig -NoService -Port 8098 2>&1
+          if ($LASTEXITCODE -ne 0) { throw "-PrintConfig exited with $LASTEXITCODE." }
+          $text = $config -join "`n"
+          if ($text -notmatch 'bind:\s+0\.0\.0\.0:8098') { throw "-PrintConfig did not resolve the port: $text" }
+          if ($text -notmatch 'env file:') { throw "-PrintConfig did not print the env path: $text" }
+
+          & pwsh -NoProfile -File ./install-server.ps1 -Port 70000 -PrintConfig 2>&1 | Out-Null
+          if ($LASTEXITCODE -ne 2) { throw "an invalid port must exit 2, got $LASTEXITCODE." }
+          Write-Host 'install-server.ps1 read-only modes OK.'
 
       - name: Run the install.ps1 tests
         shell: pwsh

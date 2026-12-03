@@ -37,6 +37,14 @@ async fn async_main() -> anyhow::Result<()> {
                 std::io::stdout().flush()?;
                 return Ok(());
             }
+            "install" => {
+                args.remove(0);
+                return install(args);
+            }
+            "--version" | "-V" => {
+                println!("ludex-server {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "healthcheck" => {
                 return healthcheck().await;
             }
@@ -62,6 +70,10 @@ fn print_help() {
 
 Usage:
   ludex-server                         start the HTTP server (LUDEX_* environment)
+  ludex-server install [options]       install or reconfigure this binary (systemd,
+                                       config file, prompts); `ludex-server install
+                                       --help` lists the flags
+  ludex-server --version               print the version
   ludex-server healthcheck             probe GET /api/health on LUDEX_BIND
   ludex-server openapi                 print the OpenAPI document as JSON
   ludex-server import-gamevault --dump <file> [--dry-run] [--json]
@@ -72,6 +84,56 @@ LUDEX_DATABASE_URL, LUDEX_DATA_DIR, LUDEX_GAMES_DIR and LUDEX_MEDIA_DIR select
 the target installation. --dry-run reports what would change and writes nothing.
 Temporary passwords for created accounts are printed once."
     );
+}
+
+/// The installer CLI is a POSIX shell script (prompts, config file, systemd
+/// units). `ludex-server install` runs that exact script, so the curl one-liner
+/// and the installed binary cannot drift apart. The script lives at the repo
+/// root and is embedded here at build time.
+const INSTALL_SCRIPT: &str = include_str!("../../../install-server.sh");
+
+fn install(args: Vec<String>) -> anyhow::Result<()> {
+    let exe = std::env::current_exe().context("locate the running ludex-server")?;
+    // The image is configured entirely through LUDEX_* and has no init system;
+    // writing units or swapping /usr/local/bin from inside a container would
+    // only fight the orchestrator.
+    if std::env::var_os("LUDEX_IN_DOCKER").is_some() || std::path::Path::new("/.dockerenv").exists()
+    {
+        anyhow::bail!(
+            "`ludex-server install` manages a host service and is disabled in Docker; \
+             configure the container with LUDEX_* environment variables (docs/DEPLOY.md)"
+        );
+    }
+    #[cfg(unix)]
+    {
+        use std::io::Write as _;
+
+        let mut script = tempfile::Builder::new()
+            .prefix("ludex-install-")
+            .suffix(".sh")
+            .tempfile()
+            .context("create the installer script")?;
+        script
+            .write_all(INSTALL_SCRIPT.as_bytes())
+            .context("write the installer script")?;
+        script.flush().context("write the installer script")?;
+        let status = std::process::Command::new("sh")
+            .arg(script.path())
+            .arg("--from-binary")
+            .arg(&exe)
+            .args(&args)
+            .status()
+            .context("run the installer")?;
+        std::process::exit(status.code().unwrap_or(1));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = args;
+        anyhow::bail!(
+            "`ludex-server install` runs the POSIX installer and is Unix-only; \
+             on Windows use install-server.ps1, or run the server directly"
+        );
+    }
 }
 
 struct ImportArgs {

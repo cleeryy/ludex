@@ -51,6 +51,8 @@ RUN if [ -f Cargo.lock ]; then \
     fi
 
 COPY crates ./crates
+# `ludex-server install` embeds the installer CLI at compile time.
+COPY install-server.sh ./install-server.sh
 # The server embeds this at compile time to validate locale preferences (#188).
 COPY apps/web/src/locales ./apps/web/src/locales
 COPY --from=web-builder /build/apps/web/dist ./apps/web/dist
@@ -99,6 +101,7 @@ ENV LUDEX_BIND=0.0.0.0:8080 \
     LUDEX_DATA_DIR=/data \
     LUDEX_GAMES_DIR=/games \
     LUDEX_MEDIA_DIR=/media \
+    LUDEX_IN_DOCKER=1 \
     RUST_LOG=ludex_server=info,tower_http=warn
 
 WORKDIR /app

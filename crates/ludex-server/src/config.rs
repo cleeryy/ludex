@@ -225,6 +225,10 @@ impl OidcEnvLocked {
 pub struct Config {
     /// TCP address to listen on. Port 0 asks the OS for a free port.
     pub bind: SocketAddr,
+    /// Advertised base URL behind a proxy (`LUDEX_PUBLIC_URL`), e.g.
+    /// `https://ludex.example.com`. Used for the startup URL and as the OIDC
+    /// public base URL when `LUDEX_OIDC_PUBLIC_BASE_URL` is unset.
+    pub public_url: Option<String>,
     /// Directory holding `ludex.db` and the generated JWT secret.
     pub data_dir: PathBuf,
     /// Library volume: archives and portable executables.
@@ -446,6 +450,9 @@ impl Config {
             .unwrap_or_else(|| DEFAULT_BIND.to_string())
             .parse()
             .context("LUDEX_BIND must be a socket address such as 0.0.0.0:8080")?;
+        let public_url = env_opt("LUDEX_PUBLIC_URL")
+            .map(|value| normalize_public_url(&value))
+            .transpose()?;
         let database_url = env::var("LUDEX_DATABASE_URL")
             .ok()
             .filter(|value| !value.trim().is_empty())
@@ -465,6 +472,7 @@ impl Config {
             .unwrap_or(crate::db::DEFAULT_MAX_CONNECTIONS)
             .max(1);
         let oidc_public_base_url = env_opt("LUDEX_OIDC_PUBLIC_BASE_URL")
+            .or_else(|| public_url.clone())
             .map(|value| value.trim_end_matches('/').to_string());
         let oidc_redirect_url = env_opt("LUDEX_OIDC_REDIRECT_URL").or_else(|| {
             oidc_public_base_url
@@ -743,6 +751,7 @@ impl Config {
 
         Ok(Self {
             bind,
+            public_url,
             data_dir,
             games_dir,
             media_dir,
@@ -869,6 +878,7 @@ impl Config {
         let extracted_cache_dir = data_dir.join("extracted");
         Self {
             bind: SocketAddr::from(([127, 0, 0, 1], 0)),
+            public_url: None,
             data_dir,
             games_dir: games_dir.clone(),
             media_dir,
@@ -1078,6 +1088,18 @@ fn env_opt(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// Validates and normalizes `LUDEX_PUBLIC_URL`: http(s), no trailing slash.
+fn normalize_public_url(value: &str) -> Result<String> {
+    let trimmed = value.trim().trim_end_matches('/');
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        anyhow::bail!("LUDEX_PUBLIC_URL must start with http:// or https://");
+    }
+    if trimmed.len() <= "https://".len() || trimmed.contains(char::is_whitespace) {
+        anyhow::bail!("LUDEX_PUBLIC_URL is not a valid URL");
+    }
+    Ok(trimmed.to_string())
+}
+
 /// Reads the S3 settings. Every required value is validated before the server
 /// binds, so a typo fails loudly instead of silently falling back to local
 /// storage. No network call is made here.
@@ -1128,6 +1150,21 @@ fn bool_env_default(name: &str, default: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_url_is_validated_and_normalized() {
+        assert_eq!(
+            normalize_public_url(" https://ludex.example.com/ ").expect("valid"),
+            "https://ludex.example.com"
+        );
+        assert_eq!(
+            normalize_public_url("http://10.1.20.50:8080").expect("valid"),
+            "http://10.1.20.50:8080"
+        );
+        assert!(normalize_public_url("ludex.example.com").is_err());
+        assert!(normalize_public_url("https://").is_err());
+        assert!(normalize_public_url("https://ludex.example.com/a b").is_err());
+    }
 
     #[test]
     fn local_config_is_loopback_and_local() {

@@ -175,7 +175,10 @@ async fn prepare(config: Config) -> Result<Prepared> {
         .await
         .with_context(|| format!("bind {}", config.bind))?;
     let address = listener.local_addr().context("read listener address")?;
-    let url = public_url(address);
+    let url = config
+        .public_url
+        .clone()
+        .unwrap_or_else(|| public_url(address));
 
     tokio::fs::create_dir_all(&config.data_dir)
         .await

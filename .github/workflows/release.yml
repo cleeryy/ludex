@@ -498,20 +498,22 @@ jobs:
           gh release download "$TAG" --dir dist --clobber
           ls -l dist
 
-      # The installers and the AUR package ship with the release: they are
-      # copied into dist before SHA256SUMS is written, so the signed list covers
-      # them (#277). `.SRCINFO` is attached as `ludex-bin.SRCINFO` because
-      # release-notes.sh skips dotfiles, and a signed checksum list must cover
-      # every attached file. A missing file fails the release instead of
-      # publishing a page whose install section points at nothing.
-      - name: Attach the installer scripts and the AUR package
+      # The installers, the standalone compose file and the AUR package ship
+      # with the release: they are copied into dist before SHA256SUMS is
+      # written, so the signed list covers them (#277). `.SRCINFO` is attached
+      # as `ludex-bin.SRCINFO` because release-notes.sh skips dotfiles, and a
+      # signed checksum list must cover every attached file. A missing file
+      # fails the release instead of publishing a page whose install section
+      # points at nothing.
+      - name: Attach the installers, compose file and the AUR package
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          for file in install.sh install.ps1 packaging/aur/ludex-bin/PKGBUILD packaging/aur/ludex-bin/.SRCINFO; do
+          for file in install.sh install.ps1 install-server.sh install-server.ps1 \
+            compose.yaml packaging/aur/ludex-bin/PKGBUILD packaging/aur/ludex-bin/.SRCINFO; do
             if [ ! -f "$file" ]; then
               echo "::error::$file is missing from $TAG; the release would ship without it."
               exit 1
@@ -519,10 +521,15 @@ jobs:
           done
           cp install.sh dist/install.sh
           cp install.ps1 dist/install.ps1
+          cp install-server.sh dist/install-server.sh
+          cp install-server.ps1 dist/install-server.ps1
+          cp compose.yaml dist/compose.yaml
           cp packaging/aur/ludex-bin/PKGBUILD dist/ludex-bin.PKGBUILD
           cp packaging/aur/ludex-bin/.SRCINFO dist/ludex-bin.SRCINFO
           gh release upload "$TAG" \
-            dist/install.sh dist/install.ps1 dist/ludex-bin.PKGBUILD dist/ludex-bin.SRCINFO \
+            dist/install.sh dist/install.ps1 \
+            dist/install-server.sh dist/install-server.ps1 dist/compose.yaml \
+            dist/ludex-bin.PKGBUILD dist/ludex-bin.SRCINFO \
             --clobber
           ls -l dist
 

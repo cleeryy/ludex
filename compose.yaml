@@ -1,11 +1,17 @@
 name: ludex
 
+# Standalone Compose file: no repository, no build context. This is the same
+# file attached to every release:
+#   curl -fsSLO https://github.com/cleeryy/ludex/releases/latest/download/compose.yaml
+#   mkdir -p games media data && sudo chown -R 1000:1000 games media data
+#   docker compose up -d
+#
+# For local development against a checkout, add the build overlay:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+
 services:
   ludex:
     image: ${LUDEX_IMAGE:-ghcr.io/cleeryy/ludex:latest}
-    build:
-      context: .
-      dockerfile: docker/Dockerfile
     container_name: ludex
     ports:
       - "8080:8080"
@@ -16,6 +22,8 @@ services:
     environment:
       LUDEX_BIND: 0.0.0.0:8080
       LUDEX_SERVER_NAME: ${LUDEX_SERVER_NAME:-Ludex}
+      # Advertised base URL behind a TLS proxy, e.g. https://ludex.example.com.
+      LUDEX_PUBLIC_URL: ${LUDEX_PUBLIC_URL:-}
       LUDEX_IGDB_CLIENT_ID: ${LUDEX_IGDB_CLIENT_ID:-}
       LUDEX_IGDB_CLIENT_SECRET: ${LUDEX_IGDB_CLIENT_SECRET:-}
       LUDEX_INGEST_ALLOW_PRIVATE: ${LUDEX_INGEST_ALLOW_PRIVATE:-false}
@@ -48,13 +56,13 @@ services:
       LUDEX_S3_PREFIX: ${LUDEX_S3_PREFIX:-}
       # Optional bearer token for /metrics. Unset = public but rate-limited.
       LUDEX_METRICS_TOKEN: ${LUDEX_METRICS_TOKEN:-}
+      # 32+ random bytes. Leave unset to generate /data/jwt.secret on first run.
       LUDEX_JWT_SECRET: ${LUDEX_JWT_SECRET:-}
       # PostgreSQL backend (#46). Leave unset for the default SQLite file in
       # /data. Example:
       #   LUDEX_DATABASE_URL=postgres://ludex:change-me@postgres:5432/ludex
       #   LUDEX_DATABASE_MAX_CONNECTIONS=8
-      # See docs/POSTGRES.md, including the optional postgres service at the
-      # bottom of this file.
+      # See docs/POSTGRES.md, including the optional postgres service below.
       LUDEX_DATABASE_URL: ${LUDEX_DATABASE_URL:-}
       LUDEX_DATABASE_BACKEND: ${LUDEX_DATABASE_BACKEND:-}
       LUDEX_DATABASE_MAX_CONNECTIONS: ${LUDEX_DATABASE_MAX_CONNECTIONS:-8}
@@ -93,3 +101,6 @@ services:
   #     interval: 5s
   #     timeout: 3s
   #     retries: 20
+
+# volumes:
+#   pgdata:

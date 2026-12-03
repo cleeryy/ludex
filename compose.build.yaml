@@ -1,0 +1,12 @@
+# Build overlay for a repository checkout. The base compose.yaml is the
+# standalone release file (image only), so local changes opt in explicitly:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# Pushing to main still publishes ghcr.io/cleeryy/ludex; this overlay is only
+# for testing uncommitted sources.
+services:
+  ludex:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
