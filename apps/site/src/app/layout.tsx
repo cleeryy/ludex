@@ -1,12 +1,22 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { RootProvider } from "fumadocs-ui/provider/next";
 import { displayFont, monoFont, textFont } from "@/lib/fonts";
-import { LUDEX_VERSION, SITE_URL, withBase } from "@/lib/site";
+import { LUDEX_VERSION, SITE_URL, THEME_STORAGE_KEY, withBase } from "@/lib/site";
 import "./global.css";
 
 const title = "Ludex — a self-hosted game library";
 const description =
   `Point Ludex at the DRM-free game archives you already own. It indexes them, installs and launches them, tracks playtime and syncs saves from one Rust binary on your own hardware — in a browser, a desktop app or a TV console. v${LUDEX_VERSION}, no vendor account, no telemetry.`;
+
+/**
+ * Runs before the first paint, in <head>. The markup already says `dark`; this
+ * only removes it for a visitor who explicitly chose the light proof. Dark is
+ * the default even when the OS asks for light — the toggle is how you leave.
+ */
+const themeBoot = `(function(){try{if(localStorage.getItem(${JSON.stringify(
+  THEME_STORAGE_KEY,
+)})==="light"){document.documentElement.classList.remove("dark")}}catch(e){}})();`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(`${SITE_URL}/`),
@@ -51,17 +61,33 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  colorScheme: "light",
-  themeColor: "#f2efe8",
+  colorScheme: "dark light",
+  themeColor: "#171512",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${displayFont.variable} ${textFont.variable} ${monoFont.variable}`}
+      className={`dark ${displayFont.variable} ${textFont.variable} ${monoFont.variable}`}
+      suppressHydrationWarning
     >
-      <body className="flex min-h-screen flex-col">{children}</body>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
+      </head>
+      <body className="flex min-h-screen flex-col">
+        <RootProvider
+          theme={{
+            defaultTheme: "dark",
+            enableSystem: false,
+            storageKey: THEME_STORAGE_KEY,
+            disableTransitionOnChange: true,
+          }}
+          search={{ enabled: false }}
+        >
+          {children}
+        </RootProvider>
+      </body>
     </html>
   );
 }

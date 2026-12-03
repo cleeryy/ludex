@@ -44,8 +44,8 @@ export function CopyButton({
       className={cn(
         "label-mono inline-flex h-7 items-center border px-2.5 transition-colors",
         tone === "dark"
-          ? "border-charcoal-line text-cream-2 hover:border-signal hover:text-signal"
-          : "border-ink/30 text-ink-2 hover:border-ink hover:text-ink",
+          ? "border-band-rule text-band-ink-muted hover:border-signal hover:text-signal"
+          : "border-rule-strong/30 text-ink-muted hover:border-rule-strong hover:text-ink",
         className,
       )}
     >

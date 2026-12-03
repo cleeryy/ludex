@@ -1,37 +1,7 @@
 import Link from "next/link";
+import { DownloadPicker } from "@/components/download-picker";
 import { SectionLabel } from "@/components/section-label";
-import {
-  LATEST_RELEASE_URL,
-  LUDEX_VERSION,
-  RELEASES_URL,
-} from "@/lib/site";
-
-const PLATFORMS = [
-  {
-    name: "Windows x64",
-    detail: "NSIS installer · per-user · not code-signed",
-    href: LATEST_RELEASE_URL,
-    external: true,
-  },
-  {
-    name: "Linux x64",
-    detail: "AppImage · .deb · .rpm · AUR ludex-bin",
-    href: LATEST_RELEASE_URL,
-    external: true,
-  },
-  {
-    name: "macOS",
-    detail: "Universal DMG · not notarized",
-    href: LATEST_RELEASE_URL,
-    external: true,
-  },
-  {
-    name: "Server",
-    detail: "Docker image · bare binary · SQLite or PostgreSQL",
-    href: "/docs/getting-started/install/",
-    external: false,
-  },
-];
+import { LUDEX_VERSION, RELEASES_URL } from "@/lib/site";
 
 export function Downloads() {
   return (
@@ -45,19 +15,22 @@ export function Downloads() {
         />
 
         <div className="mt-8 grid gap-10 lg:mt-12 lg:grid-cols-12 lg:gap-14">
-          <div className="lg:col-span-4">
-            <p className="display text-[clamp(3.4rem,6vw,5.2rem)] text-cream">
+          <div className="min-w-0 lg:col-span-4">
+            <p className="display text-[clamp(3.4rem,6vw,5.2rem)] text-band-ink">
               v{LUDEX_VERSION}
             </p>
-            <p className="label-mono mt-3 text-cream-3">AGPL-3.0-or-later · pre-1.0</p>
-            <h2 id="download-title" className="mt-8 max-w-[20ch] text-[1.65rem] font-semibold leading-[1.15] tracking-[-0.02em] text-cream sm:text-[1.9rem]">
+            <p className="label-mono mt-3 text-band-ink-faint">AGPL-3.0-or-later · pre-1.0</p>
+            <h2
+              id="download-title"
+              className="mt-8 max-w-[20ch] text-[1.65rem] font-semibold leading-[1.15] tracking-[-0.02em] text-band-ink sm:text-[1.9rem]"
+            >
               Take the app.
               <br />
               Or the whole server.
             </h2>
-            <p className="mt-4 max-w-[40ch] text-[14.5px] leading-[1.6] text-cream-2">
-              The desktop app installs, launches and tracks. The server holds the
-              library. Both ship from the same repository and the same release.
+            <p className="mt-4 max-w-[40ch] text-[14.5px] leading-[1.6] text-band-ink-muted">
+              The desktop app installs, launches and tracks. The server holds the library. Both
+              ship from the same repository and the same release.
             </p>
             <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
               <a
@@ -76,66 +49,14 @@ export function Downloads() {
                 Install guide
               </Link>
             </div>
+            <p className="mt-6 border-t border-band-rule pt-4 text-[12px] leading-relaxed text-band-ink-faint">
+              No store, no account. Installers point at the latest tag; the release page lists
+              every asset for that tag.
+            </p>
           </div>
 
-          <div className="lg:col-span-8">
-            <ul className="border-t border-cream/25">
-              {PLATFORMS.map((platform) => {
-                const content = (
-                  <>
-                    <span>
-                      <span className="block text-[1.3rem] font-semibold tracking-[-0.02em] text-cream transition-colors group-hover:text-signal">
-                        {platform.name}
-                      </span>
-                      <span className="mt-1 block text-[12.5px] text-cream-3">
-                        {platform.detail}
-                      </span>
-                    </span>
-                    <span
-                      className="text-[1.2rem] text-cream-3 transition-transform group-hover:translate-x-1 group-hover:text-signal"
-                      aria-hidden="true"
-                    >
-                      {platform.external ? "↗" : "→"}
-                    </span>
-                  </>
-                );
-
-                return (
-                  <li key={platform.name} className="border-b border-cream/20">
-                    {platform.external ? (
-                      <a
-                        href={platform.href}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="group flex items-center justify-between gap-6 py-5"
-                      >
-                        {content}
-                      </a>
-                    ) : (
-                      <Link
-                        href={platform.href}
-                        prefetch={false}
-                        className="group flex items-center justify-between gap-6 py-5"
-                      >
-                        {content}
-                      </Link>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-
-            <div className="mt-6 grid gap-3 border-t border-cream/20 pt-4 text-[12px] leading-relaxed text-cream-3 sm:grid-cols-2 sm:gap-8">
-              <p>
-                Every release publishes{" "}
-                <span className="font-mono text-cream-2">SHA256SUMS</span> and a
-                minisign signature. Check both before you run an installer.
-              </p>
-              <p>
-                Windows and macOS builds are not signed yet, so the OS will warn.
-                Linux and Windows builds are x86_64 only.
-              </p>
-            </div>
+          <div className="min-w-0 lg:col-span-8">
+            <DownloadPicker />
           </div>
         </div>
       </div>

@@ -41,7 +41,7 @@ export function Surfaces() {
             <br />
             Three screens.
           </h2>
-          <p className="max-w-[46ch] text-[15.5px] leading-[1.6] text-ink-2 lg:col-span-5 lg:pb-1">
+          <p className="max-w-[46ch] text-[15.5px] leading-[1.6] text-ink-muted lg:col-span-5 lg:pb-1">
             The screen decides the shell; the library stays on the server. Every
             view below is the same React app, captured from the demo library.
           </p>
@@ -51,12 +51,12 @@ export function Surfaces() {
           {SURFACES.map((surface, index) => (
             <article
               key={surface.index}
-              className="grid gap-6 border-t border-ink pt-5 lg:grid-cols-12 lg:gap-10"
+              className="grid gap-6 border-t border-rule-strong pt-5 lg:grid-cols-12 lg:gap-10"
             >
               <div className="lg:col-span-4">
                 <p className="label-mono text-ink">
                   <span className="text-signal-deep">{surface.index}</span>
-                  <span className="mx-2 text-ink-3" aria-hidden="true">
+                  <span className="mx-2 text-ink-faint" aria-hidden="true">
                     /
                   </span>
                   {surface.tag}
@@ -64,10 +64,10 @@ export function Surfaces() {
                 <h3 className="display-tight mt-3 max-w-[14ch] text-[1.75rem] text-ink sm:text-[2rem]">
                   {surface.title}
                 </h3>
-                <p className="mt-3 max-w-[46ch] text-[14.5px] leading-[1.6] text-ink-2">
+                <p className="mt-3 max-w-[46ch] text-[14.5px] leading-[1.6] text-ink-muted">
                   {surface.body}
                 </p>
-                <p className="label-mono mt-5 text-ink-3">{surface.meta}</p>
+                <p className="label-mono mt-5 text-ink-faint">{surface.meta}</p>
               </div>
 
               <div className="min-w-0 lg:col-span-8">

@@ -9,6 +9,9 @@ export const SITE_URL = (
 ).replace(/\/+$/, "");
 export const LUDEX_VERSION = process.env.NEXT_PUBLIC_LUDEX_VERSION ?? "0.5.3";
 
+/** Shared by next-themes and the pre-paint script in `app/layout.tsx`. */
+export const THEME_STORAGE_KEY = "ludex-theme";
+
 export const GITHUB_REPO = "cleeryy/ludex";
 export const GITHUB_URL = `https://github.com/${GITHUB_REPO}`;
 export const RELEASES_URL = `${GITHUB_URL}/releases`;
@@ -18,6 +21,35 @@ export const LICENSE_URL = `${GITHUB_URL}/blob/main/LICENSE`;
 export const CHANGELOG_URL = `${GITHUB_URL}/blob/main/CHANGELOG.md`;
 export const DOCKER_IMAGE = `ghcr.io/${GITHUB_REPO}`;
 export const DOCKER_IMAGE_VERSIONED = `${DOCKER_IMAGE}:v${LUDEX_VERSION}`;
+
+/**
+ * Release assets. Tauri names every bundle with the tag version, so those
+ * cannot be linked through `/releases/latest/download/` without pinning a
+ * version that goes stale between site builds. The download page links to
+ * `/releases/latest` and prints the current names; only the installer scripts
+ * have version-free names and are linked directly.
+ */
+export const INSTALLER_SCRIPTS = {
+  linux: {
+    label: "Linux · Steam Deck",
+    url: `${RELEASES_URL}/latest/download/install.sh`,
+    command: `curl -fsSL ${RELEASES_URL}/latest/download/install.sh | sh`,
+  },
+  windows: {
+    label: "Windows · PowerShell",
+    url: `${RELEASES_URL}/latest/download/install.ps1`,
+    command: `irm ${RELEASES_URL}/latest/download/install.ps1 | iex`,
+  },
+} as const;
+
+export const RELEASE_ASSETS = {
+  windows: `Ludex_${LUDEX_VERSION}_x64-setup.exe`,
+  appimage: `Ludex_${LUDEX_VERSION}_amd64.AppImage`,
+  deb: `Ludex_${LUDEX_VERSION}_amd64.deb`,
+  rpm: `Ludex-${LUDEX_VERSION}-1.x86_64.rpm`,
+  macos: `Ludex_${LUDEX_VERSION}_universal.dmg`,
+  server: `ludex-server-v${LUDEX_VERSION}-x86_64-unknown-linux-gnu.tar.gz`,
+} as const;
 
 export function withBase(path: string): string {
   const normalized = path.startsWith("/") ? path : `/${path}`;

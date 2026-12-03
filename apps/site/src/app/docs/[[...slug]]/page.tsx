@@ -29,14 +29,14 @@ const STARTERS = [
 
 function DocsStart() {
   return (
-    <div className="not-prose mb-10 mt-5 grid gap-px border border-ink bg-ink sm:grid-cols-3">
+    <div className="not-prose mb-10 mt-5 grid gap-px border border-rule-strong bg-rule-strong sm:grid-cols-3">
       {STARTERS.map((starter) => (
         <Link
           key={starter.href}
           href={starter.href}
-          className="group bg-paper p-4 transition-colors hover:bg-paper-2"
+          className="group bg-surface p-4 transition-colors hover:bg-surface-raised"
         >
-          <span className="label-mono text-ink-3">
+          <span className="label-mono text-ink-faint">
             <span className="text-signal-deep">{starter.index}</span> / {starter.label}
           </span>
           <span className="mt-3 flex items-start justify-between gap-4">
@@ -44,7 +44,7 @@ function DocsStart() {
               {starter.title}
             </span>
             <span
-              className="text-ink-3 transition-transform group-hover:translate-x-1 group-hover:text-signal-deep"
+              className="text-ink-faint transition-transform group-hover:translate-x-1 group-hover:text-signal-deep"
               aria-hidden="true"
             >
               →

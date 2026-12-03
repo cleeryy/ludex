@@ -38,7 +38,7 @@ export function MobileMenu() {
         aria-controls="site-mobile-menu"
         aria-label={open ? "Close menu" : "Open menu"}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-10 w-10 items-center justify-center border border-ink/25 text-ink transition-colors hover:border-ink"
+        className="flex h-10 w-10 items-center justify-center border border-rule-strong text-ink transition-colors hover:border-signal hover:text-signal-deep"
       >
         <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
           {open ? (
@@ -52,7 +52,7 @@ export function MobileMenu() {
       {open ? (
         <div
           id="site-mobile-menu"
-          className="fixed inset-x-0 top-[60px] z-40 flex h-[calc(100dvh-60px)] flex-col justify-between overflow-y-auto border-t border-ink bg-paper px-5 pb-6 pt-4"
+          className="fixed inset-x-0 top-[60px] z-40 flex h-[calc(100dvh-60px)] flex-col justify-between overflow-y-auto border-t border-rule-strong bg-surface px-5 pb-6 pt-4"
         >
           <nav aria-label="Mobile">
             <ul>
@@ -64,7 +64,7 @@ export function MobileMenu() {
                     onClick={() => setOpen(false)}
                     className="flex items-baseline gap-4 py-4 text-[1.85rem] font-semibold tracking-[-0.03em]"
                   >
-                    <span className="label-mono w-7 shrink-0 text-ink-3">{item.index}</span>
+                    <span className="label-mono w-7 shrink-0 text-ink-faint">{item.index}</span>
                     <span>{item.label}</span>
                   </Link>
                 </li>
@@ -81,7 +81,7 @@ export function MobileMenu() {
               Download Ludex
             </Link>
             <div className="mt-4 flex items-center justify-between">
-              <span className="label-mono text-ink-3">
+              <span className="label-mono text-ink-faint">
                 v{LUDEX_VERSION} · AGPL-3.0
               </span>
               <a

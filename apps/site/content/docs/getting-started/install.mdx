@@ -11,7 +11,7 @@ is [DEPLOY.md](/docs/deployment/docker-and-proxy/); how the releases are produce
 
 | Channel | Install | Who it is for |
 |---|---|---|
-| AUR `ludex-bin` | `yay -S ludex-bin` | Arch, CachyOS, EndeavourOS |
+| AUR `ludex-bin` | **not published yet** — the PKGBUILD is in `packaging/aur/ludex-bin/`; see below | Arch, CachyOS, EndeavourOS |
 | Linux script | `curl -fsSL https://github.com/cleeryy/ludex/releases/latest/download/install.sh \| sh` | every other Linux, per-user, no root |
 | Linux `.deb` | `sudo apt install ./Ludex_<version>_amd64.deb` | Debian/Ubuntu, manual |
 | Linux `.rpm` | `sudo dnf install ./Ludex-<version>-1.x86_64.rpm` | Fedora, RHEL, openSUSE, manual |
@@ -24,6 +24,15 @@ is [DEPLOY.md](/docs/deployment/docker-and-proxy/); how the releases are produce
 Every asset comes from [https://github.com/cleeryy/ludex/releases](https://github.com/cleeryy/ludex/releases). The Linux
 build is `x86_64` only and the Windows build is `x64` only: there is no aarch64
 package and no portable Windows ZIP, so none is documented here.
+
+### Arch: the AUR package is not published yet
+
+`packaging/aur/ludex-bin/PKGBUILD` exists, but `ludex-bin` has never been pushed
+to aur.archlinux.org. There is no such package in the Arch repositories or the
+AUR, so `yay -S ludex-bin` and `pacman -S ludex-bin` fail. Use the Linux script,
+the AppImage or the `.deb` until the package is published; maintainers publish
+it with [`scripts/publish-aur.sh`](https://github.com/cleeryy/ludex/blob/main/scripts/publish-aur.sh), and the one-time
+steps are in [`packaging/README.md`](https://github.com/cleeryy/ludex/blob/main/packaging/README.md).
 
 ### Native RPM (Fedora, RHEL, openSUSE)
 
@@ -107,8 +116,9 @@ runtime is incomplete for that family:
 | Arch | `sudo pacman -S webkit2gtk-4.1` |
 | openSUSE | `sudo zypper install libwebkit2gtk-4_1-0` |
 
-`ludex-bin` declares `webkit2gtk-4.1`, `gtk3`, `libayatana-appindicator` and
-`hicolor-icon-theme` as `depends`, so `pacman` pulls them in. `apt install
+The prepared `ludex-bin` PKGBUILD declares `webkit2gtk-4.1`, `gtk3`,
+`libayatana-appindicator` and `hicolor-icon-theme` as `depends`, so `pacman`
+pulls them in once the package is published. `apt install
 ./Ludex_&lt;version&gt;_amd64.deb` resolves the `.deb`'s own dependencies; `dpkg -i`
 does not, and leaves the app unable to start until they are installed. The rpm
 behaves the same way: `dnf install ./Ludex-<version>-1.x86_64.rpm` resolves its
@@ -122,10 +132,12 @@ internet; that is the signature gap, not a detection. After the digest check
 above, the bypass is *More info → Run anyway*.
 
 The installer is per-user NSIS: no administrator prompt, and the app is installed
-in `%LOCALAPPDATA%\Ludex`. Two channels stay unpublished until signing exists:
+in `%LOCALAPPDATA%\Ludex`. Two Windows/macOS channels are not installable yet:
 
-- **winget** (`cleeryy.Ludex`) — the manifest is ready to write, but an unsigned
-  installer makes for a poor first experience.
+- **winget** (`cleeryy.Ludex`) — a 1.6 manifest is prepared under
+  [`packaging/winget/`](https://github.com/cleeryy/ludex/blob/main/packaging/winget), but it has not been submitted to
+  `microsoft/winget-pkgs`, so `winget install cleeryy.Ludex` does not work. The
+  installer is also unsigned.
 - **Homebrew cask** — needs a signed and notarised `.dmg`, so it is blocked on
   the macOS signing work, not on packaging.
 
@@ -149,14 +161,14 @@ the folder you picked for the library, and no uninstaller touches them.
 
 | Channel | Remove the app | Remove the data |
 |---|---|---|
-| AUR `ludex-bin` | `pacman -Rns ludex-bin` | delete `~/.local/share/cloud.cleeryy.ludex` |
+| AUR `ludex-bin` (once published) | `pacman -Rns ludex-bin` | delete `~/.local/share/cloud.cleeryy.ludex` |
 | Linux script | see [`install/linux.md`](https://github.com/cleeryy/ludex/blob/main/docs/install/linux.md) | as above |
 | Linux `.deb` | `sudo apt remove ludex` | as above |
 | AppImage | delete the file | as above |
 | Windows setup | Settings → Apps → Ludex → Uninstall | delete `%APPDATA%\cloud.cleeryy.ludex` |
 | macOS dmg | drag Ludex out of `/Applications` | delete `~/Library/Application Support/cloud.cleeryy.ludex` |
 
-Nothing the AUR package installs lives in `$HOME`: `/opt/ludex`,
+Nothing the prepared AUR package installs lives in `$HOME`: `/opt/ludex`,
 `/usr/bin/ludex`, the desktop entry and the icon are the whole footprint, so
 `pacman -Rns` cannot take your library or your index with it.
 

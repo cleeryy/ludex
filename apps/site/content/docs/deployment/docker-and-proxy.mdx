@@ -23,7 +23,69 @@ three directories (plus `/tmp`).
 - Optional: PostgreSQL 14+ instead of the default SQLite file (see
   [POSTGRES.md](/docs/deployment/postgresql/)).
 
-## Docker Compose (recommended)
+## Quick start (Docker, recommended)
+
+No clone, no build: the release attaches a standalone `compose.yaml` next to the
+installers.
+
+```bash
+mkdir -p ludex && cd ludex
+curl -fsSLO https://github.com/cleeryy/ludex/releases/latest/download/compose.yaml
+mkdir -p games media data
+sudo chown -R 1000:1000 games media data
+docker compose up -d
+```
+
+Open `http://<host>:8080` and create the first admin account. Setup is only
+available while zero users exist.
+
+Optional `.env` next to `compose.yaml` (every key is also a plain environment
+variable; the compose file passes them through):
+
+| Key | Default | Purpose |
+|---|---|---|
+| `LUDEX_SERVER_NAME` | `Ludex` | Name shown in the UI and `/api/setup/status`. |
+| `LUDEX_PUBLIC_URL` | unset | Advertised URL behind the TLS proxy, e.g. `https://ludex.example.com`. |
+| `LUDEX_JWT_SECRET` | generated in `/data` | 32+ random bytes; set it to keep sessions across a `/data` wipe. |
+| `LUDEX_IGDB_CLIENT_ID` / `LUDEX_IGDB_CLIENT_SECRET` | unset | IGDB metadata. |
+| `LUDEX_IMAGE` | `ghcr.io/cleeryy/ludex:latest` | Pin a version, e.g. `ghcr.io/cleeryy/ludex:v0.5.3`. |
+| `LUDEX_DATABASE_URL` | SQLite in `/data` | `postgres://…` switches to PostgreSQL. |
+
+The container always listens on `8080`; change the left side of `ports:` in
+`compose.yaml` to publish a different host port.
+
+Upgrade:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+The container runs the binary directly (`/usr/local/bin/ludex-server`); the
+compose file only supplies environment, volumes and limits. Do not run
+`ludex-server install` inside the container: it manages a host service and
+refuses to run in Docker.
+
+Without Compose:
+
+```bash
+docker run -d --name ludex \
+  -p 8080:8080 \
+  -v "$PWD/games:/games" -v "$PWD/media:/media" -v "$PWD/data:/data" \
+  -e LUDEX_SERVER_NAME=Ludex \
+  --user 1000:1000 --restart unless-stopped \
+  --security-opt no-new-privileges:true \
+  --stop-timeout 30 \
+  --health-cmd "/usr/local/bin/ludex-server healthcheck" \
+  --health-interval 30s --health-timeout 5s --health-start-period 30s --health-retries 3 \
+  ghcr.io/cleeryy/ludex:latest
+```
+
+## Docker Compose in detail
+
+This section is for a checkout (local build or a pinned copy of the compose
+file). The release `compose.yaml` is this file as-is; `compose.build.yaml`
+adds the `build:` context back for local builds.
 
 ```bash
 git clone https://github.com/cleeryy/ludex.git
@@ -38,17 +100,24 @@ docker compose up -d
 Open `http://<host>:8080` and create the first admin account. Setup is only
 available while zero users exist.
 
+To build your uncommitted sources instead of pulling the image:
+
+```bash
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
+```
+
 Pin a version in production instead of tracking `latest`:
 
 ```yaml
-# compose.yaml
+# compose.yaml or .env
 services:
   ludex:
     image: ghcr.io/cleeryy/ludex:v0.4.15
 ```
 
 `docker compose up -d` uses the local image if present and pulls it otherwise.
-`docker compose up -d --build` builds from the checkout instead.
+The `compose.build.yaml` overlay adds the `build:` context back for
+`--build` runs.
 
 ### Ports
 
@@ -186,6 +255,98 @@ matter here:
   [REMOTE-ACCESS.md](/docs/security/remote-access/) and `docs/CONTRACT.md` ("Remote play
   safety (#179)").
 
+## One-line install (Linux binary, no Docker)
+
+For a host that should run the binary under systemd directly:
+
+```bash
+curl -fsSL https://github.com/cleeryy/ludex/releases/latest/download/install-server.sh | sh
+```
+
+It resolves the latest release, downloads the server tarball for
+`x86_64-unknown-linux-gnu`, checks the SHA-256 against the release
+`SHA256SUMS`, verifies the minisign signature over that list when `minisign` is
+installed (the pinned key is the updater key in
+`apps/desktop/src-tauri/tauri.conf.json`), and refuses on any mismatch. Install
+`minisign` for a fully verified install.
+
+Root install layout:
+
+| Path | Content |
+|---|---|
+| `/usr/local/bin/ludex-server` | Server binary (`ludex-backup` next to it). |
+| `/var/lib/ludex/data` | SQLite database, generated JWT secret, backups. |
+| `/var/lib/ludex/games` | Library volume (archives). |
+| `/var/lib/ludex/media` | Artwork cache. |
+| `/etc/ludex/ludex.env` | Environment file, mode 0600. |
+| `/etc/systemd/system/ludex.service` | Unit running as the `ludex` system user. |
+
+`--user` installs under `~/.local/bin` and `~/.local/share/ludex`, with a
+`systemctl --user` unit instead. The script never calls `sudo` itself: a root
+install without `sudo` prints the exact command and exits 2.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--version <x.y.z>` | `latest` | Exact release (`0.5.3` or `v0.5.3`). |
+| `--prefix <dir>` | `/usr/local` or `~/.local` | Binary directory prefix. |
+| `--bind <address>` | `0.0.0.0` | Listen address, optionally `host:port`. |
+| `--port <n>` | `8080` | Listen port. |
+| `--data-dir <dir>` | `/var/lib/ludex/data` | Database and JWT secret. |
+| `--games-dir <dir>` | `/var/lib/ludex/games` | Library volume. |
+| `--media-dir <dir>` | `/var/lib/ludex/media` | Artwork cache. |
+| `--public-url <url>` | unset | Advertised base URL behind a proxy (`LUDEX_PUBLIC_URL`). |
+| `--config <file>` | unset | Read `LUDEX_*` values from an env file; flags win. |
+| `--user` | off | Per-user install, no root. |
+| `--service` / `--no-service` | service | Install and enable the systemd unit or skip it. |
+| `--yes` / `--non-interactive` | off | Never prompt. |
+| `--status` | — | Print the installed version, paths, URL and unit state. |
+| `--upgrade` | — | Reinstall the latest (or `--version`) keeping data, config and unit. |
+| `--uninstall` | — | Remove binaries, unit and record; keep data and `ludex.env`. |
+| `--print-config` | — | Print the resolved configuration with secrets masked. |
+
+Without flags, running the downloaded script from a terminal (not via
+`curl | sh`, which cannot prompt) asks for the bind address, port, directories,
+public URL and whether to install the unit; Enter keeps the value in brackets.
+A pipe, `--yes`, or any configuration flag skips the prompts.
+
+```bash
+# Per-user install on port 9000, no service
+sh install-server.sh --user --no-service --port 9000
+
+# Upgrade the recorded install in place
+sudo sh install-server.sh --upgrade
+# ...or, without keeping the script around:
+sudo ludex-server install --upgrade
+
+# What is installed?
+sudo sh install-server.sh --status
+# or: sudo ludex-server install --status
+```
+
+The installed binary exposes the same CLI, so no download is needed to
+reconfigure: `sudo ludex-server install --port 9000`. The script is embedded in
+the binary, so both entry points share the same flags, validation and layout.
+`--upgrade` still downloads and verifies the target release.
+
+Systemd notes: `systemctl status ludex`, logs with `journalctl -u ludex -f`.
+For `--user`, enable lingering once so the server starts at boot without a
+login session:
+
+```bash
+loginctl enable-linger "$USER"
+systemctl --user enable --now ludex
+```
+
+Uninstall keeps the data so a reinstall picks it up again:
+
+```bash
+sudo sh install-server.sh --uninstall
+# then remove /var/lib/ludex and /etc/ludex yourself if you want a clean slate
+```
+
+The first account is created at `/setup`, and setup is only available while zero
+users exist; there is no password on the command line.
+
 ## Binary deployment (Linux)
 
 Download the release archive and checksum, verify, and install:
@@ -269,8 +430,24 @@ when the library is mounted read-only.
 ## Windows server (optional)
 
 The desktop app's **Local library** mode is the supported Windows single-machine
-setup and does not need a separate server. To run a LAN server on Windows, build
-from source and set the paths in PowerShell:
+setup and does not need a separate server.
+
+The Windows server installer mirrors the Linux one-liner:
+
+```powershell
+irm https://github.com/cleeryy/ludex/releases/latest/download/install-server.ps1 | iex
+```
+
+It installs under `%LOCALAPPDATA%\Ludex Server`, writes `ludex.env`, verifies
+the zip's SHA-256 (and the minisign signature when `minisign.exe` is on PATH),
+and registers a per-user logon task instead of a service: no admin rights and no
+NSSM. `-Status`, `-PrintConfig`, `-Upgrade`, `-Uninstall` and the configuration
+flags match `install-server.sh` (`-Bind`, `-Port`, `-DataDir`, `-GamesDir`,
+`-MediaDir`, `-PublicUrl`, `-Config`, `-NoService`, `-Yes`).
+
+Releases publish `ludex-server-<tag>-x86_64-pc-windows-msvc.zip`; the installer
+finds it in `SHA256SUMS`, so no admin rights and no local toolchain are needed.
+To run the server from source instead:
 
 ```powershell
 cargo build --release -p ludex-server --features embed-web
@@ -290,8 +467,9 @@ New-NetFirewallRule -DisplayName "Ludex" -Direction Inbound `
   -Protocol TCP -LocalPort 8080 -Action Allow -Profile Private
 ```
 
-Put a TLS reverse proxy in front before exposing it beyond the LAN. Windows
-binaries are not published as server artifacts yet; the desktop installers are.
+Put a TLS reverse proxy in front before exposing it beyond the LAN. The zip
+carries `ludex-server.exe` and `ludex-backup.exe`; the desktop installers are
+separate artifacts.
 
 ## Configuration reference
 
@@ -302,6 +480,7 @@ binaries are not published as server artifacts yet; the desktop installers are.
 | `LUDEX_GAMES_DIR` | `./games` / `/games` | Scanned recursively, depth 3. |
 | `LUDEX_MEDIA_DIR` | `./media` / `/media` | Artwork cache. Safe to delete while stopped. |
 | `LUDEX_SERVER_NAME` | `Ludex` | Shown in the UI and `/api/setup/status`. |
+| `LUDEX_PUBLIC_URL` | unset | Advertised base URL behind a proxy (`https://…`, no trailing slash). |
 | `LUDEX_JWT_SECRET` | generated in data dir | HS256 secret. Set to keep sessions across a data wipe; 32+ random bytes. |
 | `LUDEX_IGDB_CLIENT_ID` | unset | IGDB metadata provider. |
 | `LUDEX_IGDB_CLIENT_SECRET` | unset | Server-side only. |
@@ -382,14 +561,28 @@ encrypted, off the host, and include the Ludex version that produced them.
 
 ## Upgrade
 
+Docker:
+
 1. Read the release notes and take a backup.
 2. Change the image tag (or `docker compose pull` for `latest`).
 3. `docker compose up -d`.
 4. Watch `docker compose logs -f ludex` and `curl -fsS localhost:8080/api/health`.
 
+```bash
+docker compose pull && docker compose up -d
+```
+
+Binary (the installer keeps the data, the env file and the unit):
+
+```bash
+sudo sh install-server.sh --upgrade
+# or a specific version:
+sudo sh install-server.sh --upgrade --version 0.5.3
+```
+
 Database migrations run automatically at startup and are forward-only. To roll
-back, restore the pre-upgrade `/data` backup and the previous image tag. Never
-run two server instances against the same `/data` directory.
+back, restore the pre-upgrade `/data` backup and the previous image tag or
+binary. Never run two server instances against the same `/data` directory.
 
 For the CT258 pull-based updater (edge prerelease, SHA-256 verification,
 automatic rollback, systemd timer), see [`GITOPS.md`](/docs/deployment/gitops/).

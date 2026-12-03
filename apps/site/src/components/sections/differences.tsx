@@ -33,7 +33,7 @@ export function Differences() {
     <section
       id="why"
       aria-labelledby="why-title"
-      className="scroll-mt-16 border-y border-ink bg-paper-2"
+      className="scroll-mt-16 border-y border-rule-strong bg-surface-raised"
     >
       <div className="shell py-16 sm:py-20 lg:py-28">
         <SectionLabel index="03" label="Why Ludex" meta="Compared honestly" />
@@ -44,7 +44,7 @@ export function Differences() {
             <br />
             Ludex keeps a library.
           </h2>
-          <p className="max-w-[48ch] text-[15.5px] leading-[1.6] text-ink-2 lg:col-span-5 lg:pb-1">
+          <p className="max-w-[48ch] text-[15.5px] leading-[1.6] text-ink-muted lg:col-span-5 lg:pb-1">
             Playnite, Heroic and GameVault are good at what they do. Ludex starts
             from another assumption: the library is yours, it lives on your
             server, and every screen is a client.
@@ -53,26 +53,26 @@ export function Differences() {
 
         <div className="mt-12 grid gap-x-12 gap-y-10 sm:grid-cols-2 lg:mt-16">
           {POINTS.map((point) => (
-            <article key={point.index} className="border-t border-ink/25 pt-4">
+            <article key={point.index} className="border-t border-rule-mid pt-4">
               <p className="label-mono flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="text-signal-deep">{point.index}</span>
-                <span className="text-ink-3" aria-hidden="true">
+                <span className="text-ink-faint" aria-hidden="true">
                   /
                 </span>
-                <span className="text-ink-3">vs. {point.versus}</span>
+                <span className="text-ink-faint">vs. {point.versus}</span>
               </p>
               <h3 className="display-tight mt-3 max-w-[20ch] text-[1.55rem] text-ink sm:text-[1.75rem]">
                 {point.title}
               </h3>
-              <p className="mt-3 max-w-[52ch] text-[14px] leading-[1.65] text-ink-2">
+              <p className="mt-3 max-w-[52ch] text-[14px] leading-[1.65] text-ink-muted">
                 {point.body}
               </p>
             </article>
           ))}
         </div>
 
-        <div className="mt-12 flex flex-col gap-3 border-t border-ink pt-5 text-[13.5px] sm:flex-row sm:items-center sm:justify-between">
-          <p className="label-mono text-ink-3">
+        <div className="mt-12 flex flex-col gap-3 border-t border-rule-strong pt-5 text-[13.5px] sm:flex-row sm:items-center sm:justify-between">
+          <p className="label-mono text-ink-faint">
             GameVault column compiled from public docs, November 2026
           </p>
           <p className="flex flex-wrap gap-x-6 gap-y-2">

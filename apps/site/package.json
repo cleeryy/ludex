@@ -10,6 +10,7 @@
     "dev": "node scripts/sync-docs.mjs && next dev --port 3000",
     "build": "node scripts/sync-docs.mjs && next build",
     "check:links": "node scripts/check-site-links.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

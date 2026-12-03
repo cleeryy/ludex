@@ -13,12 +13,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
           api: `${BASE_PATH}/api/search.json`,
         },
       }}
-      theme={{
-        defaultTheme: "light",
-        enableSystem: false,
-        forcedTheme: "light",
-        disableTransitionOnChange: true,
-      }}
+      theme={{ enabled: false }}
     >
       {children}
     </RootProvider>

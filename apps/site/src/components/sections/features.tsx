@@ -59,7 +59,7 @@ export function Features() {
             <br />
             parts, done.
           </h2>
-          <p className="max-w-[48ch] text-[15.5px] leading-[1.6] text-ink-2 lg:col-span-5 lg:pb-1">
+          <p className="max-w-[48ch] text-[15.5px] leading-[1.6] text-ink-muted lg:col-span-5 lg:pb-1">
             A library is won or lost in the install pipeline, the save path and
             the Linux launcher. These are the places Ludex spends its
             complexity.
@@ -70,14 +70,14 @@ export function Features() {
           {FEATURES.map((feature, index) => (
             <article
               key={feature.title}
-              className="grid grid-cols-[34px_1fr] gap-x-3 border-t border-ink py-6"
+              className="grid grid-cols-[34px_1fr] gap-x-3 border-t border-rule-strong py-6"
             >
               <span className="label-mono pt-1 text-signal-deep">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <div>
                 <h3 className="display-tight text-[1.2rem] text-ink">{feature.title}</h3>
-                <p className="mt-2 max-w-[52ch] text-[13.5px] leading-[1.6] text-ink-2">
+                <p className="mt-2 max-w-[52ch] text-[13.5px] leading-[1.6] text-ink-muted">
                   {feature.body}
                 </p>
               </div>
@@ -85,13 +85,13 @@ export function Features() {
           ))}
         </div>
 
-        <div className="mt-6 border-t border-ink pt-4">
-          <p className="label-mono text-ink-3">Also shipped</p>
+        <div className="mt-6 border-t border-rule-strong pt-4">
+          <p className="label-mono text-ink-faint">Also shipped</p>
           <ul className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-0">
             {ALSO.map((item, index) => (
-              <li key={item} className="flex items-center text-[13px] text-ink-2">
+              <li key={item} className="flex items-center text-[13px] text-ink-muted">
                 {index > 0 ? (
-                  <span className="mx-3 hidden text-ink-3 sm:inline" aria-hidden="true">
+                  <span className="mx-3 hidden text-ink-faint sm:inline" aria-hidden="true">
                     ·
                   </span>
                 ) : null}
@@ -101,7 +101,7 @@ export function Features() {
           </ul>
         </div>
 
-        <div className="mt-12 border border-ink border-l-4 border-l-signal">
+        <div className="mt-12 border border-rule-strong border-l-4 border-l-signal">
           <div className="p-6 sm:p-8">
             <p className="label-mono text-signal-deep">Roadmap · not shipped</p>
             <div className="mt-3 grid gap-4 lg:grid-cols-12 lg:gap-8">
@@ -109,7 +109,7 @@ export function Features() {
                 Recomp and native ports, bring your own ROM.
               </h3>
               <div className="lg:col-span-7">
-                <p className="max-w-[54ch] text-[13.5px] leading-[1.6] text-ink-2">
+                <p className="max-w-[54ch] text-[13.5px] leading-[1.6] text-ink-muted">
                   Link an upstream open-source recompilation release, point it at
                   a ROM dump you own, and keep saves across updates. The model is
                   designed and documented; it is not in a release yet. Passkeys

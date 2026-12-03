@@ -10,15 +10,15 @@ export default function NotFound() {
         <div className="shell py-16 sm:py-24">
           <div className="grid gap-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
-              <p className="label-mono border-b border-ink pb-3 text-ink">
+              <p className="label-mono border-b border-rule-strong pb-3 text-ink">
                 <span className="text-signal-deep">404</span>
-                <span className="mx-2 text-ink-3" aria-hidden="true">
+                <span className="mx-2 text-ink-faint" aria-hidden="true">
                   /
                 </span>
                 No such shelf
               </p>
               <p
-                className="display mt-6 text-[clamp(6rem,18vw,13rem)] leading-[0.75] text-paper-3"
+                className="display mt-6 text-[clamp(6rem,18vw,13rem)] leading-[0.75] text-ghost"
                 aria-hidden="true"
               >
                 404
@@ -26,7 +26,7 @@ export default function NotFound() {
               <h1 className="display-tight mt-4 text-[2.4rem] text-ink sm:text-[3rem]">
                 This shelf is empty.
               </h1>
-              <p className="mt-4 max-w-[46ch] text-[15px] leading-[1.6] text-ink-2">
+              <p className="mt-4 max-w-[46ch] text-[15px] leading-[1.6] text-ink-muted">
                 The page you asked for is not on this site. The library, the
                 documentation and the downloads are.
               </p>
@@ -40,32 +40,32 @@ export default function NotFound() {
               </div>
             </div>
 
-            <aside className="border-t border-ink pt-4 lg:col-span-4 lg:col-start-9">
-              <p className="label-mono text-ink-3">Common routes</p>
+            <aside className="border-t border-rule-strong pt-4 lg:col-span-4 lg:col-start-9">
+              <p className="label-mono text-ink-faint">Common routes</p>
               <ul className="mt-3 space-y-3 text-[14px]">
                 <li className="flex justify-between gap-4 border-b border-rule pb-3">
                   <Link href="/docs/getting-started/install/" className="link">
                     Install the server
                   </Link>
-                  <span className="label-mono text-ink-3">01</span>
+                  <span className="label-mono text-ink-faint">01</span>
                 </li>
                 <li className="flex justify-between gap-4 border-b border-rule pb-3">
                   <Link href="/docs/deployment/docker-and-proxy/" className="link">
                     Deployment
                   </Link>
-                  <span className="label-mono text-ink-3">02</span>
+                  <span className="label-mono text-ink-faint">02</span>
                 </li>
                 <li className="flex justify-between gap-4 border-b border-rule pb-3">
                   <Link href="/docs/security/overview/" className="link">
                     Security model
                   </Link>
-                  <span className="label-mono text-ink-3">03</span>
+                  <span className="label-mono text-ink-faint">03</span>
                 </li>
                 <li className="flex justify-between gap-4">
                   <Link href="/#download" className="link">
                     Downloads
                   </Link>
-                  <span className="label-mono text-ink-3">04</span>
+                  <span className="label-mono text-ink-faint">04</span>
                 </li>
               </ul>
             </aside>

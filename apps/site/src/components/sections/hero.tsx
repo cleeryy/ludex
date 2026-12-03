@@ -11,10 +11,10 @@ export function Hero() {
   return (
     <section aria-labelledby="hero-title">
       <div className="shell">
-        <div className="flex items-baseline justify-between gap-4 border-b border-ink py-3">
+        <div className="flex items-baseline justify-between gap-4 border-b border-rule-strong py-3">
           <p className="label-mono text-ink">Self-hosted game library</p>
-          <p className="label-mono text-ink-3">
-            v{LUDEX_VERSION} <span className="mx-1.5 text-rule">·</span> AGPL-3.0
+          <p className="label-mono text-ink-faint">
+            v{LUDEX_VERSION} <span className="mx-1.5 text-ink-faint">·</span> AGPL-3.0
           </p>
         </div>
 
@@ -24,7 +24,7 @@ export function Hero() {
 
         <div className="mt-8 grid gap-9 pb-12 sm:mt-9 lg:grid-cols-12 lg:gap-x-10 lg:gap-y-8 lg:pb-16">
           <div className="lg:col-span-4 lg:pt-2">
-            <p className="max-w-[46ch] text-[16.5px] leading-[1.55] text-ink-2 sm:text-[17px]">
+            <p className="max-w-[46ch] text-[16.5px] leading-[1.55] text-ink-muted sm:text-[17px]">
               Point it at the DRM-free archives you already own. Ludex indexes
               them, installs and launches them, and keeps playtime and saves in
               sync across browser, desktop and TV — from one Rust binary on your
@@ -40,7 +40,7 @@ export function Hero() {
               </a>
             </div>
 
-            <p className="mt-5 text-[13px] text-ink-3">
+            <p className="mt-5 text-[13px] text-ink-faint">
               <Link
                 href="/docs/getting-started/install/"
                 prefetch={false}
@@ -53,19 +53,19 @@ export function Hero() {
 
             <dl className="mt-9 hidden grid-cols-2 gap-x-6 gap-y-4 border-t border-rule pt-4 sm:grid">
               <div>
-                <dt className="label-mono text-ink-3">Server</dt>
+                <dt className="label-mono text-ink-faint">Server</dt>
                 <dd className="mt-1 text-[13px] text-ink">Rust · SQLite</dd>
               </div>
               <div>
-                <dt className="label-mono text-ink-3">Clients</dt>
+                <dt className="label-mono text-ink-faint">Clients</dt>
                 <dd className="mt-1 text-[13px] text-ink">Web · Tauri · TV</dd>
               </div>
               <div>
-                <dt className="label-mono text-ink-3">Desktop</dt>
+                <dt className="label-mono text-ink-faint">Desktop</dt>
                 <dd className="mt-1 text-[13px] text-ink">Windows · Linux · macOS</dd>
               </div>
               <div>
-                <dt className="label-mono text-ink-3">Status</dt>
+                <dt className="label-mono text-ink-faint">Status</dt>
                 <dd className="mt-1 text-[13px] text-ink">pre-1.0</dd>
               </div>
             </dl>
@@ -81,7 +81,7 @@ export function Hero() {
                 priority
               />
             </div>
-            <p className="label-mono mt-2 text-right text-ink-3">
+            <p className="label-mono mt-2 text-right text-ink-faint">
               Captured from the demo build, not a mockup
             </p>
           </div>
@@ -96,7 +96,7 @@ export function Hero() {
               objectPosition="top"
               priority
             />
-            <p className="label-mono px-[var(--gutter)] pt-2 text-ink-3">
+            <p className="label-mono px-[var(--gutter)] pt-2 text-ink-faint">
               Captured from the demo build, not a mockup
             </p>
           </div>

@@ -34,18 +34,18 @@ export function Install() {
 
         <div className="mt-8 grid gap-10 lg:mt-12 lg:grid-cols-12 lg:gap-12">
           <div className="lg:col-span-4">
-            <h2 id="install-title" className="section-title section-title--sm text-cream">
+            <h2 id="install-title" className="section-title section-title--sm text-band-ink">
               One command,
               <br />
               three folders.
             </h2>
-            <p className="mt-6 max-w-[42ch] text-[15.5px] leading-[1.6] text-cream-2">
+            <p className="mt-6 max-w-[42ch] text-[15.5px] leading-[1.6] text-band-ink-muted">
               The server is a single Rust binary with the React UI embedded.
               SQLite is the default database: no Redis, no sidecar, no external
               service to wire up. The container writes to three folders and
               nothing else.
             </p>
-            <p className="label-mono mt-6 text-cream-3">
+            <p className="label-mono mt-6 text-band-ink-faint">
               Runs as uid/gid 1000 · 8080/tcp · no telemetry
             </p>
 
@@ -54,15 +54,15 @@ export function Install() {
                 <Link
                   href="/docs/deployment/docker-and-proxy/"
                   prefetch={false}
-                  className="link text-cream"
+                  className="link link--band text-band-ink"
                 >
                   Deployment guide
                 </Link>{" "}
-                <span className="text-cream-3" aria-hidden="true">
+                <span className="text-band-ink-faint" aria-hidden="true">
                   →
                 </span>
               </p>
-              <p className="text-cream-3">
+              <p className="text-band-ink-faint">
                 TLS, reverse proxy, systemd and permissions. No Docker? Run the
                 bare binary, or let the desktop app host a local library.
               </p>
@@ -93,26 +93,26 @@ export function Install() {
                   })}
                 </code>
               </pre>
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-charcoal-line px-4 py-3">
-                <p className="label-mono text-cream-3">
-                  Then open <span className="text-cream">http://localhost:8080</span>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-band-rule px-4 py-3">
+                <p className="label-mono text-band-ink-faint">
+                  Then open <span className="text-band-ink">http://localhost:8080</span>
                 </p>
-                <p className="label-mono text-cream-3">Setup · while zero users exist</p>
+                <p className="label-mono text-band-ink-faint">Setup · while zero users exist</p>
               </div>
             </div>
 
-            <dl className="mt-8 grid border-t border-cream/25 sm:grid-cols-3">
+            <dl className="mt-8 grid border-t border-band-rule sm:grid-cols-3">
               {FOLDERS.map((folder, index) => (
                 <div
                   key={folder.path}
                   className={
                     index === 0
                       ? "py-4 sm:pr-5"
-                      : "border-t border-cream/15 py-4 sm:border-l sm:border-t-0 sm:px-5 sm:last:pr-0"
+                      : "border-t border-band-rule py-4 sm:border-l sm:border-t-0 sm:px-5 sm:last:pr-0"
                   }
                 >
                   <dt className="font-mono text-[12.5px] text-signal">{folder.path}</dt>
-                  <dd className="mt-1.5 text-[12.5px] leading-relaxed text-cream-2">
+                  <dd className="mt-1.5 text-[12.5px] leading-relaxed text-band-ink-muted">
                     {folder.body}
                   </dd>
                 </div>

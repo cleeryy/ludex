@@ -28,6 +28,9 @@ pnpm --filter @ludex/site build
 # Verify every internal link and asset in apps/site/out/
 pnpm --filter @ludex/site check:links
 
+# WCAG AA contrast audit of the light and dark token sets
+pnpm --filter @ludex/site check:contrast
+
 # Run Playwright smoke checks against apps/site/out/ under /ludex/
 node apps/site/scripts/smoke.mjs
 ```
