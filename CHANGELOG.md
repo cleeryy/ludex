@@ -6,6 +6,8 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-03
+
 ### Changed
 
 - First-run tour (#119/#393): the wizard follows the client flow — server,
