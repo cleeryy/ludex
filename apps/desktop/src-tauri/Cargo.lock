@@ -2804,7 +2804,7 @@ checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
 name = "ludex-core"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "crc32fast",
@@ -2825,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "ludex-desktop"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2872,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "ludex-server"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3736,9 +3736,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "3b3cff922bd51709b605d9ead9aa71031d81447142d828eb4a6eba76fe619f9b"
 
 [[package]]
 name = "piper"
