@@ -97,7 +97,7 @@ describe("streamAvailability", () => {
     });
   });
 
-  it("names the settings switch for a ZIP, then the server, then the format", () => {
+  it("reports the settings switch for a ZIP, the server veto, and the container", () => {
     expect(streamAvailability(zip, false)).toEqual({
       available: false,
       reason: "disabled-in-settings",

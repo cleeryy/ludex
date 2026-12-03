@@ -159,22 +159,6 @@ export function InstallDialog({
   // ledger reserves the same peak.
   const stagingOnInstall = settings?.downloadStaging === "installVolume";
   const archiveOnInstallVolume = sameVolume || stagingOnInstall;
-  // #222: the dialog shows the same peak estimate the desktop reserves (the
-  // archive, the extracted tree estimated at 1.5×, plus the safety margin).
-  const estimate = peakEstimate(version.size, archiveOnInstallVolume);
-  const requiredBytes = estimate.peakBytes;
-  const spaceError = installStatus?.freeBytes != null && installStatus.freeBytes < requiredBytes
-    ? t("Not enough free space on {label}: {free} available, about {needed} needed.", {
-        label: installStatus.label,
-        free: formatBytes(installStatus.freeBytes),
-        needed: formatBytes(requiredBytes),
-      })
-    : downloadStatus?.freeBytes != null && !archiveOnInstallVolume && downloadStatus.freeBytes < version.size + FREE_SPACE_RESERVE
-      ? t("The download location {label} is too small for this archive.", { label: downloadStatus.label })
-      : null;
-  const notWritable = Boolean(installStatus && !installStatus.writable);
-  const blockedReason = spaceError ?? (notWritable ? t("The install location is not writable.") : null);
-  const blocked = Boolean(blockedReason);
 
   // #235: settings decide the defaults, the radio decides this install. A
   // stream the server or the settings refuse falls back to Automatic instead
@@ -184,6 +168,27 @@ export function InstallDialog({
   const stream = useMemo(() => streamAvailability(version, streamInstall), [version, streamInstall]);
   const selectedChoice: InstallTransportChoice = choice === "stream" && !stream.available ? "automatic" : choice;
   const transport = transportForChoice(selectedChoice, version, policy, streamInstall);
+
+  // #222: the dialog shows the same peak estimate the desktop reserves (the
+  // archive, the extracted tree estimated at 1.5×, plus the safety margin).
+  const estimate = peakEstimate(version.size, archiveOnInstallVolume);
+  const requiredBytes = estimate.peakBytes;
+  // A stream or the server's files never write an archive to the download
+  // folder, so its free space must not block that choice. Automatic may fall
+  // back to the archive, so it keeps the conservative check.
+  const needsDownloadVolume = transport !== "stream" && transport !== "files";
+  const spaceError = installStatus?.freeBytes != null && installStatus.freeBytes < requiredBytes
+    ? t("Not enough free space on {label}: {free} available, about {needed} needed.", {
+        label: installStatus.label,
+        free: formatBytes(installStatus.freeBytes),
+        needed: formatBytes(requiredBytes),
+      })
+    : downloadStatus?.freeBytes != null && needsDownloadVolume && !archiveOnInstallVolume && downloadStatus.freeBytes < version.size + FREE_SPACE_RESERVE
+      ? t("The download location {label} is too small for this archive.", { label: downloadStatus.label })
+      : null;
+  const notWritable = Boolean(installStatus && !installStatus.writable);
+  const blockedReason = spaceError ?? (notWritable ? t("The install location is not writable.") : null);
+  const blocked = Boolean(blockedReason);
 
   const start = async () => {
     setError(null);
@@ -294,6 +299,7 @@ export function InstallDialog({
           : formatBytes(version.size)
       }
       size="md"
+      scrollBody
       footer={
         jobAction === "done" ? (
           <Button variant="primary" onClick={() => onOpenChange(false)}>
@@ -387,74 +393,76 @@ export function InstallDialog({
           <section className="flex flex-col gap-3">
             <h3 className="text-body font-medium text-ink">{t("Where")}</h3>
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-label text-ink-2">{t("Install location")}</span>
-              {installOptions.length > 0 ? (
-                <>
-                  <Select
-                    label={t("Install location")}
-                    value={installLocationId}
-                    onChange={setInstallLocationId}
-                    options={installOptions.map((location) => ({
-                      value: location.id,
-                      label: location.default ? t("{label} (default)", { label: location.label }) : location.label,
-                      hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
-                    }))}
-                    className="h-10"
-                  />
-                  {installStatus && (
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-meta text-ink-2" title={installStatus.path} dir="ltr">
-                        {installStatus.path}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-label text-ink-2">{t("Install location")}</span>
+                {installOptions.length > 0 ? (
+                  <>
+                    <Select
+                      label={t("Install location")}
+                      value={installLocationId}
+                      onChange={setInstallLocationId}
+                      options={installOptions.map((location) => ({
+                        value: location.id,
+                        label: location.default ? t("{label} (default)", { label: location.label }) : location.label,
+                        hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
+                      }))}
+                      className="h-10"
+                    />
+                    {installStatus && (
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-meta text-ink-2" title={installStatus.path} dir="ltr">
+                          {installStatus.path}
+                        </p>
+                        <p className="mt-0.5 text-meta text-ink-3">
+                          {installStatus.writable ? t("Writable") : t("Not writable")}
+                          {installStatus.freeBytes != null && (
+                            <> · {t("{free} free", { free: formatBytes(installStatus.freeBytes) })}</>
+                          )}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {settings?.installDir && (
+                      <p className="truncate font-mono text-meta text-ink-2" title={settings.installDir} dir="ltr">
+                        {settings.installDir}
                       </p>
-                      <p className="mt-0.5 text-meta text-ink-3">
-                        {installStatus.writable ? t("Writable") : t("Not writable")}
-                        {installStatus.freeBytes != null && (
-                          <> · {t("{free} free", { free: formatBytes(installStatus.freeBytes) })}</>
-                        )}
-                      </p>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="flex flex-col gap-1">
-                  {settings?.installDir && (
-                    <p className="truncate font-mono text-meta text-ink-2" title={settings.installDir} dir="ltr">
-                      {settings.installDir}
-                    </p>
-                  )}
-                  <Link
-                    to="/settings?section=storage"
-                    onClick={() => onOpenChange(false)}
-                    className="w-fit text-meta text-ink-3 underline-offset-4 hover:text-ink hover:underline"
-                  >
-                    {t("Set in Settings")}
-                  </Link>
-                </div>
-              )}
-            </div>
+                    )}
+                    <Link
+                      to="/settings?section=storage"
+                      onClick={() => onOpenChange(false)}
+                      className="w-fit text-meta text-ink-2 underline-offset-4 hover:text-ink hover:underline"
+                    >
+                      {t("Set in Settings")}
+                    </Link>
+                  </div>
+                )}
+              </div>
 
-            <div className="flex flex-col gap-1.5 border-t border-line pt-3">
-              <span className="text-label text-ink-2">{t("Download location")}</span>
-              <Select
-                label={t("Download location")}
-                value={downloadLocationId}
-                onChange={setDownloadLocationId}
-                options={[
-                  {
-                    value: "",
-                    label: t("Same as install"),
-                    hint: settings?.keepArchives ? t("Archive kept after extraction") : t("Archive deleted after extraction"),
-                  },
-                  ...downloadLocations.map((location) => ({
-                    value: location.id,
-                    label: location.label,
-                    hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
-                  })),
-                ]}
-                className="h-10"
-              />
-              <p className="text-meta leading-relaxed text-ink-3">{downloadNote}</p>
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <span className="text-label text-ink-2">{t("Download location")}</span>
+                <Select
+                  label={t("Download location")}
+                  value={downloadLocationId}
+                  onChange={setDownloadLocationId}
+                  options={[
+                    {
+                      value: "",
+                      label: t("Same as install"),
+                      hint: settings?.keepArchives ? t("Archive kept after extraction") : t("Archive deleted after extraction"),
+                    },
+                    ...downloadLocations.map((location) => ({
+                      value: location.id,
+                      label: location.label,
+                      hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
+                    })),
+                  ]}
+                  className="h-10"
+                />
+                <p className="text-meta leading-relaxed text-ink-3">{downloadNote}</p>
+              </div>
             </div>
           </section>
 
@@ -535,9 +543,12 @@ export function InstallDialog({
                 </p>
               </div>
             </div>
-            <p className="text-meta leading-relaxed text-ink-3">
-              {peakEstimateLabel(estimate, archiveOnInstallVolume)}
-            </p>
+            <details className="text-meta text-ink-3">
+              <summary className="w-fit cursor-pointer list-none text-ink-2 underline-offset-4 hover:text-ink hover:underline [&::-webkit-details-marker]:hidden">
+                {t("How this is calculated")}
+              </summary>
+              <p className="mt-1.5 leading-relaxed">{peakEstimateLabel(estimate, archiveOnInstallVolume)}</p>
+            </details>
           </section>
 
           {/* #224: advisory only. A malicious archive is loud, never blocking. */}
@@ -603,7 +614,7 @@ function TransportOption({
           checked={checked}
           disabled={disabled}
           onChange={onSelect}
-          aria-describedby={reason ? `${descriptionId} ${reasonId}` : descriptionId}
+          aria-describedby={disabled && reason ? `${descriptionId} ${reasonId}` : descriptionId}
           className="mt-1 size-3.5 shrink-0 accent-[var(--signal)]"
         />
         <label
@@ -662,6 +673,9 @@ function JobPanel({
   onOpenFolder: (path: string) => void;
 }) {
   const transport = job.fileManifest ? t("Files") : job.stream ? t("Stream") : t("Archive");
+  // A queued job often carries "Queued" as its message, which would print the
+  // phase twice. Keep the message only when it adds information.
+  const message = jobMessage(job);
 
   if (job.phase === "done") {
     return (
@@ -692,7 +706,7 @@ function JobPanel({
             </button>
           )}
         </div>
-        {job.message && <p className="mt-3 text-meta leading-relaxed text-ink-2">{job.message}</p>}
+        {message && <p className="mt-3 text-meta leading-relaxed text-ink-2">{message}</p>}
       </div>
     );
   }
@@ -747,13 +761,24 @@ function JobPanel({
           <Led tone="warn" pulse />
           {t("Connection lost, resuming from {percent}", { percent: formatPercent(pct ?? 0) })}
         </p>
-      ) : job.message ? (
-        <p className="text-label leading-relaxed text-ink-2">{job.message}</p>
+      ) : message ? (
+        <p className="text-label leading-relaxed text-ink-2">{message}</p>
       ) : null}
 
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--r-md)] border border-line bg-line">
-        {metrics.map((metric) => (
-          <div key={metric.label} className="bg-surface px-4 py-3">
+      <dl
+        className={cn(
+          "grid gap-px overflow-hidden rounded-[var(--r-md)] border border-line bg-line",
+          metrics.length === 1 ? "grid-cols-1" : "grid-cols-2",
+        )}
+      >
+        {metrics.map((metric, index) => (
+          <div
+            key={metric.label}
+            className={cn(
+              "bg-surface px-4 py-3",
+              metrics.length > 1 && metrics.length % 2 === 1 && index === metrics.length - 1 && "col-span-2",
+            )}
+          >
             <dt className="text-meta text-ink-3">{metric.label}</dt>
             <dd className="num mt-1 text-lead font-semibold leading-none tracking-[-0.02em] text-ink sm:text-title">
               {metric.value}
@@ -817,6 +842,13 @@ function JobPanel({
       )}
     </div>
   );
+}
+
+/** `job.message` unless it only repeats the phase label (case-insensitive). */
+function jobMessage(job: InstallJob): string | null {
+  const message = job.message?.trim();
+  if (!message) return null;
+  return message.toLowerCase() === installPhaseLabel(job.phase).trim().toLowerCase() ? null : message;
 }
 
 function ErrorNotice({ message }: { message: string }) {
