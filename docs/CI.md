@@ -69,8 +69,9 @@ no target cache.
 
 ### `.github/workflows/release.yml` — tags only
 
-Unchanged except for the SBOM job. `v*` tags run E2E, create the release, build
-the server, the three desktop bundles and the GHCR image.
+`v*` tags run E2E, create the release, build the server, the three desktop
+bundles, the GHCR image and finally the AUR bump. `workflow_dispatch` only
+progresses at a tag ref.
 
 | Job name | What it gates |
 | --- | --- |
@@ -79,6 +80,7 @@ the server, the three desktop bundles and the GHCR image.
 | `SBOM (CycloneDX)` | CycloneDX JSON SBOMs for the workspace, the desktop crate and the pnpm graph, attached to the release and kept 90 days as an artifact |
 | `Desktop (… )` | three signed desktop bundles |
 | `Docker image (GHCR)` | `ghcr.io/cleeryy/ludex` |
+| `AUR (ludex-bin)` | stable tags only: `ludex-bin` is published to the AUR from the release `SHA256SUMS`, then the packaging files are synced back to `main` |
 
 ### Pull-request budget
 
@@ -379,6 +381,7 @@ Two constraints that shape this list:
 | `GITHUB_TOKEN` | automatic | Trivy SARIF upload, dependency review, release uploads, GHCR |
 | `CODECOV_TOKEN` | optional | the three coverage upload steps (skipped when absent) |
 | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | required for releases | desktop bundle signing |
+| `AUR_SSH_PRIVATE_KEY` | required for the AUR bump | the `aur` job; the steps are skipped with a notice when the secret is absent (forks, manual runs) |
 
 No other secret is needed. Fork pull requests run with a read-only token, which
 is why the coverage upload is gated on the token and the SARIF upload is allowed

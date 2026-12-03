@@ -6,6 +6,17 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- AUR publishing runs in the release: `release.yml` gains an `aur` job after
+  `publish` (stable tags only) that runs `scripts/ci-publish-aur.sh` — it reads
+  the release `SHA256SUMS`, bumps `pkgver` and the AppImage/icon digests,
+  regenerates `.SRCINFO` in `archlinux:latest`, pushes `upgpkg: ludex-bin
+  <ver>-1` and commits the refreshed packaging files back to `main`. Beta, RC
+  and edge tags never touch the AUR, the job skips with a notice when
+  `AUR_SSH_PRIVATE_KEY` is absent, and it fails with the public key to register
+  until the owner adds it to their AUR account.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

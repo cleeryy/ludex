@@ -11,6 +11,7 @@ on:
       - "packaging/**"
       - "scripts/check-packaging.mjs"
       - "scripts/publish-aur.sh"
+      - "scripts/ci-publish-aur.sh"
       - "docs/INSTALL.md"
       - ".github/workflows/packaging.yml"
   push:
@@ -20,6 +21,7 @@ on:
       - "packaging/**"
       - "scripts/check-packaging.mjs"
       - "scripts/publish-aur.sh"
+      - "scripts/ci-publish-aur.sh"
       - "docs/INSTALL.md"
       - ".github/workflows/packaging.yml"
   workflow_dispatch:
@@ -44,11 +46,11 @@ jobs:
       - name: Offline consistency
         run: node scripts/check-packaging.mjs --offline
 
-      - name: Shellcheck the AUR publisher
+      - name: Shellcheck the AUR publishers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck
-          shellcheck scripts/publish-aur.sh
+          shellcheck scripts/publish-aur.sh scripts/ci-publish-aur.sh
 
       # `--latest` also fails when the PKGBUILD still pins an older release, so
       # a forgotten post-release bump cannot linger silently.

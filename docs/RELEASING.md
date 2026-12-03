@@ -464,10 +464,72 @@ AGPL-3.0-or-later. Do not tag until the `LICENSE` file, README badge, Cargo
 ## Post-release packaging (AUR)
 
 The AUR PKGBUILD repackages the published AppImage, so it can only be bumped
-after the release and its `SHA256SUMS` exist. This is part of every stable
-release; the packaging workflow runs
-`node scripts/check-packaging.mjs --latest`, which fails while the PKGBUILD still
-pins an older release.
+after the release and its `SHA256SUMS` exist. A stable tag does that
+automatically:
+
+1. **`aur`** (`needs: publish`) runs only for stable `vX.Y.Z` tags.
+   `scripts/ci-publish-aur.sh` downloads the release `SHA256SUMS`, sets
+   `pkgver` and the `Ludex_<ver>_amd64.AppImage` digest (plus the icon digest,
+   which moves with the tag), regenerates `.SRCINFO` with
+   `makepkg --printsrcinfo` in `archlinux:latest` — the same container
+   `packaging.yml` builds in — then commits `upgpkg: ludex-bin <ver>-1` to
+   `ssh://aur@aur.archlinux.org/ludex-bin.git` and pushes without force.
+2. The refreshed `packaging/aur/ludex-bin/{PKGBUILD,.SRCINFO}` are committed
+   back to `main` as `chore(packaging): sync AUR files with vX.Y.Z` (skipped
+   when nothing changed), so `check-packaging --latest` stays green.
+3. An already published version is a no-op (exit 0), so re-running the job is
+   safe. Without the `AUR_SSH_PRIVATE_KEY` secret (a fork, or a manual run) the
+   job skips the publish steps with a notice instead of failing.
+
+Beta, RC and edge tags never reach the AUR: the job is tag-gated, and the
+script refuses any `-beta.`, `-rc.` or `-edge.` tag on its own.
+
+The sync commit is pushed with `GITHUB_TOKEN`. If `main` requires pull requests
+and the Actions app has no bypass, that push is rejected *after* the AUR
+publish: the job fails with `main rejected the sync commit`, and the two files
+must be merged by hand (or the bypass granted) before the next packaging run.
+
+### One-time AUR setup
+
+The key exists; the account side is what remains:
+
+1. `AUR_SSH_PRIVATE_KEY` is a repository secret: ed25519, comment
+   `ludex-ci-aur`, no passphrase. The job writes it to a `0600` temp file and
+   pins `aur.archlinux.org` through `ssh-keyscan`; it is never printed.
+2. Its public half must be registered on the AUR account that owns
+   `ludex-bin` at <https://aur.archlinux.org/> → **My Account → SSH Public
+   Key**:
+
+   ```text
+   ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINVNdEzUM+6GU9KQVQWopBBefBI7YdeO8pf674T3YFSJ ludex-ci-aur
+   ```
+
+   Until then the `aur` job fails after `publish` with
+   `add the public key ... to the AUR account.` The release itself is already
+   public and unaffected; save the key, then re-run the job.
+3. The first successful push creates the package; there is no separate
+   "create package" step. Check
+   <https://aur.archlinux.org/packages/ludex-bin> afterwards.
+
+### Re-running the AUR job
+
+The job is idempotent, so either path is safe:
+
+```sh
+# only the AUR job of the release run that failed
+gh run rerun <run-id> --job aur
+
+# or the whole workflow at the released tag (workflow_dispatch)
+gh workflow run release.yml --ref v0.6.0
+```
+
+The Actions UI offers the same two options: *Re-run failed jobs* for the job,
+*Run workflow* with the tag ref for a dispatch. A dispatch on a branch is a
+no-op — `verify` is tag-gated.
+
+### Manual bump (fallback)
+
+If the automation is unavailable (Actions down, the AUR push needs a human):
 
 1. Set `pkgver` to the new version and `pkgrel=1` in
    `packaging/aur/ludex-bin/PKGBUILD`.
@@ -551,8 +613,9 @@ the streak.
 - [ ] `scripts/release-notes.sh --tag vX.Y.Z --previous vX.Y.Z-1` renders the
       expected body locally (highlights, contributors, no empty section).
 - [ ] Versions are bumped consistently and lockfiles are committed.
-- [ ] The AUR PKGBUILD is left pinning the previous release until the new
-      `SHA256SUMS` exists; bump it in *Post-release packaging (AUR)*, not before.
+- [ ] Nothing bumps the AUR PKGBUILD before the tag: `release.yml`'s `aur` job
+      publishes it after `publish` and syncs the files back to `main` (see
+      *Post-release packaging (AUR)*).
 - [ ] License files/metadata are consistent (AGPL-3.0-or-later from v0.2.0).
 - [ ] `docs/CONTRACT.md` matches the API if routes or payloads changed.
 - [ ] `docs/DEPLOY.md` / `docs/GITOPS.md` are current.
@@ -589,6 +652,11 @@ The `Release` workflow then runs:
    minisign key into `SHA256SUMS.sig`, runs the `latest.json` guard, generates
    the release body with `scripts/release-notes.sh`, uploads the sums and the
    signature, and only then runs `gh release edit --draft=false`.
+5. **`aur`** — `needs: publish`, stable tags only: bumps `ludex-bin` from the
+   published `SHA256SUMS`, pushes `upgpkg: ludex-bin <ver>-1` to the AUR and
+   commits the refreshed packaging files back to `main` (see *Post-release
+   packaging (AUR)*). It is skipped, with a notice, when the
+   `AUR_SSH_PRIVATE_KEY` secret is absent.
 
 No release asset is published if the E2E gate or any platform build fails: the
 draft stays invisible. Delete it before re-tagging
