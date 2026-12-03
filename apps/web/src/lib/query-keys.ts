@@ -54,6 +54,18 @@ export const qk = {
     estimate: (gameId: number) => key("portable-estimate", gameId),
   },
 
+  /** #394: retained `launch-*.log` files of one game, newest first. */
+  launchLogs: {
+    root: ["launch-logs"] as const,
+    forGame: (gameId: number) => key("launch-logs", gameId),
+  },
+
+  /** #394: the tail of one launch log, keyed by its absolute path. */
+  launchLogTail: {
+    root: ["launch-log-tail"] as const,
+    forPath: (path: string) => key("launch-log-tail", path),
+  },
+
   recentGames: {
     root: ["recent-games"] as const,
     byLimit: (limit: number) => key("recent-games", limit),

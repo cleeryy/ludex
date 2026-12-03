@@ -55,6 +55,7 @@ import { MatchMetadataDialog } from "@/components/game/match-metadata";
 import { InstallDialog } from "@/components/game/install-dialog";
 import { RemoteInstallAction } from "@/components/game/remote-install";
 import { InstallFiles } from "@/components/game/install-files";
+import { LaunchLogPanel } from "@/components/game/launch-log";
 import { GameSettingsPanel } from "@/components/game/game-settings";
 import { VersionManager } from "@/components/game/version-manager";
 import { AdoptInstallDialog } from "@/components/game/adopt-install";
@@ -595,6 +596,7 @@ export function GameDetailScreen() {
                 isEditor={isEditor}
               />
             )}
+            {desktop && <LaunchLogPanel gameId={game.id} />}
             <ControllerPanel gameId={game.id} gameTitle={game.title} plain />
           </div>
         );

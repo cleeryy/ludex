@@ -3360,6 +3360,9 @@ interface RemotePlayCleanup {
 | `verify_install` | `{ gameId }` | `VerifyReport` |
 | `repair_install` | `{ gameId }` | `RepairReport` |
 | `open_path` | `{ path }` | `null` |
+| `launch_logs` | `{ gameId }` | `LaunchLogEntry[]` (`{ name, path, size, modified }`), the game's retained `launch-<gameId>-<sessionId>.log` files newest first (#394). Read-only: the folder is `<appDataDir>/logs/`, `ludex.log` and other names stay out of the list |
+| `launch_log_tail` | `{ path, lines? }` | `string`: the last `lines` lines (default 400, capped at 2000), UTF-8 lossy, no trailing newline. `path` must name a `launch-*.log` inside the app data log folder — a bare name is resolved there, anything whose canonical path leaves the folder (traversal, symlink) or is not a launch log is refused with a string error (#394) |
+| `open_launch_log_folder` | `{ gameId }` | `null`; creates `<appDataDir>/logs/` when missing, then reveals it with the opener plugin (#394) |
 | `get_disk_usage` | `{ path }` | `{ totalBytes, freeBytes }` |
 | `list_recent_games` | `{ limit? }` | `InstalledGame[]`, newest launch first (default 8, max 50) |
 | `get_game_playtime` | `{ gameId, days?, sessions? }` | `GamePlaytime` (defaults: 30 days, 10 sessions) |

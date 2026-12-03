@@ -3537,6 +3537,20 @@ export interface LaunchBundleInfo {
 }
 
 /**
+ * One retained launch log of a game (#394). `launch.rs` keeps the five newest
+ * `launch-<gameId>-<sessionId>.log` files, so the list is short.
+ */
+export interface LaunchLogEntry {
+  /** `launch-<gameId>-<sessionId>.log`. */
+  name: string;
+  /** Absolute path inside the app data log folder. */
+  path: string;
+  size: number;
+  /** RFC 3339 UTC. */
+  modified: string;
+}
+
+/**
  * The second consecutive failure with the same profile reverted the game
  * (#298). The options are already written back; this explains what changed.
  */

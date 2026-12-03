@@ -30,6 +30,7 @@ mod install_health;
 mod installer;
 mod launch;
 mod launch_bundle;
+mod launch_log_view;
 mod launch_plan;
 mod launch_recovery;
 mod launchers;
@@ -438,6 +439,9 @@ pub fn run() {
             install_health::update_install_health,
             install_health::dismiss_update_mismatch,
             commands::open_path,
+            crate::launch_log_view::launch_logs,
+            crate::launch_log_view::launch_log_tail,
+            crate::launch_log_view::open_launch_log_folder,
             commands::get_disk_usage,
             commands::installer_plan,
             commands::run_installer,

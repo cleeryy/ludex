@@ -68,6 +68,7 @@ import type {
   LauncherImportReport,
   LauncherPreview,
   LaunchBundleInfo,
+  LaunchLogEntry,
   LaunchOptions,
   LocalSaveRestoreOutcome,
   LaunchRecoveryNotice,
@@ -950,6 +951,30 @@ export const native = {
   async openPath(path: string): Promise<void> {
     if (!isNative()) throw nativeUnavailable();
     await invoke<null>("open_path", { path });
+  },
+
+  /* --------------------------- launch log (#394) -------------------------- */
+
+  /** The game's retained launch logs, newest first; empty when none exist. */
+  async launchLogs(gameId: number): Promise<LaunchLogEntry[]> {
+    if (!isNative()) return [];
+    try {
+      return await invoke<LaunchLogEntry[]>("launch_logs", { gameId });
+    } catch {
+      // A missing log folder is an empty list, not a broken page.
+      return [];
+    }
+  },
+
+  /** The last lines of one launch log (the desktop caps the request at 2000). */
+  async launchLogTail(path: string, lines = 400): Promise<string> {
+    return invoke<string>("launch_log_tail", { path, lines });
+  },
+
+  /** Reveal the launch log folder in the file manager. */
+  async openLaunchLogFolder(gameId: number): Promise<void> {
+    if (!isNative()) throw nativeUnavailable();
+    await invoke<null>("open_launch_log_folder", { gameId });
   },
 
   async getDiskUsage(path: string): Promise<DiskUsage> {
