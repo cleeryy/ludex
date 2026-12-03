@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: cleeryy.Ludex
-PackageVersion: 0.6.0
+PackageVersion: 0.6.1
 PackageLocale: en-US
 Publisher: cleeryy
 PublisherUrl: https://github.com/cleeryy
@@ -18,6 +18,6 @@ Tags:
   - self-hosted
   - drm-free
   - game-manager
-ReleaseNotesUrl: https://github.com/cleeryy/ludex/releases/tag/v0.6.0
+ReleaseNotesUrl: https://github.com/cleeryy/ludex/releases/tag/v0.6.1
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
