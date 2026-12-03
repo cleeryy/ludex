@@ -828,6 +828,10 @@ jobs:
       # since the tag, the release stays valid and this step reports the drift.
       - name: Commit the refreshed AUR files back to main
         if: steps.key.outputs.present == 'true'
+        # Best effort: the AUR package is already published, so a rejected
+        # sync must not turn a successful release red. Branch protection
+        # requires status checks that a GITHUB_TOKEN push cannot satisfy.
+        continue-on-error: true
         env:
           TAG: ${{ github.ref_name }}
         run: |
@@ -842,6 +846,6 @@ jobs:
           git add packaging/aur/ludex-bin/PKGBUILD packaging/aur/ludex-bin/.SRCINFO
           git commit -m "chore(packaging): sync AUR files with $TAG"
           if ! git push origin HEAD:main; then
-            echo "::error::the AUR was updated but main rejected the sync commit (branch protection); merge packaging/aur/ludex-bin by hand."
-            exit 1
+            echo "::warning::the AUR was updated but main rejected the sync commit (branch protection); merge packaging/aur/ludex-bin by hand when convenient."
+            exit 0
           fi

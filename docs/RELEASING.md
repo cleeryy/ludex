@@ -484,10 +484,13 @@ automatically:
 Beta, RC and edge tags never reach the AUR: the job is tag-gated, and the
 script refuses any `-beta.`, `-rc.` or `-edge.` tag on its own.
 
-The sync commit is pushed with `GITHUB_TOKEN`. If `main` requires pull requests
-and the Actions app has no bypass, that push is rejected *after* the AUR
-publish: the job fails with `main rejected the sync commit`, and the two files
-must be merged by hand (or the bypass granted) before the next packaging run.
+The sync commit is pushed with `GITHUB_TOKEN` on a best-effort basis. `main`
+requires status checks that a `GITHUB_TOKEN` push cannot satisfy, so the push is
+usually rejected *after* the AUR publish: the step emits a warning and the
+release stays green. The AUR package is already correct at that point; the two
+files in `packaging/aur/ludex-bin` then lag until they are merged by hand (or
+the Actions app is granted a bypass), and `check-packaging --latest` will flag
+the drift on the next packaging change.
 
 ### One-time AUR setup
 
