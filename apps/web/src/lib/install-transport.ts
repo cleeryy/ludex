@@ -1,5 +1,4 @@
 import type { DownloadPolicy, GameVersion } from "@/lib/types";
-import { t } from "@/lib/i18n";
 
 /**
  * What the install dialog can promise before the first byte (#235).
@@ -13,6 +12,26 @@ import { t } from "@/lib/i18n";
  */
 export type DownloadTransport = "files" | "stream" | "archive" | "automatic" | "unknown";
 
+/** What the install dialog lets the user pin for one install (#235). */
+export type InstallTransportChoice = "automatic" | "stream" | "archive";
+
+/**
+ * Why the Stream choice is unavailable. The order in `streamAvailability`
+ * matters: a setting the user can change comes before a property of the file.
+ */
+export type StreamBlockReason =
+  | "disabled-in-settings"
+  | "server-unsupported"
+  | "not-zip"
+  | "unknown-format";
+
+export interface StreamAvailability {
+  available: boolean;
+  reason: StreamBlockReason | null;
+  /** Normalized container name when the payload names one. */
+  format: string | null;
+}
+
 /** Lower-case container name without the leading dot, or null when absent. */
 export function normalizeArchiveFormat(format: string | null | undefined): string | null {
   const normalized = format?.trim().toLowerCase().replace(/^\./, "");
@@ -20,21 +39,37 @@ export function normalizeArchiveFormat(format: string | null | undefined): strin
 }
 
 /**
- * True when the server can serve this version as a per-entry stream (#226).
+ * Whether the Stream option can be picked for this version, and the one reason
+ * to show when it cannot.
  *
  * Only ZIP archives can stream; 7z/RAR (and a portable installer) always take
  * the archive path. `streamSupported` is authoritative when the server sends
- * it, because the per-entry path also needs a manifest. Turning stream installs
- * off makes the archive path the only one that runs, whatever the format says.
+ * it, because the per-entry path also needs a manifest. A reason the user
+ * cannot fix (the server or the container) wins over the settings switch, so
+ * the dialog never sends someone to Settings for a switch that will not help.
  */
+export function streamAvailability(
+  version: Pick<GameVersion, "archiveFormat" | "streamSupported">,
+  streamInstall = true,
+): StreamAvailability {
+  const format = normalizeArchiveFormat(version.archiveFormat);
+  if (version.streamSupported === false) return { available: false, reason: "server-unsupported", format };
+  if (version.streamSupported !== true && format && format !== "zip") {
+    return { available: false, reason: "not-zip", format };
+  }
+  if (version.streamSupported !== true && !format) {
+    return { available: false, reason: "unknown-format", format };
+  }
+  if (!streamInstall) return { available: false, reason: "disabled-in-settings", format };
+  return { available: true, reason: null, format };
+}
+
+/** True when the server can serve this version as a per-entry stream (#226). */
 export function canStream(
   version: Pick<GameVersion, "archiveFormat" | "streamSupported">,
   streamInstall = true,
 ): boolean {
-  if (!streamInstall) return false;
-  if (version.streamSupported === true) return true;
-  if (version.streamSupported === false) return false;
-  return normalizeArchiveFormat(version.archiveFormat) === "zip";
+  return streamAvailability(version, streamInstall).available;
 }
 
 /** The payload says nothing about its format: the dialog must not guess. */
@@ -71,28 +106,28 @@ export function resolveDownloadTransport(
   return "automatic";
 }
 
-/** The honest preflight line the install dialog shows (#226/#235). */
-export function preflightCopy(
-  transport: DownloadTransport,
-  context: { stagingOnInstall: boolean; sameVolume: boolean },
-): string {
-  switch (transport) {
-    case "files":
-      return t("Verified files from the server, one by one. No archive lands on this device.");
-    case "automatic":
-      return t("Automatic: files from the server when its extracted cache is ready, otherwise a streamed ZIP, otherwise the archive.");
-    case "stream":
-      return t("Streaming entries, no archive kept");
-    case "archive":
-      if (context.stagingOnInstall) {
-        return t("Download the archive, then extract. It is staged on the install drive and deleted afterwards unless you keep archives.");
-      }
-      return context.sameVolume
-        ? t("Download the archive, then extract. Peak usage is roughly twice the archive size.")
-        : t("Download the archive, then extract. The archive is stored on another volume, then unpacked into the install location.");
-    default:
-      return context.stagingOnInstall
-        ? t("Checked when the download starts. If it downloads an archive, it is staged on the install drive.")
-        : t("Checked when the download starts");
-  }
+/**
+ * The per-install `stream` flag the desktop takes: `true` forces the stream,
+ * `false` forces the archive, `undefined` follows `downloadPolicy`.
+ */
+export function transportOverride(choice: InstallTransportChoice): boolean | undefined {
+  if (choice === "stream") return true;
+  if (choice === "archive") return false;
+  return undefined;
+}
+
+/**
+ * What the chosen option will actually do. `automatic` follows the settings; a
+ * pinned stream still falls back to the archive when it is unavailable, so the
+ * dialog never promises a transport the desktop would refuse.
+ */
+export function transportForChoice(
+  choice: InstallTransportChoice,
+  version: Pick<GameVersion, "archiveFormat" | "streamSupported">,
+  policy: DownloadPolicy = "automatic",
+  streamInstall = true,
+): DownloadTransport {
+  if (choice === "archive") return "archive";
+  if (choice === "stream") return canStream(version, streamInstall) ? "stream" : "archive";
+  return resolveDownloadTransport(version, policy, streamInstall);
 }

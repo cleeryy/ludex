@@ -40,6 +40,19 @@ All notable changes to Ludex are documented here. The format is based on
   `AUR_SSH_PRIVATE_KEY` is absent, and it fails with the public key to register
   until the owner adds it to their AUR account.
 
+### Fixed
+
+- Cloud saves on the desktop: every sign-in now persists the session in the
+  native settings (`persist_session`), the sync reads the active profile's
+  secret first, and a rejected session becomes an explicit "sign in again"
+  state instead of a retried 401. Signing out clears the native session and the
+  queued uploads, so nothing keeps uploading after logout.
+- Update center on Arch/CachyOS: a package-owned binary is upgraded through the
+  package manager, even when it is an AppImage. The AUR `ludex-bin` install now
+  shows `sudo pacman -Syu ludex-bin` (or `yay`/`paru`) instead of an in-app
+  replace that fails as root; a non-writable `/opt`/`/usr` install with no
+  package owner keeps the verified binary and shows the `sudo install` command.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added

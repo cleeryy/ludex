@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, setApiBase, tokenStore, UNAUTHORIZED_EVENT } from "@/lib/api";
 import { ApiError } from "@/lib/http";
 import { isNative, native } from "@/lib/native";
+import { qk } from "@/lib/query-keys";
 import { bootstrapBrowserServer } from "@/lib/servers";
 import type { AuthResult, SetupStatus, User } from "@/lib/types";
 import { applyAccountLocale, applyServerDefaultLocale, chooseAccountLocale, t } from "@/lib/i18n";
@@ -61,6 +63,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [nativeFirstRun, setNativeFirstRun] = useState(false);
   const [holdLogin, setHoldLogin] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const queryClient = useQueryClient();
 
   const retryBoot = useCallback(() => {
     setBootError(null);
@@ -168,13 +171,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
+  /**
+   * Desktop: mirror a completed sign-in into the native session.
+   *
+   * The webview keeps its own token store for API requests, but the native
+   * cloud-save sync reads the active profile secret. Without this call a
+   * re-login left the desktop copy on the old JWT and automatic backup answered
+   * 401 while the page still worked.
+   */
+  const persistNativeSession = useCallback(async (serverUrl: string, nextToken: string) => {
+    if (!isNative() || !serverUrl) return;
+    try {
+      await native.persistSession(serverUrl, nextToken);
+    } catch {
+      // The webview session still works; the cloud saves panel asks for a new
+      // sign-in instead of retrying with the stale desktop copy.
+    }
+  }, []);
+
+  /** Desktop: persist a fresh token against the server the shell is on. */
+  const persistNativeToken = useCallback(async (nextToken: string) => {
+    if (!isNative()) return;
+    try {
+      const current = await native.getSettings();
+      if (current?.serverUrl) await native.persistSession(current.serverUrl, nextToken);
+    } catch {
+      // Same as above: the page keeps working for this run.
+    }
+  }, []);
+
   const signIn = useCallback(
     async (username: string, password: string) => {
       const result = await api.login({ username, password });
       adoptAuthResult(result);
+      if (result.token) await persistNativeToken(result.token);
       return result;
     },
-    [adoptAuthResult],
+    [adoptAuthResult, persistNativeToken],
   );
 
   const completeMfaSignIn = useCallback(
@@ -183,17 +216,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!adoptAuthResult(result)) {
         throw new Error(t("The sign-in challenge was not accepted. Start again."));
       }
-      const issuedToken = result.token;
-      if (isNative() && issuedToken) {
-        try {
-          const current = await native.getSettings();
-          if (current) await native.saveSettings({ ...current, token: issuedToken });
-        } catch {
-          // The session still works for this run.
-        }
-      }
+      if (result.token) await persistNativeToken(result.token);
     },
-    [adoptAuthResult],
+    [adoptAuthResult, persistNativeToken],
   );
 
   const acceptInvitation = useCallback(
@@ -202,8 +227,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!adoptAuthResult(result)) {
         throw new Error(t("The invitation was not accepted."));
       }
+      if (result.token) await persistNativeToken(result.token);
     },
-    [adoptAuthResult],
+    [adoptAuthResult, persistNativeToken],
   );
 
   const signInWithOidc = useCallback(
@@ -215,17 +241,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Desktop SSO (#157): the exchanged session must reach the active server
       // profile (its token goes to the OS keychain or the local secret store), so
       // signing in on the login screen survives a restart.
-      const issuedToken = result.token;
-      if (isNative() && issuedToken) {
-        try {
-          const current = await native.getSettings();
-          if (current) await native.saveSettings({ ...current, token: issuedToken });
-        } catch {
-          // The session still works for this run; the next save persists it.
-        }
-      }
+      if (result.token) await persistNativeToken(result.token);
     },
-    [adoptAuthResult],
+    [adoptAuthResult, persistNativeToken],
   );
 
   const completeSetup = useCallback(
@@ -252,15 +270,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tokenStore.clear();
     setToken(null);
     setUser(null);
+    // Desktop: the native session is a second copy of the same token. Leaving
+    // it behind kept automatic backup uploading after sign-out. The profile row
+    // (URL, label, username) survives, so the next sign-in targets the same
+    // server, and the queued uploads are cleared with it.
+    if (isNative()) {
+      try {
+        await native.clearSession();
+      } catch {
+        // The local sign-out still proceeds; the sync will report the stale
+        // session instead of uploading silently.
+      }
+      // A signed-out desktop must not render the previous account's save state
+      // from the query cache before it refetches.
+      queryClient.removeQueries({ queryKey: qk.cloudSaveStatus.root });
+      queryClient.removeQueries({ queryKey: qk.saves.root });
+      queryClient.removeQueries({ queryKey: qk.saveRestorePoints.root });
+    }
     // #188: the next visitor on this device must not inherit the account
     // language; the server/browser default applies again.
     await applyAccountLocale(null);
-  }, []);
+  }, [queryClient]);
 
   const adoptSession = useCallback(async ({ serverUrl, token: nextToken, user: nextUser }: { serverUrl: string; token: string; user?: User }) => {
     setApiBase(serverUrl);
     tokenStore.set(nextToken);
     setToken(nextToken);
+    // Desktop: the native sync engine reads its own copy of the session; a
+    // sign-in that only reached the webview store left it on the old token.
+    await persistNativeSession(serverUrl, nextToken);
     if (nextUser) {
       setUser(nextUser);
       await applyAccountLocale(nextUser.locale);
@@ -272,7 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNativeFirstRun(false);
     setSetup((current) => ({ needsSetup: false, serverName: current?.serverName ?? "Ludex", version: current?.version ?? "0.2.0" }));
     setReady(true);
-  }, []);
+  }, [persistNativeSession]);
 
   const refreshUser = useCallback(async () => {
     const me = await api.me();

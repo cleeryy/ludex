@@ -200,6 +200,10 @@ pub struct LocalSettings {
     /// Remote server URL, or the embedded server URL in local mode.
     pub server_url: String,
     /// JWT for the remote server or the auto-provisioned local admin.
+    ///
+    /// The desktop session is written by `persist_session` (the webview's
+    /// sign-in) and by the embedded server commands; the cloud-save engine
+    /// prefers the active profile secret and falls back to this copy.
     pub token: Option<String>,
     /// Folder scanned by the embedded server in local mode.
     pub games_dir: Option<String>,

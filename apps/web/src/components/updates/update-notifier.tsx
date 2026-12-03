@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Download, RotateCcw } from "lucide-react";
 import { formatBytes, formatDate, formatSpeed } from "@/lib/format";
 import { t } from "@/lib/i18n";
@@ -14,6 +14,7 @@ import {
   shouldSendOsNotification,
   shouldShowBadge,
   shouldShowUpdateNotice,
+  updateAffordance,
   type UpdateNoticeRecord,
 } from "@/lib/updates";
 import { useUpdater } from "@/components/updates/update-provider";
@@ -63,6 +64,7 @@ export function UpdateNotifier() {
     remindLater,
   } = useUpdater();
   const location = useLocation();
+  const navigate = useNavigate();
   const { push } = useToast();
   const promptPreference = useUpdatePrompt();
   const noticePreference = useUpdateNotifications();
@@ -77,6 +79,10 @@ export function UpdateNotifier() {
 
   const available = status?.available ?? null;
   const version = available?.version ?? "";
+  // #312: a package-managed or system-owned install cannot update itself, so
+  // the prompt points at the update center's command block instead of offering
+  // a download that would fail on a root-owned file.
+  const needsCommand = updateAffordance(status) === "command";
   const at = location.pathname;
   const onCenter = at.startsWith("/updates");
   // #267: the Console shell has its own notice surface; no desktop update
@@ -357,14 +363,27 @@ export function UpdateNotifier() {
               <Button variant="ghost" onClick={() => void doSkip()} disabled={installing}>
                 {t("Skip this version")}
               </Button>
-              <Button
-                variant="primary"
-                loading={installing}
-                icon={<Download className="size-4" />}
-                onClick={() => void install()}
-              >
-                {error ? t("Try again") : t("Update now")}
-              </Button>
+              {needsCommand ? (
+                <Button
+                  variant="primary"
+                  icon={<ArrowRight className="size-4" />}
+                  onClick={() => {
+                    setOpen(false);
+                    navigate("/updates");
+                  }}
+                >
+                  {t("Open update center")}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  loading={installing}
+                  icon={<Download className="size-4" />}
+                  onClick={() => void install()}
+                >
+                  {error ? t("Try again") : t("Update now")}
+                </Button>
+              )}
             </>
           )
         }

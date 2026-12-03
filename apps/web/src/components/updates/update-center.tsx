@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Check,
   CircleAlert,
+  Copy,
   Download,
   RefreshCw,
   RotateCcw,
@@ -18,12 +19,17 @@ import {
   isVersionSkipped,
   RELEASES_URL,
   type UpdateChannel,
+  type UpdateCommand,
+  updateAffordance,
+  updateCommand,
 } from "@/lib/updates";
 import { useUpdater } from "@/components/updates/update-provider";
 import { ExternalAnchor, ReleaseNotes } from "@/components/updates/parts";
 import { Badge, Button, Progress, Segmented, Skeleton } from "@/components/ui/controls";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { qk } from "@/lib/query-keys";
+import type { UpdateInstall } from "@/lib/types";
+import { useToast } from "@/state/toasts";
 
 /**
  * Update center (#163).
@@ -71,6 +77,9 @@ function DesktopUpdateCenter() {
   const available = status?.available ?? null;
   const skipped = isVersionSkipped(available?.version, status?.skippedVersion);
   const configured = status?.configured ?? true;
+  // #312: a package-managed or system-owned install gets the exact command
+  // instead of a button that would only fail on a root-owned file.
+  const command = updateAffordance(status) === "command" ? updateCommand(status?.install) : null;
 
   const chooseChannel = (next: UpdateChannel) => {
     if (!status || next === status.channel) return;
@@ -223,28 +232,52 @@ function DesktopUpdateCenter() {
               <ReleaseNotes notes={available.notes} version={available.version} className="mt-4" />
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center gap-2.5">
-              <Button
-                variant="primary"
-                loading={installing}
-                icon={<Download className="size-4" />}
-                onClick={() => void install()}
-              >
-                {installed ? t("Install again") : t("Update now")}
-              </Button>
-              <Button variant="ghost" onClick={remindLater}>
-                {t("Remind me later")}
-              </Button>
-              {!skipped && (
-                <Button variant="ghost" onClick={() => void skip(available.version)}>
-                  {t("Skip this version")}
-                </Button>
+            <div className="mt-8 flex flex-col gap-4">
+              {command ? (
+                <InstallCommandBlock
+                  install={status.install}
+                  command={command}
+                  releaseUrl={available.releaseUrl}
+                />
+              ) : (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button
+                    variant="primary"
+                    loading={installing}
+                    icon={<Download className="size-4" />}
+                    onClick={() => void install()}
+                  >
+                    {installed ? t("Install again") : t("Update now")}
+                  </Button>
+                  <Button variant="ghost" onClick={remindLater}>
+                    {t("Remind me later")}
+                  </Button>
+                  {!skipped && (
+                    <Button variant="ghost" onClick={() => void skip(available.version)}>
+                      {t("Skip this version")}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {command && (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <Button variant="ghost" size="sm" onClick={remindLater}>
+                    {t("Remind me later")}
+                  </Button>
+                  {!skipped && (
+                    <Button variant="ghost" size="sm" onClick={() => void skip(available.version)}>
+                      {t("Skip this version")}
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
-            <p className="mt-2.5 flex items-center gap-1.5 text-meta text-ink-3">
-              <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
-              {t("Every release is signature-checked before it replaces Ludex. Game files and saves are never touched.")}
-            </p>
+            {!command && (
+              <p className="mt-2.5 flex items-center gap-1.5 text-meta text-ink-3">
+                <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                {t("Every release is signature-checked before it replaces Ludex. Game files and saves are never touched.")}
+              </p>
+            )}
 
             {installing && (
               <div className="mt-6 border border-line bg-surface/60 p-4">
@@ -395,6 +428,74 @@ function DesktopUpdateCenter() {
           void setChannel(next);
         }}
       />
+    </div>
+  );
+}
+
+/**
+ * Package-managed and system-owned installs (#312).
+ *
+ * The file belongs to `pacman`/`dpkg`/`rpm` or to the system, so the one-click
+ * update would download a signed binary and then fail with `Permission denied`.
+ * This block names what owns the install and the command that updates it (the
+ * exact package-manager command, or `sudo install -m755` for a system file), so
+ * the center never offers an action that cannot work.
+ */
+function InstallCommandBlock({
+  install,
+  command,
+  releaseUrl,
+}: {
+  install: UpdateInstall;
+  command: UpdateCommand;
+  releaseUrl: string;
+}) {
+  const { push } = useToast();
+  const system = install.kind === "system";
+
+  return (
+    <div className="border border-line-2 bg-surface/60 p-5">
+      <p className="break-all font-mono text-label text-ink-2">{command.managedBy}</p>
+      <p className="measure mt-3 text-body leading-relaxed text-ink-2">
+        {system
+          ? t("Ludex is installed as a system file ({target}) and no package manages it, so it cannot replace itself. Download the release, then install it with:", {
+              target: install.target ?? "",
+            })
+          : t("Ludex cannot replace a package-managed install itself, so the update has to go through the package manager. Run:")}
+      </p>
+      <div className="mt-3 flex flex-wrap items-start gap-2 border border-line bg-surface-2/50 p-3">
+        <code className="min-w-0 flex-1 break-all font-mono text-label leading-relaxed text-ink">
+          {command.command}
+        </code>
+        <Button
+          variant="default"
+          size="sm"
+          icon={<Copy className="size-3.5" />}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(command.command)
+              .then(() => push({ title: t("Command copied"), tone: "success" }))
+              .catch(() => push({ title: t("Could not copy the command"), tone: "danger" }));
+          }}
+        >
+          {t("Copy")}
+        </Button>
+      </div>
+      {command.alternates.length > 0 && (
+        <p className="mt-2 break-all text-meta leading-relaxed text-ink-3">
+          {t("From the AUR:")} <code className="font-mono">{command.alternates.join(" · ")}</code>
+        </p>
+      )}
+      {system && (
+        <ExternalAnchor href={releaseUrl} className="mt-2 text-meta">
+          {t("Release page")}
+          <ArrowUpRight className="size-3.5" aria-hidden="true" />
+        </ExternalAnchor>
+      )}
+      <p className="mt-3 flex items-center gap-1.5 text-meta text-ink-3">
+        <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+        {t("Game files and saves are never part of an app update.")}
+      </p>
     </div>
   );
 }

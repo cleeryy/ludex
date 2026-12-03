@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { UpdateStatus } from "@/lib/types";
+import type { UpdateInstall, UpdateStatus } from "@/lib/types";
 import {
   channelNeedsConfirmation,
   clearUpdateNotice,
   edgeBuildNumber,
+  isPackageInstall,
   isPrerelease,
   isVersionSkipped,
   markUpdateNoticeLater,
   markUpdateNoticeShown,
+  needsPackageCommand,
   readUpdateNotice,
   releaseNoteBlocks,
   releaseUrl,
@@ -18,6 +20,8 @@ import {
   shouldShowUpdateNotice,
   stripInlineMarkdown,
   UPDATE_NOTICE_STORAGE_KEY,
+  updateAffordance,
+  updateCommand,
 } from "@/lib/updates";
 
 function status(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
@@ -30,6 +34,14 @@ function status(overrides: Partial<UpdateStatus> = {}): UpdateStatus {
     skippedVersion: null,
     notify: false,
     available: null,
+    install: {
+      kind: "portable",
+      package: null,
+      target: "/home/x/.local/bin/ludex",
+      owner: null,
+      command: null,
+      alternateCommands: [],
+    },
     message: null,
     ...overrides,
   };
@@ -126,6 +138,94 @@ describe("skip and notification decisions", () => {
     expect(
       shouldPrompt({ ...base, status: status({ available: update, notify: false }) }),
     ).toBe(false);
+  });
+});
+
+describe("install affordance (#312)", () => {
+  const install = (overrides: Partial<UpdateInstall> = {}): UpdateInstall => ({
+    kind: "portable",
+    package: null,
+    target: "/home/x/.local/bin/ludex",
+    owner: null,
+    command: null,
+    alternateCommands: [],
+    ...overrides,
+  });
+
+  it("keeps the one-click button for portable, AppImage and bundled installs", () => {
+    expect(updateAffordance(status({ install: install() }))).toBe("button");
+    expect(
+      updateAffordance(
+        status({ install: install({ kind: "appimage", target: "/opt/ludex/ludex.AppImage" }) }),
+      ),
+    ).toBe("button");
+    expect(updateAffordance(status({ install: install({ kind: "bundled" }) }))).toBe("button");
+    // A status without an install kind keeps the old path.
+    expect(updateAffordance(null)).toBe("button");
+    expect(updateAffordance({} as Pick<UpdateStatus, "install">)).toBe("button");
+    // Only package-managed and system-owned installs need a command.
+    expect(isPackageInstall("pacman")).toBe(true);
+    expect(isPackageInstall("portable")).toBe(false);
+    expect(needsPackageCommand("system")).toBe(true);
+    expect(needsPackageCommand("dpkg")).toBe(true);
+    expect(needsPackageCommand("appimage")).toBe(false);
+  });
+
+  it("swaps the button for the pacman command block", () => {
+    const pacman = install({
+      kind: "pacman",
+      package: "ludex-bin",
+      target: "/opt/ludex/ludex",
+      command: "sudo pacman -Syu ludex-bin",
+      alternateCommands: ["yay -Syu ludex-bin", "paru -Syu ludex-bin"],
+    });
+    expect(updateAffordance(status({ install: pacman }))).toBe("command");
+    const block = updateCommand(pacman);
+    expect(block).not.toBeNull();
+    expect(block?.managedBy).toBe("pacman ludex-bin");
+    expect(block?.command).toBe("sudo pacman -Syu ludex-bin");
+    expect(block?.alternates).toEqual(["yay -Syu ludex-bin", "paru -Syu ludex-bin"]);
+    // dpkg and rpm take the same path, with their own command.
+    expect(
+      updateAffordance(
+        status({
+          install: install({
+            kind: "dpkg",
+            package: "ludex",
+            command: "sudo apt install --only-upgrade ludex",
+          }),
+        }),
+      ),
+    ).toBe("command");
+    expect(
+      updateCommand(
+        install({ kind: "rpm", package: "ludex", command: "sudo dnf upgrade ludex" }),
+      )?.command,
+    ).toBe("sudo dnf upgrade ludex");
+    // No command, no block: the caller falls back instead of showing a button.
+    expect(updateCommand(install({ kind: "pacman", package: "ludex-bin" }))).toBeNull();
+    expect(updateCommand(install())).toBeNull();
+    expect(updateCommand(null)).toBeNull();
+  });
+
+  it("swaps the button for the system-install command", () => {
+    const system = install({
+      kind: "system",
+      target: "/opt/ludex/ludex",
+      owner: "root:root (mode 0755)",
+      command:
+        "sudo install -m755 '/home/x/.local/share/cloud.cleeryy.ludex/updates/ludex-0.6.0' '/opt/ludex/ludex'",
+    });
+    expect(updateAffordance(status({ install: system }))).toBe("command");
+    const block = updateCommand(system);
+    expect(block?.command).toContain("sudo install -m755");
+    expect(block?.command).toContain("/opt/ludex/ludex");
+    expect(block?.managedBy).toContain("root:root");
+    expect(block?.alternates).toEqual([]);
+    // Without a version-specific command the target still shapes the fallback.
+    expect(updateCommand(install({ kind: "system" }))?.command).toBe(
+      "sudo install -m755 <downloaded ludex> /home/x/.local/bin/ludex",
+    );
   });
 });
 

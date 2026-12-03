@@ -2719,7 +2719,18 @@ interface UpdateStatus {
                publishedAt: string | null; releaseUrl: string; // (#163)
                isPrerelease: boolean; build: number | null;
                sizeBytes: number | null } | null; // release artifact size (#213)
+  install: UpdateInstall;           // #312: how this copy is installed
   message: string | null;
+}
+
+/** How the running desktop install is managed, detected at update time (#312). */
+interface UpdateInstall {
+  kind: "appimage" | "dpkg" | "rpm" | "pacman" | "system" | "portable" | "bundled";
+  package: string | null;           // owning package (dpkg/rpm/pacman)
+  target: string | null;            // file an update has to replace
+  owner: string | null;             // "user:group (mode)", when readable
+  command: string | null;           // package-manager command (dpkg/rpm/pacman)
+  alternateCommands: string[];      // AUR helper forms of a pacman package
 }
 
 /** Installed-binary self-check (#186). */
@@ -2828,6 +2839,9 @@ type CloudSaveStrategy = "remote" | "keep_local";
 
 interface CloudSaveStatus {
   gameId: number; serverConfigured: boolean;
+  /** The server rejected the saved session (or none is stored): offer one
+   *  sign-in, never retry. Also emitted as `cloud-save://auth-required`. */
+  authRequired: boolean;
   /** `identity` is game + root kind + relative path, never an absolute path
    *  (#294). `availability` is `present`, `translated`, `pending_mapping`,
    *  `other_platform` or `missing`; a root that only exists on the other OS is
@@ -3352,9 +3366,9 @@ interface RemotePlayCleanup {
 | `check_game_updates` | — | `GameUpdate[]`; per-game failures are skipped |
 | `update_game` | `{ gameId }` | `InstallJob`; installs the newest server version, keeps the previous install until the new files are in place |
 | `check_for_updates` | `{ manual? }` | `UpdateStatus`; manual checks bypass the 24 h throttle. A skipped version keeps `available` but sets `notify: false` (#163) |
-| `install_update` | — | `UpdateStatus` after download+install; refuses when no signing key is configured. Signature, disk and network failures return a specific message (#163). The install kind (AppImage, dpkg/rpm-owned, portable ELF) is detected at update time and a portable install is replaced atomically; the error names the path, owner and the `sudo install` command when it cannot write (#312) |
+| `install_update` | — | `UpdateStatus` after download+install; refuses when no signing key is configured. Signature, disk and network failures return a specific message (#163). The install kind (AppImage, dpkg/rpm/pacman-owned, system-owned, portable ELF) is detected at update time and `UpdateStatus.install` tells the UI which action it may offer. A portable install is replaced atomically; a pacman-owned one is refused before the download; a system-owned one downloads, verifies and keeps the binary, then returns the exact `sudo install -m755` command without touching the file (#312) |
 | `restart_app` | — | `null` (restarts Ludex; Linux/macOS after an update) |
-| `update_status` | — | `UpdateStatus` without a network check: current version, channel, endpoint, skipped version, last check (#163) |
+| `update_status` | — | `UpdateStatus` without a network check: current version, channel, endpoint, skipped version, last check, and `install` (kind, package, target, owner, command, alternateCommands) (#163, #312) |
 | `set_update_channel` | `{ channel }` | Persists `updateChannel` then re-checks on it; unknown values are rejected (#163) |
 | `set_update_skip` | `{ version }` | Persists `skippedUpdateVersion` (`null` clears it) and returns the status without a network check. Silences prompts/badges only; clearing it also forgets `notifiedUpdateVersion` (#163, #213) |
 | `notify_update_available` | `{ version, title, body, kind? }` | `boolean`; raises one OS notification (Windows toast, macOS Notification Center, Linux libnotify) for a new build (`kind` omitted/`"available"`, deduped by `notifiedUpdateVersion`) or a finished install (`"installed"`, one-shot). Refused with `false` when a game or console session runs, when the main window is focused and restored, when the account preference is not `app-and-os`, or when the platform/permission cannot show it. A click focuses Ludex and emits `ui://navigate` with `/updates`. Never starts a check, download or install (#213) |
@@ -3498,6 +3512,8 @@ interface RemotePlayCleanup {
 | `stream_host_pairing_page` | — | `PairingOutcome`; opens `http://127.0.0.1:47990/` in a Ludex window (system browser on failure) with a `browser` mode and the reason. Used when the API has no credentials yet (#291) |
 | `list_servers` | — | `ServerList`; saved servers, active profile and token-storage backend (#24) |
 | `save_server` | `{ id?, label, url, username?, token? }` | `ServerList`; validates and normalises the URL, stores the token in the secret store |
+| `persist_session` | `{ serverUrl, token }` | `LocalSettings`; the single writer for the desktop session. Normalises the URL, creates or updates the matching profile, stores the token under the profile secret and in `settings.token`, and makes that profile active. Called by the web UI after every sign-in so the native cloud-save engine never runs on a stale JWT |
+| `clear_session` | — | `LocalSettings`; the mirror of `persist_session`. Drops `settings.token` and the active profile's secret, keeps the profile row (URL, label, username) so the next sign-in finds the same server, and clears every queued automatic upload so the retry worker cannot send anything after sign-out. Called by the web sign-out in the desktop app |
 | `remove_server` | `{ id }` | `ServerList`; deletes the saved token. When the active profile is removed the first remaining one becomes active |
 | `switch_server` | `{ id }` | `ServerList`; refused while a game runs or an install is active. Swaps the per-profile desktop index |
 | `test_server` | `{ url, token? }` | `ServerTest`; `GET {url}/api/health` with an 8 s timeout. Uses the saved token when omitted |

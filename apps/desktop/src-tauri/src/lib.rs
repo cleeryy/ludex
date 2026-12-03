@@ -599,6 +599,8 @@ pub fn run() {
             stream_host::stream_host_pairing_page,
             commands::list_servers,
             commands::save_server,
+            commands::persist_session,
+            commands::clear_session,
             commands::remove_server,
             commands::switch_server,
             commands::test_server,

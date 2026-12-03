@@ -1,5 +1,5 @@
 import type { UpdateNotificationPreference } from "@/lib/preferences";
-import type { UpdateStatus } from "@/lib/types";
+import type { UpdateInstall, UpdateStatus } from "@/lib/types";
 
 /** Channel followed by the updater. */
 export type UpdateChannel = UpdateStatus["channel"];
@@ -108,6 +108,81 @@ export function shouldPrompt({
 /** Whether the persistent "update available" badge should be visible. */
 export function shouldShowBadge(status: UpdateStatus | null | undefined): boolean {
   return Boolean(status?.available) && status?.notify === true;
+}
+
+/* --------------------------- install kind (#312) -------------------------- */
+
+/** True when a package manager owns the running executable. */
+export function isPackageInstall(kind: string | null | undefined): boolean {
+  return kind === "dpkg" || kind === "rpm" || kind === "pacman";
+}
+
+/**
+ * True when Ludex may not replace the file itself: a package owns it, or it
+ * lives in `/opt`, `/usr` or `/usr/local` and no package manages it.
+ */
+export function needsPackageCommand(kind: string | null | undefined): boolean {
+  return kind === "system" || isPackageInstall(kind);
+}
+
+/** What the update center can offer: a one-click install or a command block. */
+export type UpdateAffordance = "button" | "command";
+
+/**
+ * Choose the update action for an install kind.
+ *
+ * Portable and AppImage installs keep the one-click update (Ludex replaces the
+ * file itself). A package-managed or system-owned install gets the command
+ * block instead: its file is root-owned, so the button would only download an
+ * update it cannot install.
+ */
+export function updateAffordance(
+  status: Pick<UpdateStatus, "install"> | null | undefined,
+): UpdateAffordance {
+  return needsPackageCommand(status?.install?.kind) ? "command" : "button";
+}
+
+/** What owns the install and how to update it. */
+export interface UpdateCommand {
+  /** Who manages the file, e.g. `pacman ludex-bin` or `root:root (mode 0755)`. */
+  managedBy: string;
+  /** Command that updates the install. */
+  command: string;
+  /** AUR helper forms, shown after the package manager command. */
+  alternates: string[];
+}
+
+/**
+ * The command block of a package-managed or system-owned install, or `null`
+ * when Ludex installs the update itself.
+ */
+export function updateCommand(
+  install: UpdateInstall | null | undefined,
+): UpdateCommand | null {
+  if (!install) return null;
+  if (install.kind === "system") {
+    const target = install.target?.trim() ?? "";
+    const command =
+      install.command?.trim() ||
+      (target ? `sudo install -m755 <downloaded ludex> ${target}` : "");
+    if (!command) return null;
+    return {
+      managedBy: install.owner?.trim() || target || "system",
+      command,
+      alternates: [],
+    };
+  }
+  if (isPackageInstall(install.kind)) {
+    const command = install.command?.trim();
+    if (!command) return null;
+    const packageName = install.package?.trim();
+    return {
+      managedBy: packageName ? `${install.kind} ${packageName}` : install.kind,
+      command,
+      alternates: install.alternateCommands ?? [],
+    };
+  }
+  return null;
 }
 
 /* -------------------------- update notices (#213) ------------------------- */

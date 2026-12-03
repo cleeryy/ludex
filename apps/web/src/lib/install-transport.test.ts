@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   canStream,
   normalizeArchiveFormat,
-  preflightCopy,
   resolveDownloadTransport,
+  streamAvailability,
+  transportForChoice,
+  transportOverride,
 } from "./install-transport";
 
 describe("normalizeArchiveFormat", () => {
@@ -85,36 +87,74 @@ describe("resolveDownloadTransport", () => {
   });
 });
 
-const sameVolume = { stagingOnInstall: false, sameVolume: true };
-const staged = { stagingOnInstall: true, sameVolume: false };
-const crossVolume = { stagingOnInstall: false, sameVolume: false };
-
-describe("preflightCopy", () => {
-  it("never promises an archive when files will be used", () => {
-    const copy = preflightCopy("files", crossVolume);
-    expect(copy).toContain("files from the server");
-    expect(copy).toContain("No archive lands on this device");
+describe("streamAvailability", () => {
+  it("allows a ZIP and trusts an explicit server yes", () => {
+    expect(streamAvailability(zip)).toEqual({ available: true, reason: null, format: "zip" });
+    expect(streamAvailability({ streamSupported: true, archiveFormat: "7z" })).toEqual({
+      available: true,
+      reason: null,
+      format: "7z",
+    });
   });
 
-  it("names the resolution order for an unresolved automatic install", () => {
-    const copy = preflightCopy("automatic", sameVolume);
-    expect(copy).toContain("extracted cache");
-    expect(copy).toContain("streamed ZIP");
-    expect(copy).toContain("otherwise the archive");
+  it("names the settings switch for a ZIP, then the server, then the format", () => {
+    expect(streamAvailability(zip, false)).toEqual({
+      available: false,
+      reason: "disabled-in-settings",
+      format: "zip",
+    });
+    expect(streamAvailability({ streamSupported: false, archiveFormat: "zip" })).toEqual({
+      available: false,
+      reason: "server-unsupported",
+      format: "zip",
+    });
+    expect(streamAvailability(sevenZip)).toEqual({
+      available: false,
+      reason: "not-zip",
+      format: "7z",
+    });
+    expect(streamAvailability(noMetadata)).toEqual({
+      available: false,
+      reason: "unknown-format",
+      format: null,
+    });
   });
 
-  it("matches a streamed install", () => {
-    expect(preflightCopy("stream", sameVolume)).toBe("Streaming entries, no archive kept");
+  it("keeps a blocker the user cannot fix ahead of the settings switch", () => {
+    expect(streamAvailability(sevenZip, false).reason).toBe("not-zip");
+    expect(streamAvailability({ streamSupported: false, archiveFormat: "zip" }, false).reason).toBe(
+      "server-unsupported",
+    );
+    expect(streamAvailability({ streamSupported: true, archiveFormat: "7z" }, false).reason).toBe(
+      "disabled-in-settings",
+    );
+  });
+});
+
+describe("transportOverride", () => {
+  it("maps each choice to the per-install flag", () => {
+    expect(transportOverride("automatic")).toBeUndefined();
+    expect(transportOverride("stream")).toBe(true);
+    expect(transportOverride("archive")).toBe(false);
+  });
+});
+
+describe("transportForChoice", () => {
+  it("follows the download settings for automatic", () => {
+    expect(transportForChoice("automatic", zip)).toBe("automatic");
+    expect(transportForChoice("automatic", zip, "classic")).toBe("archive");
+    expect(transportForChoice("automatic", zip, "stream")).toBe("stream");
+    expect(transportForChoice("automatic", sevenZip, "stream")).toBe("archive");
   });
 
-  it("matches the classic archive on the install drive, one volume or two", () => {
-    expect(preflightCopy("archive", staged)).toContain("staged on the install drive");
-    expect(preflightCopy("archive", sameVolume)).toContain("twice the archive size");
-    expect(preflightCopy("archive", crossVolume)).toContain("stored on another volume");
+  it("pins the explicit choices", () => {
+    expect(transportForChoice("stream", zip)).toBe("stream");
+    expect(transportForChoice("archive", zip)).toBe("archive");
   });
 
-  it("stays honest when the payload has no format metadata", () => {
-    expect(preflightCopy("unknown", staged)).toContain("staged on the install drive");
-    expect(preflightCopy("unknown", sameVolume)).toBe("Checked when the download starts");
+  it("never promises a stream the server cannot serve", () => {
+    expect(transportForChoice("stream", sevenZip)).toBe("archive");
+    expect(transportForChoice("stream", zip, "automatic", false)).toBe("archive");
+    expect(transportForChoice("stream", { streamSupported: false, archiveFormat: "zip" })).toBe("archive");
   });
 });

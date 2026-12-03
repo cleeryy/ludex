@@ -70,8 +70,71 @@ pub struct UpdateStatus {
     /// update center can still offer the install.
     pub notify: bool,
     pub available: Option<UpdateInfo>,
+    /// How this copy is installed, so the update center offers an update it
+    /// can actually perform (#312).
+    pub install: InstallInfo,
     /// Human-readable reason when the check could not run.
     pub message: Option<String>,
+}
+
+/// How this copy of Ludex is installed (#312).
+///
+/// A package-managed install carries the exact package-manager command; a
+/// system-owned one carries the target so the update center can show the
+/// `sudo install` command. In both cases Ludex refuses to replace the file and
+/// the web update center hides the one-click button.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallInfo {
+    /// `appimage`, `dpkg`, `rpm`, `pacman`, `system`, `portable` or `bundled`.
+    pub kind: String,
+    /// Package that owns the executable, for a package-managed install.
+    pub package: Option<String>,
+    /// File an update has to replace.
+    pub target: Option<String>,
+    /// `user:group (mode)` of the target, when it can be read.
+    pub owner: Option<String>,
+    /// Exact package-manager command (dpkg/rpm/pacman). The update center
+    /// builds the `sudo install` command of a system install from `target`.
+    pub command: Option<String>,
+    /// Other commands that update it (the AUR helper form of a pacman package).
+    pub alternate_commands: Vec<String>,
+}
+
+impl InstallInfo {
+    /// Describe an install kind as the update center sees it.
+    #[must_use]
+    pub fn from_kind(kind: &InstallKind) -> Self {
+        let mut info = Self {
+            kind: kind.as_str().to_string(),
+            package: None,
+            target: None,
+            owner: None,
+            command: None,
+            alternate_commands: Vec::new(),
+        };
+        match kind {
+            InstallKind::AppImage { image } => {
+                info.target = Some(image.display().to_string());
+            }
+            InstallKind::PackageManaged { owner, exe } => {
+                info.package = Some(owner.package.clone());
+                info.target = Some(exe.display().to_string());
+                info.command = Some(owner.manager.upgrade_command(&owner.package));
+                info.alternate_commands = owner.manager.alternate_commands(&owner.package);
+            }
+            InstallKind::System { target } => {
+                info.target = Some(target.display().to_string());
+                info.owner = install_kind::metadata_label(target)
+                    .map(|(owner, mode)| format!("{owner} (mode {mode})"));
+            }
+            InstallKind::Portable { target } => {
+                info.target = Some(target.display().to_string());
+            }
+            InstallKind::Bundled => {}
+        }
+        info
+    }
 }
 
 /// An available application update.
@@ -386,6 +449,8 @@ fn base_status(app: &AppHandle) -> UpdateStatus {
         .as_ref()
         .map(|settings| settings.update_channel)
         .unwrap_or_default();
+    // #312: the bundle type compiled into this binary is not the install kind.
+    let install = install_kind::detect();
     UpdateStatus {
         configured: !configured_pubkey(app).is_empty(),
         channel,
@@ -399,6 +464,7 @@ fn base_status(app: &AppHandle) -> UpdateStatus {
             .and_then(|settings| settings.skipped_update_version.clone()),
         notify: false,
         available: None,
+        install: InstallInfo::from_kind(&install),
         message: None,
     }
 }
@@ -589,8 +655,22 @@ pub async fn install(app: AppHandle) -> Result<UpdateStatus, String> {
     );
 
     #[cfg(target_os = "linux")]
-    if let InstallKind::Portable { target } = &kind {
-        return install_portable(&app, &status, &version, target).await;
+    match &kind {
+        InstallKind::Portable { target } => {
+            return install_portable(&app, &status, &version, target).await;
+        }
+        InstallKind::System { target } => {
+            return install_system(&app, &status, &version, target).await;
+        }
+        // `pacman` has no plugin install path: the updater compiled into this
+        // binary only ever runs dpkg or rpm. Refuse before a 37 MB download and
+        // name the command the package manager needs (#312).
+        InstallKind::PackageManaged { owner, .. }
+            if owner.manager == install_kind::PackageManager::Pacman =>
+        {
+            return Err(format!("Could not install the update. {}", owner.hint()));
+        }
+        _ => {}
     }
 
     // #186: persist the version before the installer runs. On Windows the
@@ -702,7 +782,14 @@ async fn install_portable(
     version: &str,
     target: &std::path::Path,
 ) -> Result<UpdateStatus, String> {
-    let installed = super::portable::run(app, status, version, target).await?;
+    let installed = super::portable::run(
+        app,
+        status,
+        version,
+        target,
+        super::portable::TargetPolicy::Replace,
+    )
+    .await?;
     let _ = app.emit(
         "update://installed",
         UpdateInstalled {
@@ -728,6 +815,38 @@ async fn install_portable(
         )),
         ..status.clone()
     })
+}
+
+/// System-owned Linux install (#312): download, verify and keep the update,
+/// then refuse to replace the file.
+///
+/// Nothing is renamed; the verified download stays on disk and the returned
+/// error carries the exact `sudo install -m755` command (see
+/// [`super::portable::TargetPermission`]).
+#[cfg(target_os = "linux")]
+async fn install_system(
+    app: &AppHandle,
+    status: &UpdateStatus,
+    version: &str,
+    target: &std::path::Path,
+) -> Result<UpdateStatus, String> {
+    match super::portable::run(
+        app,
+        status,
+        version,
+        target,
+        super::portable::TargetPolicy::Manual,
+    )
+    .await
+    {
+        Err(message) => Err(message),
+        // `Manual` never replaces, so this is unreachable: refuse rather than
+        // claim an install that did not happen.
+        Ok(_) => Err(format!(
+            "Could not install the update. {} is system-owned; download the release and install it with `sudo install -m755`.",
+            target.display()
+        )),
+    }
 }
 
 /// Restart Ludex after an update (Linux/macOS).
@@ -932,6 +1051,71 @@ mod tests {
             Some("0.3.2-edge.180"),
             Some("0.3.2-edge.179")
         ));
+    }
+
+    #[test]
+    fn install_info_names_the_package_and_its_command() {
+        let pacman = InstallInfo::from_kind(&InstallKind::PackageManaged {
+            owner: install_kind::PackageOwner {
+                manager: install_kind::PackageManager::Pacman,
+                package: "ludex-bin".to_string(),
+            },
+            exe: std::path::PathBuf::from("/opt/ludex/ludex"),
+        });
+        assert_eq!(pacman.kind, "pacman");
+        assert_eq!(pacman.package.as_deref(), Some("ludex-bin"));
+        assert_eq!(pacman.target.as_deref(), Some("/opt/ludex/ludex"));
+        assert_eq!(
+            pacman.command.as_deref(),
+            Some("sudo pacman -Syu ludex-bin")
+        );
+        assert_eq!(
+            pacman.alternate_commands,
+            vec!["yay -Syu ludex-bin", "paru -Syu ludex-bin"]
+        );
+        // dpkg keeps its own command and has no AUR helper form.
+        let dpkg = InstallInfo::from_kind(&InstallKind::PackageManaged {
+            owner: install_kind::PackageOwner {
+                manager: install_kind::PackageManager::Dpkg,
+                package: "ludex".to_string(),
+            },
+            exe: std::path::PathBuf::from("/usr/bin/ludex"),
+        });
+        assert_eq!(
+            dpkg.command.as_deref(),
+            Some("sudo apt install --only-upgrade ludex")
+        );
+        assert!(dpkg.alternate_commands.is_empty());
+        // A portable install never carries a command: Ludex does it itself.
+        let portable = InstallInfo::from_kind(&InstallKind::Portable {
+            target: std::path::PathBuf::from("/home/x/.local/bin/ludex"),
+        });
+        assert_eq!(portable.kind, "portable");
+        assert!(portable.command.is_none());
+        assert!(portable.alternate_commands.is_empty());
+        assert_eq!(
+            InstallInfo::from_kind(&InstallKind::Bundled).kind,
+            "bundled"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_system_install_exposes_the_target_for_the_sudo_command() {
+        let info = InstallInfo::from_kind(&InstallKind::System {
+            target: std::path::PathBuf::from("/opt/ludex/ludex"),
+        });
+        assert_eq!(info.kind, "system");
+        assert_eq!(info.target.as_deref(), Some("/opt/ludex/ludex"));
+        // The web builds the copyable command from the target: the update is
+        // downloaded from the release page, then installed with `sudo install`.
+        assert!(info.command.is_none());
+        assert!(info.alternate_commands.is_empty());
+        // A portable install never carries a command either.
+        let portable = InstallInfo::from_kind(&InstallKind::Portable {
+            target: std::path::PathBuf::from("/home/x/.local/bin/ludex"),
+        });
+        assert!(portable.command.is_none());
     }
 
     #[test]

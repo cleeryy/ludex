@@ -131,6 +131,12 @@ export const cloudSaves = {
     return native.onCloudSaveDetected(handler);
   },
 
+  /** The saved session was rejected: ask for one new sign-in, never retry. */
+  async onAuthRequired(handler: (gameId: number) => void): Promise<() => void> {
+    if (!isNative()) return () => {};
+    return native.onCloudSaveAuthRequired(handler);
+  },
+
   /** Re-run detection for one game; resolves when the mapping is persisted. */
   async detect(gameId: number): Promise<void> {
     if (!isNative()) return;

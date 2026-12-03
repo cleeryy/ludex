@@ -34,6 +34,7 @@ use crate::bridge::save_conflict::{
 };
 use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
@@ -43,7 +44,9 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use crate::db::{self, CloudSavePrefs, SavePathRecord};
+use crate::profiles;
 use crate::saves::identity::{self, Layout, MappingPlan, SaveIdentity, SaveRoots};
+use crate::secrets::SecretStore;
 use crate::settings::LocalSettings;
 use crate::state::AppState;
 use crate::util::{now_rfc3339, short_id};
@@ -296,6 +299,9 @@ pub struct CloudSaveStatus {
     pub game_id: i64,
     /// A server URL and token are configured.
     pub server_configured: bool,
+    /// The server rejected the saved session (or no session is stored). The
+    /// panel offers one action — sign in again — and the retry queue is empty.
+    pub auth_required: bool,
     pub paths: Vec<CloudSavePath>,
     /// Guessed folders and their automatic decision (#180).
     pub candidates: Vec<CloudSaveCandidate>,
@@ -1241,37 +1247,164 @@ pub fn retry_delay(attempts: i64) -> Option<i64> {
 
 /* ------------------------------------------------------------- HTTP client */
 
+/// Where the bearer token came from. Logged at sync start (never the token), so
+/// a stale desktop session is debuggable from the log alone.
+pub const TOKEN_SOURCE_PROFILE: &str = "profile-secret";
+pub const TOKEN_SOURCE_SETTINGS: &str = "settings-token";
+
+/// A failed saves request. `auth_required` is a state, not a message: the panel
+/// offers "Sign in again" instead of a retry, and the retry queue stops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncError {
+    pub message: String,
+    pub auth_required: bool,
+}
+
+impl SyncError {
+    fn other(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            auth_required: false,
+        }
+    }
+
+    fn auth(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            auth_required: true,
+        }
+    }
+}
+
+impl From<String> for SyncError {
+    fn from(message: String) -> Self {
+        Self::other(message)
+    }
+}
+
+impl From<&str> for SyncError {
+    fn from(message: &str) -> Self {
+        Self::other(message)
+    }
+}
+
+impl std::fmt::Display for SyncError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
 struct ClientContext {
     base: String,
     token: String,
+    /// [`TOKEN_SOURCE_PROFILE`] or [`TOKEN_SOURCE_SETTINGS`], never the token.
+    token_source: &'static str,
 }
 
-fn client_context(settings: &LocalSettings) -> Result<ClientContext, String> {
+impl std::fmt::Debug for ClientContext {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never print the bearer token, not even through a debug assertion.
+        formatter
+            .debug_struct("ClientContext")
+            .field("base", &self.base)
+            .field("token", &"<redacted>")
+            .field("token_source", &self.token_source)
+            .finish()
+    }
+}
+
+/// Resolve the session for a sync.
+///
+/// Precedence: the **active profile secret** first (the canonical store the
+/// native commands write), then `settings.token` for an older settings file or a
+/// secret store that failed to open. The chosen source is kept for the log.
+fn client_context(app: &AppHandle, settings: &LocalSettings) -> Result<ClientContext, SyncError> {
+    client_context_with(&app.state::<AppState>().secrets, settings)
+}
+
+fn client_context_with(
+    secrets: &SecretStore,
+    settings: &LocalSettings,
+) -> Result<ClientContext, SyncError> {
     let base = settings.server_url.trim().trim_end_matches('/').to_string();
     if base.is_empty() {
-        return Err("Connect Ludex to a server before using cloud saves.".to_string());
+        return Err(SyncError::other(
+            "Connect Ludex to a server before using cloud saves.",
+        ));
     }
-    let token = settings
-        .token
-        .as_deref()
-        .map(str::trim)
-        .filter(|token| !token.is_empty())
-        .ok_or_else(|| "Sign in to the server before using cloud saves.".to_string())?;
+    let profile_token = if settings.active_server_id.trim().is_empty() {
+        None
+    } else {
+        secrets
+            .get(&profiles::secret_key(&settings.active_server_id))
+            .ok()
+            .flatten()
+    };
+    let (token, token_source) = match crate::util::non_empty(profile_token.as_deref()) {
+        Some(token) => (token.to_string(), TOKEN_SOURCE_PROFILE),
+        None => match crate::util::non_empty(settings.token.as_deref()) {
+            Some(token) => (token.to_string(), TOKEN_SOURCE_SETTINGS),
+            // A missing token is a signed-out app, not a rejected session: the
+            // sync stops before any request and says what to do, and the panel
+            // does not claim the server refused anything.
+            None => {
+                return Err(SyncError::other(
+                    "Sign in to the server before using cloud saves.",
+                ))
+            }
+        },
+    };
     Ok(ClientContext {
         base,
-        token: token.to_string(),
+        token,
+        token_source,
     })
 }
 
-fn auth_error(status: reqwest::StatusCode) -> String {
-    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        "The server rejected the saved credentials. Sign in again.".to_string()
-    } else {
-        format!("The server returned {status}.")
+/// What a sync may do with the resolved session, decided **before** any archive
+/// or request.
+///
+/// Only `Ready` may touch the network: a signed-out app has no token to send and
+/// a rejected one would only repeat the same 401.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionGate {
+    Ready,
+    /// No stored token (the user signed out): nothing is sent.
+    SignedOut,
+    /// The server rejected the token: ask for one new sign-in.
+    AuthRequired,
+}
+
+fn session_gate(session: &Result<ClientContext, SyncError>) -> SessionGate {
+    match session {
+        Ok(_) => SessionGate::Ready,
+        Err(error) if error.auth_required => SessionGate::AuthRequired,
+        Err(_) => SessionGate::SignedOut,
     }
 }
 
-async fn response_error(response: reqwest::Response) -> String {
+/// Classify a non-success saves response. A `401`/`403` is an auth state even
+/// when the body carries a message (the server says "Authentication required",
+/// not "unauthorized"), so it can never be mistaken for a retryable error.
+fn error_for_status(status: reqwest::StatusCode, detail: &str) -> SyncError {
+    let detail = detail.trim();
+    let message = if detail.is_empty() {
+        if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+            "The server rejected the saved session. Sign in again.".to_string()
+        } else {
+            format!("The server returned {status}.")
+        }
+    } else {
+        format!("The server returned {status}: {detail}")
+    };
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        SyncError::auth(message)
+    } else {
+        SyncError::other(message)
+    }
+}
+
+async fn response_error(response: reqwest::Response) -> SyncError {
     let status = response.status();
     let body = response.text().await.unwrap_or_default();
     let detail = serde_json::from_str::<serde_json::Value>(&body)
@@ -1284,11 +1417,7 @@ async fn response_error(response: reqwest::Response) -> String {
                 .map(str::to_string)
         })
         .unwrap_or_else(|| body.trim().chars().take(200).collect());
-    if detail.is_empty() {
-        auth_error(status)
-    } else {
-        format!("The server returned {status}: {detail}")
-    }
+    error_for_status(status, &detail)
 }
 
 /// Clock offset from a response `Date` header, in the policy convention
@@ -1311,8 +1440,8 @@ async fn fetch_snapshots(
     app: &AppHandle,
     settings: &LocalSettings,
     game_id: i64,
-) -> Result<(Vec<SaveSnapshotSummary>, i64), String> {
-    let context = client_context(settings)?;
+) -> Result<(Vec<SaveSnapshotSummary>, i64), SyncError> {
+    let context = client_context(app, settings)?;
     let http = app.state::<AppState>().http.clone();
     let response = http
         .get(format!("{}/api/games/{game_id}/saves", context.base))
@@ -1338,8 +1467,8 @@ async fn fetch_policy(
     app: &AppHandle,
     settings: &LocalSettings,
     game_id: i64,
-) -> Result<CloudSavePolicy, String> {
-    let context = client_context(settings)?;
+) -> Result<CloudSavePolicy, SyncError> {
+    let context = client_context(app, settings)?;
     let http = app.state::<AppState>().http.clone();
     let response = http
         .get(format!("{}/api/games/{game_id}/saves/policy", context.base))
@@ -1351,10 +1480,11 @@ async fn fetch_policy(
     if !response.status().is_success() {
         return Err(response_error(response).await);
     }
-    response
-        .json::<CloudSavePolicy>()
-        .await
-        .map_err(|error| format!("The server sent an unreadable save policy: {error}"))
+    response.json::<CloudSavePolicy>().await.map_err(|error| {
+        SyncError::other(format!(
+            "The server sent an unreadable save policy: {error}"
+        ))
+    })
 }
 
 async fn put_policy(
@@ -1362,8 +1492,8 @@ async fn put_policy(
     settings: &LocalSettings,
     game_id: i64,
     policy: &CloudSavePolicy,
-) -> Result<CloudSavePolicy, String> {
-    let context = client_context(settings)?;
+) -> Result<CloudSavePolicy, SyncError> {
+    let context = client_context(app, settings)?;
     let http = app.state::<AppState>().http.clone();
     let response = http
         .put(format!("{}/api/games/{game_id}/saves/policy", context.base))
@@ -1376,18 +1506,19 @@ async fn put_policy(
     if !response.status().is_success() {
         return Err(response_error(response).await);
     }
-    response
-        .json::<CloudSavePolicy>()
-        .await
-        .map_err(|error| format!("The server sent an unreadable save policy: {error}"))
+    response.json::<CloudSavePolicy>().await.map_err(|error| {
+        SyncError::other(format!(
+            "The server sent an unreadable save policy: {error}"
+        ))
+    })
 }
 
 async fn fetch_conflicts(
     app: &AppHandle,
     settings: &LocalSettings,
     game_id: i64,
-) -> Result<Vec<ServerSaveConflict>, String> {
-    let context = client_context(settings)?;
+) -> Result<Vec<ServerSaveConflict>, SyncError> {
+    let context = client_context(app, settings)?;
     let http = app.state::<AppState>().http.clone();
     let response = http
         .get(format!(
@@ -1405,7 +1536,11 @@ async fn fetch_conflicts(
     response
         .json::<Vec<ServerSaveConflict>>()
         .await
-        .map_err(|error| format!("The server sent an unreadable conflict list: {error}"))
+        .map_err(|error| {
+            SyncError::other(format!(
+                "The server sent an unreadable conflict list: {error}"
+            ))
+        })
 }
 
 /// Resolve the newest open server conflict for one game.
@@ -1417,12 +1552,12 @@ async fn resolve_open_conflict(
     settings: &LocalSettings,
     game_id: i64,
     strategy: &str,
-) -> Result<Option<i64>, String> {
+) -> Result<Option<i64>, SyncError> {
     let conflicts = fetch_conflicts(app, settings, game_id).await?;
     let Some(conflict) = conflicts.first() else {
         return Ok(None);
     };
-    let context = client_context(settings)?;
+    let context = client_context(app, settings)?;
     let http = app.state::<AppState>().http.clone();
     let response = http
         .post(format!(
@@ -1452,7 +1587,7 @@ async fn record_server_restore(
     snapshot_id: i64,
     device_id: Option<&str>,
 ) {
-    let Ok(context) = client_context(settings) else {
+    let Ok(context) = client_context(app, settings) else {
         return;
     };
     let http = app.state::<AppState>().http.clone();
@@ -1480,8 +1615,37 @@ async fn record_server_restore(
 enum UploadError {
     /// Worth retrying (network, 5xx, throttling).
     Retryable(String),
-    /// Retrying cannot help (4xx, auth, invalid archive).
+    /// Retrying cannot help (4xx, invalid archive). A `401`/`403` is kept
+    /// apart: the panel must offer a new sign-in, not a retry.
     Permanent(String),
+    /// The server rejected the session. Stops the queue until the user signs in.
+    AuthRequired(String),
+}
+
+impl From<SyncError> for UploadError {
+    fn from(error: SyncError) -> Self {
+        if error.auth_required {
+            Self::AuthRequired(error.message)
+        } else {
+            Self::Permanent(error.message)
+        }
+    }
+}
+
+/// Classify a failed upload. `5xx`, `408` and `429` are worth retrying; every
+/// other `4xx` is permanent, and `401`/`403` need a new session.
+fn upload_error_for_status(status: reqwest::StatusCode, message: String) -> UploadError {
+    if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
+        return UploadError::AuthRequired(message);
+    }
+    let retryable = status.is_server_error()
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
+    if retryable {
+        UploadError::Retryable(message)
+    } else {
+        UploadError::Permanent(message)
+    }
 }
 
 /// Facts the server needs to arbitrate a save upload (#296).
@@ -1501,7 +1665,7 @@ async fn upload_snapshot(
     archive: &ArchiveInfo,
     facts: &UploadFacts,
 ) -> Result<SaveSnapshotSummary, UploadError> {
-    let context = client_context(settings).map_err(UploadError::Permanent)?;
+    let context = client_context(app, settings).map_err(UploadError::from)?;
     let file = tokio::fs::File::open(&archive.path)
         .await
         .map_err(|error| {
@@ -1550,14 +1714,7 @@ async fn upload_snapshot(
     let status = response.status();
     if !status.is_success() {
         let message = response_error(response).await;
-        let retryable = status.is_server_error()
-            || status == reqwest::StatusCode::REQUEST_TIMEOUT
-            || status == reqwest::StatusCode::TOO_MANY_REQUESTS;
-        return Err(if retryable {
-            UploadError::Retryable(message)
-        } else {
-            UploadError::Permanent(message)
-        });
+        return Err(upload_error_for_status(status, message.message));
     }
     response
         .json::<SaveSnapshotSummary>()
@@ -1634,6 +1791,11 @@ pub enum SyncOutcome {
     NoPaths,
     NoFiles,
     Disabled,
+    /// The server rejected the saved session. Never retried automatically: the
+    /// panel asks for one sign-in, and the queue stays empty until then.
+    AuthRequired,
+    /// No session at all (the user signed out): nothing is archived or sent.
+    NotSignedIn,
     Failed,
 }
 
@@ -1649,7 +1811,7 @@ async fn fetch_remote_state(
     app: &AppHandle,
     settings: &LocalSettings,
     game_id: i64,
-) -> Result<RemoteState, String> {
+) -> Result<RemoteState, SyncError> {
     let (snapshots, clock_offset_secs) = fetch_snapshots(app, settings, game_id).await?;
     // The policy is a convenience, not a prerequisite: an old server without
     // the route, or a transient failure, keeps the asking behaviour.
@@ -1720,6 +1882,51 @@ async fn sync_game(
         return Ok(SyncOutcome::NoPaths);
     }
 
+    // Resolve the session before any archive work. The chosen source is logged
+    // (never the token) so a stale desktop copy is visible in the log; a signed
+    // out or rejected session stops here instead of archiving bytes that would
+    // never be sent.
+    let session = client_context(app, &settings);
+    match &session {
+        Ok(context) => tracing::info!(
+            game_id,
+            server = %context.base,
+            token_source = context.token_source,
+            "cloud save sync start"
+        ),
+        Err(error) => tracing::info!(
+            game_id,
+            server = %settings.server_url,
+            auth_required = error.auth_required,
+            detail = %error.message,
+            "cloud save sync has no usable session"
+        ),
+    }
+    match session_gate(&session) {
+        SessionGate::Ready => {}
+        SessionGate::SignedOut => {
+            // A queued retry from before the sign-out must not come back every
+            // minute; sign-out itself already clears the queue, this is the
+            // belt-and-braces for a game that exits while signed out.
+            clear_pending(app, game_id)?;
+            return Ok(SyncOutcome::NotSignedIn);
+        }
+        SessionGate::AuthRequired => {
+            let message = session
+                .as_ref()
+                .err()
+                .map(|error| error.message.clone())
+                .unwrap_or_default();
+            record_failure(app, game_id, &message, false)?;
+            tracing::warn!(
+                game_id,
+                server = %settings.server_url,
+                "cloud save sync needs a new sign-in"
+            );
+            return Ok(SyncOutcome::AuthRequired);
+        }
+    }
+
     let (device_id, device_label) = {
         let state = app.state::<AppState>();
         ensure_device_identity(&state)?
@@ -1781,11 +1988,23 @@ async fn sync_game(
     // instead of silently overwriting (#296). Offline, this is a no-op and the
     // upload path queues the sync as before; the next retry reads the server
     // again and re-evaluates the conflict against the then-current bytes.
-    let remote = if client_context(&settings).is_ok() {
+    let remote = if session.is_ok() {
         match fetch_remote_state(app, &settings, game_id).await {
             Ok(state) => Some(state),
+            Err(error) if error.auth_required => {
+                // The token was rejected between the two requests: nothing to
+                // upload, and no retry can fix it.
+                let _ = fs::remove_file(&archive.path);
+                record_failure(app, game_id, &error.message, false)?;
+                tracing::warn!(
+                    game_id,
+                    server = %settings.server_url,
+                    "cloud save sync needs a new sign-in"
+                );
+                return Ok(SyncOutcome::AuthRequired);
+            }
             Err(error) => {
-                tracing::debug!(error = %error, "cloud save remote state unavailable");
+                tracing::debug!(error = %error.message, "cloud save remote state unavailable");
                 None
             }
         }
@@ -1866,7 +2085,35 @@ async fn sync_game(
             record_failure(app, game_id, &error, false)?;
             Ok(SyncOutcome::Failed)
         }
+        Err(UploadError::AuthRequired(error)) => {
+            // Stops the queue: the same rejected token cannot become valid on a
+            // later attempt, so the panel asks for one new sign-in instead.
+            record_failure(app, game_id, &error, false)?;
+            tracing::warn!(
+                game_id,
+                server = %settings.server_url,
+                "cloud save upload needs a new sign-in"
+            );
+            Ok(SyncOutcome::AuthRequired)
+        }
     }
+}
+
+/// Retry decision after one failed attempt: the new attempt count and the next
+/// attempt timestamp, or `(0, None)` when the queue must stop.
+///
+/// A permanent failure (auth included) clears the schedule instead of keeping
+/// the previous backoff, so a rejected session never loops in the queue.
+fn retry_schedule(retryable: bool, previous_attempts: i64) -> (i64, Option<String>) {
+    if !retryable {
+        return (0, None);
+    }
+    let attempts = previous_attempts + 1;
+    let next = retry_delay(attempts).map(|seconds| {
+        (Utc::now() + chrono::Duration::seconds(seconds))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    });
+    (attempts, next)
 }
 
 fn record_failure(
@@ -1885,16 +2132,8 @@ fn record_failure(
         .as_ref()
         .map(|prefs| prefs.pending_attempts)
         .unwrap_or(0);
-    if !retryable {
-        db::record_cloud_save_failure(&connection, game_id, 0, None, message)?;
-        return Ok(());
-    }
-    let attempts = attempts + 1;
-    let next = retry_delay(attempts).map(|seconds| {
-        (Utc::now() + chrono::Duration::seconds(seconds))
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-    });
-    let message = if next.is_none() {
+    let (attempts, next) = retry_schedule(retryable, attempts);
+    let message = if retryable && next.is_none() {
         format!("{message} (automatic retries exhausted)")
     } else {
         message.to_string()
@@ -1909,6 +2148,15 @@ fn clear_pending(app: &AppHandle, game_id: i64) -> Result<(), String> {
         .lock()
         .map_err(|_| "The local database is unavailable; restart Ludex.".to_string())?;
     db::clear_cloud_save_pending(&connection, game_id)
+}
+
+/// Sign-out: drop every queued automatic upload on the active profile's index.
+///
+/// The retry worker only picks rows with a scheduled `pending_next_at`, so an
+/// empty queue means nothing can reach the server with the session that was
+/// just dropped. Called by the `clear_session` command.
+pub(crate) fn clear_queued_uploads(connection: &Connection) -> Result<(), String> {
+    db::clear_all_cloud_save_pending(connection)
 }
 
 /* --------------------------------------------------------------- public API */
@@ -1966,7 +2214,14 @@ pub async fn status(app: &AppHandle, game_id: i64) -> Result<CloudSaveStatus, St
         .await
         .map_err(|error| format!("The save scan task failed: {error}"))?
     };
-    let server_configured = client_context(&settings).is_ok();
+    let session = client_context(app, &settings);
+    let server_configured = session.is_ok();
+    // A missing or rejected session is its own state: the page is usable, the
+    // engine just needs the user to sign in again.
+    let mut auth_required = matches!(
+        &session,
+        Err(error) if error.auth_required
+    );
     let (latest, policy, clock_offset_secs, server_conflict, remote_message) = if server_configured
     {
         let started = std::time::Instant::now();
@@ -1975,7 +2230,7 @@ pub async fn status(app: &AppHandle, game_id: i64) -> Result<CloudSaveStatus, St
                 let policy = fetch_policy(app, &settings, game_id)
                     .await
                     .unwrap_or_else(|error| {
-                        tracing::debug!(error = %error, "cloud save policy unavailable; asking");
+                        tracing::debug!(error = %error.message, "cloud save policy unavailable; asking");
                         CloudSavePolicy::default()
                     });
                 let conflict = fetch_conflicts(app, &settings, game_id)
@@ -1984,7 +2239,16 @@ pub async fn status(app: &AppHandle, game_id: i64) -> Result<CloudSaveStatus, St
                     .and_then(|conflicts| conflicts.into_iter().next());
                 (snapshots, policy, offset, conflict, None)
             }
-            Err(error) => (Vec::new(), CloudSavePolicy::default(), 0, None, Some(error)),
+            Err(error) => {
+                auth_required = error.auth_required;
+                (
+                    Vec::new(),
+                    CloudSavePolicy::default(),
+                    0,
+                    None,
+                    Some(error.message),
+                )
+            }
         };
         tracing::debug!(
             game_id,
@@ -1994,7 +2258,19 @@ pub async fn status(app: &AppHandle, game_id: i64) -> Result<CloudSaveStatus, St
         );
         fetched
     } else {
-        (Vec::new(), CloudSavePolicy::default(), 0, None, None)
+        (
+            Vec::new(),
+            CloudSavePolicy::default(),
+            0,
+            None,
+            // No session (signed out): say so instead of silently reporting an
+            // empty remote. A missing URL keeps the "connect" copy instead.
+            if settings.server_url.trim().is_empty() {
+                None
+            } else {
+                session.as_ref().err().map(|error| error.message.clone())
+            },
+        )
     };
     let latest = SaveSnapshotSummary::latest_of(&latest).cloned();
     let toggle = effective_sync(
@@ -2106,6 +2382,7 @@ pub async fn status(app: &AppHandle, game_id: i64) -> Result<CloudSaveStatus, St
     Ok(CloudSaveStatus {
         game_id,
         server_configured,
+        auth_required,
         candidates: cloud_candidates,
         paths: local
             .paths
@@ -2296,7 +2573,9 @@ pub async fn set_policy(
             ))
         }
     };
-    put_policy(app, &settings, game_id, &body).await
+    put_policy(app, &settings, game_id, &body)
+        .await
+        .map_err(|error| error.message)
 }
 
 /// Manual upload for one game. Failures still return a status carrying the
@@ -2331,7 +2610,9 @@ pub async fn restore(
     if rows.is_empty() {
         return Err(crate::saves::detect::NO_SAVE_MESSAGE.to_string());
     }
-    let (snapshots, _) = fetch_snapshots(app, &settings, game_id).await?;
+    let (snapshots, _) = fetch_snapshots(app, &settings, game_id)
+        .await
+        .map_err(|error| error.message)?;
     let latest = SaveSnapshotSummary::latest_of(&snapshots)
         .cloned()
         .ok_or_else(|| "There is no cloud snapshot to restore for this game.".to_string())?;
@@ -2387,6 +2668,9 @@ pub async fn restore(
                 SyncOutcome::Failed => {
                     "Kept the local saves. The upload failed and is queued for retry.".to_string()
                 }
+                SyncOutcome::AuthRequired => {
+                    "Kept the local saves. Sign in again to upload them.".to_string()
+                }
                 _ => "Kept the local saves.".to_string(),
             };
             Ok(RestoreOutcome {
@@ -2398,7 +2682,9 @@ pub async fn restore(
             })
         }
         RestoreStrategy::Remote => {
-            let archive = download_snapshot(app, &settings, &latest).await?;
+            let archive = download_snapshot(app, &settings, &latest)
+                .await
+                .map_err(|error| error.message)?;
             let hash = sha256_file(&archive)?;
             if hash != latest.sha256 {
                 let _ = fs::remove_file(&archive);
@@ -2517,8 +2803,8 @@ async fn download_snapshot(
     app: &AppHandle,
     settings: &LocalSettings,
     snapshot: &SaveSnapshotSummary,
-) -> Result<PathBuf, String> {
-    let context = client_context(settings)?;
+) -> Result<PathBuf, SyncError> {
+    let context = client_context(app, settings)?;
     let state = app.state::<AppState>();
     let dir = state.app_data.join("cloud-saves").join("downloads");
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create the download folder: {e}"))?;
@@ -2551,7 +2837,9 @@ async fn download_snapshot(
         total = total.saturating_add(chunk.len() as u64);
         if total > MAX_ARCHIVE_BYTES {
             let _ = tokio::fs::remove_file(&dest).await;
-            return Err("The snapshot is larger than the supported archive size.".to_string());
+            return Err(SyncError::other(
+                "The snapshot is larger than the supported archive size.",
+            ));
         }
         file.write_all(&chunk)
             .await
@@ -2958,7 +3246,17 @@ pub fn schedule_after_exit(app: AppHandle, game_id: i64) {
             Ok(SyncOutcome::Conflict | SyncOutcome::Stale) => {
                 let _ = app.emit("cloud-save://conflict", game_id);
             }
-            Ok(SyncOutcome::Disabled | SyncOutcome::NoPaths | SyncOutcome::NoFiles) => {}
+            Ok(
+                SyncOutcome::Disabled
+                | SyncOutcome::NoPaths
+                | SyncOutcome::NoFiles
+                | SyncOutcome::NotSignedIn,
+            ) => {}
+            Ok(SyncOutcome::AuthRequired) => {
+                // The queue is already empty: tell an open panel to ask for a
+                // new sign-in instead of a retry.
+                let _ = app.emit("cloud-save://auth-required", game_id);
+            }
             Ok(SyncOutcome::Failed) => {
                 tracing::debug!(game_id, "automatic cloud save upload queued for retry");
                 let _ = app.emit("cloud-save://pending", game_id);
@@ -3002,6 +3300,11 @@ async fn retry_due(app: &AppHandle) -> Result<(), String> {
             }
             Ok(SyncOutcome::Conflict | SyncOutcome::Stale) => {
                 let _ = app.emit("cloud-save://conflict", game_id);
+            }
+            Ok(SyncOutcome::AuthRequired) => {
+                // The token was rejected during the retry; the queue stopped
+                // itself, and the panel asks for one sign-in.
+                let _ = app.emit("cloud-save://auth-required", game_id);
             }
             Ok(_) => {}
             Err(error) => tracing::debug!(error = %error, game_id, "cloud save retry failed"),
@@ -3840,5 +4143,198 @@ mod tests {
             Some("not a date"),
             Some(detected_at)
         ));
+    }
+
+    #[test]
+    fn the_profile_secret_wins_over_the_settings_token() {
+        let fixture = fixture("session-source");
+        let store = SecretStore::for_tests(&fixture.root, None);
+        let settings = LocalSettings {
+            mode: crate::settings::Mode::Remote,
+            server_url: "https://ludex.example.com/".to_string(),
+            token: Some("stale-settings".to_string()),
+            active_server_id: "srv_test".to_string(),
+            ..LocalSettings::default()
+        };
+
+        // No profile secret yet: the settings copy is the fallback.
+        let context = client_context_with(&store, &settings).unwrap();
+        assert_eq!(context.base, "https://ludex.example.com");
+        assert_eq!(context.token, "stale-settings");
+        assert_eq!(context.token_source, TOKEN_SOURCE_SETTINGS);
+
+        // The profile secret is what the native sign-in writes; it wins.
+        store
+            .set(&profiles::secret_key("srv_test"), "fresh-profile")
+            .unwrap();
+        let context = client_context_with(&store, &settings).unwrap();
+        assert_eq!(context.token, "fresh-profile");
+        assert_eq!(context.token_source, TOKEN_SOURCE_PROFILE);
+    }
+
+    #[test]
+    fn a_signed_out_session_is_not_an_auth_failure() {
+        let fixture = fixture("session-signed-out");
+        let store = SecretStore::for_tests(&fixture.root, None);
+        let mut settings = LocalSettings::default();
+        profiles::persist_session(
+            &mut settings,
+            &store,
+            "https://ludex.example.com",
+            "jwt",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap();
+        profiles::clear_session(&mut settings, &store).unwrap();
+
+        // After sign-out the engine reports the existing "sign in" path, not a
+        // 401, and the gate returns before any archive or HTTP request.
+        let error = client_context_with(&store, &settings).unwrap_err();
+        assert!(!error.auth_required);
+        assert_eq!(
+            error.message,
+            "Sign in to the server before using cloud saves."
+        );
+        assert_eq!(
+            session_gate(&client_context_with(&store, &settings)),
+            SessionGate::SignedOut
+        );
+
+        // Without a server URL there is nothing to sign in to.
+        let error = client_context_with(&store, &LocalSettings::default()).unwrap_err();
+        assert!(!error.auth_required);
+        assert!(error.message.starts_with("Connect Ludex"));
+    }
+
+    #[test]
+    fn only_a_ready_session_may_reach_the_network() {
+        let fixture = fixture("session-gate");
+        let store = SecretStore::for_tests(&fixture.root, None);
+        let mut settings = LocalSettings::default();
+        profiles::persist_session(
+            &mut settings,
+            &store,
+            "https://ludex.example.com",
+            "jwt",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(
+            session_gate(&client_context_with(&store, &settings)),
+            SessionGate::Ready
+        );
+
+        // A rejected token (the 401 path) asks for one new sign-in.
+        let rejected: Result<ClientContext, SyncError> = Err(error_for_status(
+            reqwest::StatusCode::UNAUTHORIZED,
+            "Authentication required",
+        ));
+        assert_eq!(session_gate(&rejected), SessionGate::AuthRequired);
+
+        // Signed out: nothing can be sent, so the sync stops here.
+        profiles::clear_session(&mut settings, &store).unwrap();
+        assert_eq!(
+            session_gate(&client_context_with(&store, &settings)),
+            SessionGate::SignedOut
+        );
+    }
+
+    #[test]
+    fn signing_out_leaves_nothing_for_the_retry_worker() {
+        let connection = crate::db::open_in_memory_for_tests();
+        crate::db::record_cloud_save_failure(
+            &connection,
+            7,
+            2,
+            Some("2026-12-03T11:00:00Z"),
+            "offline",
+        )
+        .unwrap();
+        crate::db::record_cloud_save_failure(
+            &connection,
+            9,
+            1,
+            Some("2026-12-03T11:00:00Z"),
+            "offline",
+        )
+        .unwrap();
+        assert_eq!(
+            crate::db::due_cloud_save_retries(&connection, "2999-01-01T00:00:00Z")
+                .unwrap()
+                .len(),
+            2
+        );
+
+        clear_queued_uploads(&connection).unwrap();
+
+        assert!(
+            crate::db::due_cloud_save_retries(&connection, "2999-01-01T00:00:00Z")
+                .unwrap()
+                .is_empty()
+        );
+        let prefs = crate::db::get_cloud_save_prefs(&connection, 7)
+            .unwrap()
+            .unwrap();
+        assert!(prefs.pending_next_at.is_none());
+        assert!(prefs.pending_error.is_none());
+    }
+
+    #[test]
+    fn a_rejected_session_is_an_auth_state_even_with_a_json_message() {
+        // The reported failure: 401 with `{"error":{"message":"Authentication
+        // required"}}`. The body detail must not turn it into a generic error.
+        let error = error_for_status(reqwest::StatusCode::UNAUTHORIZED, "Authentication required");
+        assert!(error.auth_required);
+        assert!(error.message.contains("401"));
+        assert!(error.message.contains("Authentication required"));
+        assert!(error_for_status(reqwest::StatusCode::FORBIDDEN, "").auth_required);
+        assert!(!error_for_status(reqwest::StatusCode::NOT_FOUND, "no game").auth_required);
+
+        assert!(matches!(
+            upload_error_for_status(reqwest::StatusCode::UNAUTHORIZED, "x".to_string()),
+            UploadError::AuthRequired(_)
+        ));
+        assert!(matches!(
+            upload_error_for_status(reqwest::StatusCode::INTERNAL_SERVER_ERROR, "x".to_string()),
+            UploadError::Retryable(_)
+        ));
+        assert!(matches!(
+            upload_error_for_status(reqwest::StatusCode::BAD_REQUEST, "x".to_string()),
+            UploadError::Permanent(_)
+        ));
+    }
+
+    #[test]
+    fn an_auth_failure_clears_the_retry_schedule() {
+        let connection = crate::db::open_in_memory_for_tests();
+
+        // A retryable failure schedules the next attempt.
+        let (attempts, next) = retry_schedule(true, 0);
+        assert_eq!(attempts, 1);
+        assert!(next.is_some());
+        crate::db::record_cloud_save_failure(&connection, 7, attempts, next.as_deref(), "offline")
+            .unwrap();
+        assert_eq!(
+            crate::db::due_cloud_save_retries(&connection, "2999-01-01T00:00:00Z").unwrap(),
+            vec![7]
+        );
+
+        // A rejected session stops the queue instead of looping on it.
+        let (attempts, next) = retry_schedule(false, 1);
+        assert_eq!(attempts, 0);
+        assert!(next.is_none());
+        crate::db::record_cloud_save_failure(
+            &connection,
+            7,
+            attempts,
+            next.as_deref(),
+            "Sign in again.",
+        )
+        .unwrap();
+        assert!(
+            crate::db::due_cloud_save_retries(&connection, "2999-01-01T00:00:00Z")
+                .unwrap()
+                .is_empty()
+        );
     }
 }

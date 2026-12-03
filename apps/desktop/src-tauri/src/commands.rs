@@ -5532,6 +5532,52 @@ pub fn list_servers(state: State<'_, AppState>) -> Result<profiles::ServerList, 
     ))
 }
 
+/// Persist the webview's current session on the desktop side.
+///
+/// The web UI signs in through the server (password, MFA or OIDC) and keeps the
+/// JWT in its own token store. The native cloud-save sync does not read that
+/// store, so without this call a re-login left the desktop copy stale and the
+/// sync answered `401` while the page still worked. This is the single writer
+/// for the desktop session: the token reaches the active profile secret and
+/// `settings.token`, and the active connection points at `serverUrl`.
+#[tauri::command]
+pub fn persist_session(
+    state: State<'_, AppState>,
+    server_url: String,
+    token: String,
+) -> Result<LocalSettings, String> {
+    let mut next = state.settings_snapshot();
+    profiles::persist_session(
+        &mut next,
+        &state.secrets,
+        &server_url,
+        &token,
+        &crate::util::now_rfc3339(),
+    )?;
+    state.persist_settings(next)
+}
+
+/// Sign out on the desktop side.
+///
+/// Mirrors [`persist_session`]: drops `settings.token` and the active profile's
+/// secret, keeps the profile row (URL, label, username) so the next sign-in
+/// finds the same server, and clears every queued automatic upload so the retry
+/// worker cannot send anything with the session that was just dropped.
+#[tauri::command]
+pub fn clear_session(state: State<'_, AppState>) -> Result<LocalSettings, String> {
+    let mut next = state.settings_snapshot();
+    profiles::clear_session(&mut next, &state.secrets)?;
+    let saved = state.persist_settings(next)?;
+    {
+        let connection = state
+            .db
+            .lock()
+            .map_err(|_| "The local database is unavailable; restart Ludex.".to_string())?;
+        saves_sync::clear_queued_uploads(&connection)?;
+    }
+    Ok(saved)
+}
+
 /// Add a server or update one. `token` is stored in the secret store, never in
 /// the profile list.
 #[tauri::command]

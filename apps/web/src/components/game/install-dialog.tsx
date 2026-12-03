@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Download, FolderOpen } from "lucide-react";
+import { AlertTriangle, Check, Download, FolderOpen } from "lucide-react";
 import { installBridge } from "@/lib/install";
-import { preflightCopy, resolveDownloadTransport } from "@/lib/install-transport";
+import {
+  streamAvailability,
+  transportForChoice,
+  transportOverride,
+  type DownloadTransport,
+  type InstallTransportChoice,
+  type StreamBlockReason,
+} from "@/lib/install-transport";
 import { errorMessage } from "@/lib/http";
 import { formatBytes, formatEta, formatSpeed, installPhaseLabel, formatPercent } from "@/lib/format";
 import { isNative, native } from "@/lib/native";
-import type { GameDetail, GameVersion, LocationStatus } from "@/lib/types";
+import type { GameDetail, GameVersion, InstallJob, LocationStatus } from "@/lib/types";
 import { useDownloadsActions, useJob, useResumableJob } from "@/state/downloads";
 import { installJobAction } from "@/lib/install-action";
 import {
@@ -17,12 +25,13 @@ import {
   spaceWaitLabel,
   verifyingLabel,
 } from "@/lib/install-phase";
-import { Button, Progress } from "@/components/ui/controls";
+import { Badge, Button, Led, Progress, type LedTone } from "@/components/ui/controls";
 import { Select } from "@/components/ui/select";
 import { Dialog } from "@/components/ui/dialog";
 import { VirusTotalArchiveWarning } from "@/components/game/virustotal";
 import { t, tn } from "@/lib/i18n";
 import { qk } from "@/lib/query-keys";
+import { cn } from "@/lib/cn";
 
 /** Keep in sync with `locations::FREE_SPACE_RESERVE_BYTES` (#99). */
 const FREE_SPACE_RESERVE = 256 * 1024 * 1024;
@@ -30,9 +39,17 @@ const FREE_SPACE_RESERVE = 256 * 1024 * 1024;
 /** Sentinel id for the detected drive row (#145); never persisted. */
 const SUGGESTED_LOCATION_ID = "suggested-root";
 
+/** The one radio group name inside the dialog. */
+const TRANSPORT_GROUP = "install-transport";
+
 /**
  * The install dialog starts a background job and then gets out of the way: the
  * job lives in DownloadsProvider, so closing this window does not stop it.
+ *
+ * The setup is three quiet sections — where it goes, how it arrives, what it
+ * costs — and the transport is an explicit choice, never a side effect of
+ * Settings (#235). Once a job exists the setup disappears and the progress
+ * panel becomes the surface.
  */
 export function InstallDialog({
   open,
@@ -56,6 +73,8 @@ export function InstallDialog({
   const [error, setError] = useState<string | null>(null);
   const [installLocationId, setInstallLocationId] = useState<string>("");
   const [downloadLocationId, setDownloadLocationId] = useState<string>("");
+  const [choice, setChoice] = useState<InstallTransportChoice>("automatic");
+  const blockedId = useId();
 
   const { data: settings } = useQuery({
     queryKey: qk.desktopSettings,
@@ -121,10 +140,12 @@ export function InstallDialog({
     if (!open) {
       setError(null);
       setStarting(false);
+      setChoice("automatic");
       return;
     }
     // Preselect the default location every time the dialog opens (and once the
-    // probe list finishes loading).
+    // probe list finishes loading). The transport choice is only reset on
+    // close, so a late probe never overwrites what the user just picked.
     setInstallLocationId(defaultInstallId);
     setDownloadLocationId("");
   }, [open, defaultInstallId]);
@@ -151,7 +172,18 @@ export function InstallDialog({
     : downloadStatus?.freeBytes != null && !archiveOnInstallVolume && downloadStatus.freeBytes < version.size + FREE_SPACE_RESERVE
       ? t("The download location {label} is too small for this archive.", { label: downloadStatus.label })
       : null;
-  const blocked = Boolean(spaceError) || Boolean(installStatus && !installStatus.writable);
+  const notWritable = Boolean(installStatus && !installStatus.writable);
+  const blockedReason = spaceError ?? (notWritable ? t("The install location is not writable.") : null);
+  const blocked = Boolean(blockedReason);
+
+  // #235: settings decide the defaults, the radio decides this install. A
+  // stream the server or the settings refuse falls back to Automatic instead
+  // of leaving a checked but disabled option behind.
+  const policy = settings?.downloadPolicy ?? "automatic";
+  const streamInstall = settings?.streamInstall ?? true;
+  const stream = useMemo(() => streamAvailability(version, streamInstall), [version, streamInstall]);
+  const selectedChoice: InstallTransportChoice = choice === "stream" && !stream.available ? "automatic" : choice;
+  const transport = transportForChoice(selectedChoice, version, policy, streamInstall);
 
   const start = async () => {
     setError(null);
@@ -169,6 +201,9 @@ export function InstallDialog({
         locationId: installLocationId && installLocationId !== SUGGESTED_LOCATION_ID ? installLocationId : undefined,
         downloadLocationId: downloadLocationId || undefined,
         expectedBytes: version.size,
+        // `undefined` follows the download policy, `true` forces a stream and
+        // `false` forces the archive (#235).
+        stream: transportOverride(selectedChoice),
       });
     } catch (cause) {
       setError(errorMessage(cause));
@@ -212,8 +247,15 @@ export function InstallDialog({
   };
 
   const verifying = job ? isVerifyingJob(job) : false;
-  // A verifying job reports an indeterminate bar (the bytes are complete).
-  const pct = job ? (verifying ? null : job.bytesTotal ? Math.min(100, (job.bytesDone / job.bytesTotal) * 100) : null) : null;
+  // A verifying or finalizing job reports an indeterminate bar: the bytes are
+  // complete and a 100 % bar would look frozen (#223/#225).
+  const pct = job
+    ? verifying || job.phase === "finalizing"
+      ? null
+      : job.bytesTotal
+        ? Math.min(100, (job.bytesDone / job.bytesTotal) * 100)
+        : null
+    : null;
   // #237: one classifier for every job phase the dialog draws.
   const jobAction = installJobAction(job);
   const active = jobAction === "queued" || jobAction === "installing";
@@ -228,22 +270,30 @@ export function InstallDialog({
       : null;
   const verifyingLine = job ? verifyingLabel(job) : null;
   const waitingLine = job && isWaitingForSpaceJob(job) ? spaceWaitLabel(job) : null;
-  // #235: the download policy decides the transport, never the stream switch
-  // alone. A 7z/RAR repack always downloads the archive, and `automatic` may
-  // serve files or a stream without ever writing one.
-  const transport = resolveDownloadTransport(
-    { archiveFormat: version.archiveFormat, streamSupported: version.streamSupported },
-    settings?.downloadPolicy ?? "automatic",
-    settings?.streamInstall ?? true,
-  );
+
+  // Where the archive is written, in one short line under the picker. A stream
+  // or the server's files never touch this folder, and Automatic only uses it
+  // when it falls back to the archive.
+  const downloadNote =
+    transport === "stream" || transport === "files"
+      ? t("No archive is written for this install, so this folder is not used.")
+      : transport === "archive"
+        ? archiveOnInstallVolume
+          ? t("The archive is written next to the install, then extracted.")
+          : t("The archive is written here first, then extracted into the install folder.")
+        : t("Used only if this install downloads an archive.");
 
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
       title={rollback ? t("Roll back {title}?", { title: game.title }) : t("Install {title}", { title: game.title })}
-      description={version.version ? `Version ${version.version} · ${formatBytes(version.size)}` : formatBytes(version.size)}
-      size="sm"
+      description={
+        version.version
+          ? `${t("Version {version}", { version: version.version })} · ${formatBytes(version.size)}`
+          : formatBytes(version.size)
+      }
+      size="md"
       footer={
         jobAction === "done" ? (
           <Button variant="primary" onClick={() => onOpenChange(false)}>
@@ -299,7 +349,8 @@ export function InstallDialog({
             <Button
               variant="primary"
               loading={starting}
-              disabled={blocked}
+              disabled={!job && blocked}
+              aria-describedby={!job && blockedReason ? blockedId : undefined}
               onClick={() => void (needsRestart ? resume() : start())}
               icon={<Download className="size-4" />}
             >
@@ -309,167 +360,517 @@ export function InstallDialog({
         )
       }
     >
-      <div className="flex flex-col gap-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-1.5">
-            <span className="text-label text-ink-2">{t("Install location")}</span>
-            {installLocations.length > 0 ? (
-              <Select
-                label={t("Install location")}
-                value={installLocationId}
-                onChange={setInstallLocationId}
-                options={installOptions.map((location) => ({
-                  value: location.id,
-                  label: location.default ? t("{label} (default)", { label: location.label }) : location.label,
-                  hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
-                }))}
-                className="h-10 text-label"
-              />
-            ) : (
-              <p className="truncate font-mono text-meta text-ink-2">{settings?.installDir || t("Set in Settings")}</p>
-            )}
-            {installStatus && (
-              <p className="font-mono text-micro text-ink-3">
-                {installStatus.writable ? t("Writable") : t("Not writable")} · {installStatus.path}
-              </p>
-            )}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-label text-ink-2">{t("Download location")}</span>
-            <Select
-              label={t("Download location")}
-              value={downloadLocationId}
-              onChange={setDownloadLocationId}
-              options={[
-                { value: "", label: t("Same as install"), hint: t("Archive deleted after extraction") },
-                ...downloadLocations.map((location) => ({
-                  value: location.id,
-                  label: location.label,
-                  hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
-                })),
-              ]}
-              className="h-10 text-label"
-            />
-            <p className="text-micro leading-relaxed text-ink-3">
-              {preflightCopy(transport, { stagingOnInstall, sameVolume })}
-            </p>
-          </div>
+      {job ? (
+        <div className="flex flex-col gap-3">
+          <JobPanel
+            job={job}
+            pct={pct}
+            eta={eta}
+            verifyingLine={verifyingLine}
+            waitingLine={waitingLine}
+            active={active}
+            streamFailed={streamFailed}
+            onOpenFolder={(path) => void downloads.openFolder(path)}
+          />
+          {error && <ErrorNotice message={error} />}
         </div>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {rollback && (
+            <p className="border-l-2 border-signal pl-3 text-label leading-relaxed text-ink-2">
+              {t(
+                "This version is older than the one installed. Ludex installs it alongside the current files and switches the launch path to it; the previous folder is left on disk. Saves live outside the install folder and are not modified. Older builds may not read saves written by a newer one.",
+              )}
+            </p>
+          )}
 
-        <dl className="flex flex-col gap-2 border-t border-line pt-3 text-label">
-          <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-ink-3">{t("Archive")}</dt>
-            <dd className="truncate font-mono text-meta text-ink-2">{version.fileName}</dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-4">
-            <dt className="text-ink-3">{t("Peak disk use")}</dt>
-            <dd className="truncate text-right text-meta text-ink-2">{formatBytes(estimate.peakBytes)}</dd>
-          </div>
-        </dl>
-        <p className="text-meta leading-relaxed text-ink-3">{peakEstimateLabel(estimate, archiveOnInstallVolume)}</p>
+          <section className="flex flex-col gap-3">
+            <h3 className="text-body font-medium text-ink">{t("Where")}</h3>
 
-        {/* #224: advisory only. A malicious archive is loud, never blocking. */}
-        <VirusTotalArchiveWarning gameId={game.id} versionId={version.id} />
-
-        {rollback && (
-          <p className="border-l-2 border-signal pl-3 text-label leading-relaxed text-signal-text">
-            {t(
-              "This version is older than the one installed. Ludex installs it alongside the current files and switches the launch path to it; the previous folder is left on disk. Saves live outside the install folder and are not modified. Older builds may not read saves written by a newer one.",
-            )}
-          </p>
-        )}
-
-        {job && (
-          <div className="flex flex-col gap-2 border-t border-line pt-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="text-label text-ink">{installPhaseLabel(job.phase)}</span>
-              {pct !== null && <span className="num text-meta text-ink-3">{formatPercent(pct)}</span>}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-label text-ink-2">{t("Install location")}</span>
+              {installOptions.length > 0 ? (
+                <>
+                  <Select
+                    label={t("Install location")}
+                    value={installLocationId}
+                    onChange={setInstallLocationId}
+                    options={installOptions.map((location) => ({
+                      value: location.id,
+                      label: location.default ? t("{label} (default)", { label: location.label }) : location.label,
+                      hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
+                    }))}
+                    className="h-10"
+                  />
+                  {installStatus && (
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-meta text-ink-2" title={installStatus.path} dir="ltr">
+                        {installStatus.path}
+                      </p>
+                      <p className="mt-0.5 text-meta text-ink-3">
+                        {installStatus.writable ? t("Writable") : t("Not writable")}
+                        {installStatus.freeBytes != null && (
+                          <> · {t("{free} free", { free: formatBytes(installStatus.freeBytes) })}</>
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="flex flex-col gap-1">
+                  {settings?.installDir && (
+                    <p className="truncate font-mono text-meta text-ink-2" title={settings.installDir} dir="ltr">
+                      {settings.installDir}
+                    </p>
+                  )}
+                  <Link
+                    to="/settings?section=storage"
+                    onClick={() => onOpenChange(false)}
+                    className="w-fit text-meta text-ink-3 underline-offset-4 hover:text-ink hover:underline"
+                  >
+                    {t("Set in Settings")}
+                  </Link>
+                </div>
+              )}
             </div>
-            <Progress value={pct} label={t("Install progress")} />
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-mono text-micro text-ink-3">
-              <span>{formatBytes(job.bytesDone)}</span>
-              {job.bytesTotal && <span>{t("{done} of {total}", { done: formatBytes(job.bytesDone), total: formatBytes(job.bytesTotal) })}</span>}
-              {job.phase === "downloading" && job.speedBps > 0 && <span>{formatSpeed(job.speedBps)}</span>}
-              {eta && <span>{t("{duration} left", { duration: eta })}</span>}
-              {verifyingLine && <span className="text-signal-text">{verifyingLine}</span>}
-              {job.entriesTotal ? (
-                <span>
-                  {t("{done}/{total} files", {
-                    done: job.entriesDone ?? 0,
-                    total: job.entriesTotal,
-                  })}
-                </span>
-              ) : null}
-              {job.reconnecting ? (
-                <span className="text-signal-text" title={job.lastError ?? undefined}>
-                  {t("Connection lost, resuming from {percent}", { percent: formatPercent(pct ?? 0) })}
-                </span>
-              ) : job.message ? (
-                <span className="text-ink-2">{job.message}</span>
-              ) : null}
+
+            <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+              <span className="text-label text-ink-2">{t("Download location")}</span>
+              <Select
+                label={t("Download location")}
+                value={downloadLocationId}
+                onChange={setDownloadLocationId}
+                options={[
+                  {
+                    value: "",
+                    label: t("Same as install"),
+                    hint: settings?.keepArchives ? t("Archive kept after extraction") : t("Archive deleted after extraction"),
+                  },
+                  ...downloadLocations.map((location) => ({
+                    value: location.id,
+                    label: location.label,
+                    hint: location.freeBytes != null ? t("{free} free", { free: formatBytes(location.freeBytes) }) : location.note ?? undefined,
+                  })),
+                ]}
+                className="h-10"
+              />
+              <p className="text-meta leading-relaxed text-ink-3">{downloadNote}</p>
             </div>
-            {job.currentEntry && (
-              <p className="truncate font-mono text-micro text-ink-3" title={job.currentEntry}>
-                {job.currentEntry}
-              </p>
-            )}
-            {job.resumedEntries !== null && job.resumedEntries > 0 && (
-              <p className="text-meta leading-relaxed text-ink-3">
-                {tn(
-                  job.resumedEntries,
-                  "Resumed {count} file already on disk.",
-                  "Resumed {count} files already on disk.",
-                  { count: job.resumedEntries },
-                )}
-              </p>
-            )}
-            {active && (
-              <p className="text-meta leading-relaxed text-ink-3">
-                {t("You can close this window. The install keeps running and stays in Downloads.")}
-              </p>
-            )}
-            {streamFailed && (
-              <p className="text-meta leading-relaxed text-ink-3">
-                {t(
-                  "This stream has no per-file checkpoint and cannot be resumed; retrying as a download keeps the archive so it can resume.",
-                )}
-              </p>
-            )}
-            {job.stream && job.resumable && !streamFailed && (
-              <p className="text-meta leading-relaxed text-ink-3">
-                {t(
-                  "Stream installs resume file by file: closing or losing the connection never re-downloads completed files.",
-                )}
-              </p>
-            )}
-            {waitingLine && (
-              <p className="border-l-2 border-signal pl-3 text-meta leading-relaxed text-signal-text">
-                {waitingLine}
-              </p>
-            )}
-            {job.installPath && (
-              <button
-                type="button"
-                onClick={() => void downloads.openFolder(job.installPath!)}
-                className="flex w-fit items-center gap-1.5 text-meta text-ink-3 hover:text-ink"
-              >
-                <FolderOpen className="size-3.5" aria-hidden="true" />
-                {t("Open install folder")}
-              </button>
-            )}
-          </div>
-        )}
+          </section>
 
-        {spaceError && (
-          <p className="border-l-2 border-signal pl-3 text-label text-signal-text">{spaceError}</p>
-        )}
+          <section className="flex flex-col gap-3 border-t border-line pt-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h3 className="text-body font-medium text-ink">{t("How it arrives")}</h3>
+              <span className="text-meta text-ink-3">
+                {t("Transport")}: <span className="text-ink-2">{transportLabel(transport)}</span>
+              </span>
+            </div>
+            <fieldset className="min-w-0">
+              <legend className="sr-only">{t("How it arrives")}</legend>
+              <div className="flex flex-col gap-2">
+                <TransportOption
+                  name={TRANSPORT_GROUP}
+                  checked={selectedChoice === "automatic"}
+                  title={t("Automatic")}
+                  badge={<Badge tone="default">{t("Recommended")}</Badge>}
+                  description={t(
+                    "Takes the fastest path your settings allow. Keeps no archive when it can stream or use server files.",
+                  )}
+                  onSelect={() => setChoice("automatic")}
+                />
+                <TransportOption
+                  name={TRANSPORT_GROUP}
+                  checked={selectedChoice === "stream"}
+                  disabled={!stream.available}
+                  title={t("Stream")}
+                  description={t(
+                    "No archive is written. Resumes file by file after a pause or a dropped connection.",
+                  )}
+                  reason={streamReasonText(stream.reason, stream.format)}
+                  fix={
+                    stream.reason === "disabled-in-settings" ? (
+                      <Link
+                        to="/settings?section=downloads"
+                        onClick={() => onOpenChange(false)}
+                        className="font-medium text-ink underline underline-offset-4"
+                      >
+                        {t("Open download settings")}
+                      </Link>
+                    ) : null
+                  }
+                  onSelect={() => setChoice("stream")}
+                />
+                <TransportOption
+                  name={TRANSPORT_GROUP}
+                  checked={selectedChoice === "archive"}
+                  title={t("Download archive")}
+                  description={t(
+                    "The archive stays on disk until extraction finishes. Resumes from the last byte.",
+                  )}
+                  onSelect={() => setChoice("archive")}
+                />
+              </div>
+            </fieldset>
+          </section>
 
-        {error && (
-          <p role="alert" className="border-l-2 border-danger pl-3 text-label text-danger">
-            {error}
-          </p>
-        )}
-      </div>
+          <section className="flex flex-col gap-3 border-t border-line pt-5">
+            <h3 className="text-body font-medium text-ink">{t("Disk cost")}</h3>
+            <div className="overflow-hidden rounded-[var(--r-md)] border border-line bg-surface">
+              <div className="flex items-baseline justify-between gap-4 border-b border-line px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-meta text-ink-3">{t("Archive")}</p>
+                  <p className="truncate font-mono text-meta text-ink-2" title={version.fileName} dir="ltr">
+                    {version.fileName}
+                  </p>
+                </div>
+                <p className="num shrink-0 text-body text-ink">{formatBytes(version.size)}</p>
+              </div>
+              <div className="flex items-baseline justify-between gap-4 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-meta text-ink-3">{t("Peak disk use")}</p>
+                  {installStatus && <p className="truncate text-meta text-ink-3">{installStatus.label}</p>}
+                </div>
+                <p className="num shrink-0 text-title font-semibold leading-none tracking-[-0.02em] text-ink">
+                  {formatBytes(estimate.peakBytes)}
+                </p>
+              </div>
+            </div>
+            <p className="text-meta leading-relaxed text-ink-3">
+              {peakEstimateLabel(estimate, archiveOnInstallVolume)}
+            </p>
+          </section>
+
+          {/* #224: advisory only. A malicious archive is loud, never blocking. */}
+          <VirusTotalArchiveWarning gameId={game.id} versionId={version.id} />
+
+          {blockedReason && (
+            <p
+              id={blockedId}
+              className="flex items-start gap-2 border-l-2 border-warn pl-3 text-label leading-relaxed text-ink-2"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
+              <span>{blockedReason}</span>
+            </p>
+          )}
+
+          {error && <ErrorNotice message={error} />}
+        </div>
+      )}
     </Dialog>
   );
+}
+
+/** One transport card: a native radio, a one-line consequence, and its reason. */
+function TransportOption({
+  name,
+  checked,
+  disabled = false,
+  title,
+  description,
+  reason,
+  fix,
+  badge,
+  onSelect,
+}: {
+  name: string;
+  checked: boolean;
+  disabled?: boolean;
+  title: string;
+  description: string;
+  reason?: string | null;
+  fix?: ReactNode;
+  badge?: ReactNode;
+  onSelect: () => void;
+}) {
+  const id = useId();
+  const descriptionId = `${id}-description`;
+  const reasonId = `${id}-reason`;
+
+  return (
+    <div
+      className={cn(
+        "rounded-[var(--r-md)] border p-3 transition-colors duration-[120ms]",
+        checked && !disabled ? "border-signal/60 bg-signal/10" : "border-line",
+        !checked && !disabled && "hover:border-line-2",
+        disabled && "bg-surface/40",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <input
+          id={id}
+          type="radio"
+          name={name}
+          checked={checked}
+          disabled={disabled}
+          onChange={onSelect}
+          aria-describedby={reason ? `${descriptionId} ${reasonId}` : descriptionId}
+          className="mt-1 size-3.5 shrink-0 accent-[var(--signal)]"
+        />
+        <label
+          htmlFor={id}
+          className={cn("min-w-0 flex-1", disabled ? "cursor-not-allowed" : "cursor-pointer")}
+        >
+          <span className="flex flex-wrap items-center gap-2">
+            <span className={cn("text-body font-medium", disabled ? "text-ink-3" : "text-ink")}>{title}</span>
+            {badge}
+          </span>
+          <span
+            id={descriptionId}
+            className={cn(
+              "mt-0.5 block text-label leading-relaxed",
+              disabled ? "text-ink-3" : "text-ink-2",
+            )}
+          >
+            {description}
+          </span>
+        </label>
+      </div>
+      {disabled && reason && (
+        <div
+          id={reasonId}
+          className="mt-2 flex items-start gap-1.5 border-t border-line ps-[26px] pt-2 text-meta leading-relaxed text-ink-2"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
+          <span>
+            {reason}
+            {fix && <> {fix}</>}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The job view: phase, one readable metric grid, and the notes that matter. */
+function JobPanel({
+  job,
+  pct,
+  eta,
+  verifyingLine,
+  waitingLine,
+  active,
+  streamFailed,
+  onOpenFolder,
+}: {
+  job: InstallJob;
+  pct: number | null;
+  eta: string | null;
+  verifyingLine: string | null;
+  waitingLine: string | null;
+  active: boolean;
+  streamFailed: boolean;
+  onOpenFolder: (path: string) => void;
+}) {
+  const transport = job.fileManifest ? t("Files") : job.stream ? t("Stream") : t("Archive");
+
+  if (job.phase === "done") {
+    return (
+      <div className="rounded-[var(--r-md)] border border-line bg-surface p-4 sm:p-5">
+        <div className="flex items-start gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 text-ink">
+            <Check className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-body font-medium text-ink">{t("Installed")}</p>
+            {job.installPath && (
+              <p className="truncate font-mono text-meta text-ink-3" dir="ltr" title={job.installPath}>
+                {job.installPath}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Badge tone="default">{transport}</Badge>
+          {job.installPath && (
+            <button
+              type="button"
+              onClick={() => onOpenFolder(job.installPath!)}
+              className="flex w-fit items-center gap-1.5 text-meta text-ink-2 transition-colors hover:text-ink"
+            >
+              <FolderOpen className="size-3.5" aria-hidden="true" />
+              {t("Open install folder")}
+            </button>
+          )}
+        </div>
+        {job.message && <p className="mt-3 text-meta leading-relaxed text-ink-2">{job.message}</p>}
+      </div>
+    );
+  }
+
+  const metrics: { label: string; value: string; detail: string | null }[] = [
+    {
+      label: t("Done"),
+      value: formatBytes(job.bytesDone),
+      detail: job.bytesTotal ? t("of {total}", { total: formatBytes(job.bytesTotal) }) : null,
+    },
+  ];
+  if (job.phase === "downloading" && job.speedBps > 0) {
+    metrics.push({ label: t("Speed"), value: formatSpeed(job.speedBps), detail: null });
+  }
+  if (eta) metrics.push({ label: t("Left"), value: eta, detail: null });
+  if (job.entriesTotal) {
+    metrics.push({
+      label: t("Files"),
+      value: `${job.entriesDone ?? 0} / ${job.entriesTotal}`,
+      detail: null,
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-4 rounded-[var(--r-md)] border border-line bg-surface p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Led tone={jobLedTone(job)} pulse={job.phase === "downloading"} />
+          <span className="text-body font-medium text-ink">{installPhaseLabel(job.phase)}</span>
+          <Badge tone="default">{transport}</Badge>
+        </div>
+        {pct !== null && (
+          <span className="num shrink-0 text-title font-semibold leading-none tracking-[-0.02em] text-ink">
+            {formatPercent(pct)}
+          </span>
+        )}
+      </div>
+
+      <Progress value={pct} label={t("Install progress")} className="h-2" />
+
+      {waitingLine && (
+        <p className="flex items-start gap-2 border-l-2 border-warn pl-3 text-label leading-relaxed text-ink-2">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden="true" />
+          <span>{waitingLine}</span>
+        </p>
+      )}
+
+      {verifyingLine && <p className="text-label text-ink-2">{verifyingLine}</p>}
+
+      {job.reconnecting ? (
+        <p className="flex items-center gap-2 text-label text-ink-2" title={job.lastError ?? undefined}>
+          <Led tone="warn" pulse />
+          {t("Connection lost, resuming from {percent}", { percent: formatPercent(pct ?? 0) })}
+        </p>
+      ) : job.message ? (
+        <p className="text-label leading-relaxed text-ink-2">{job.message}</p>
+      ) : null}
+
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--r-md)] border border-line bg-line">
+        {metrics.map((metric) => (
+          <div key={metric.label} className="bg-surface px-4 py-3">
+            <dt className="text-meta text-ink-3">{metric.label}</dt>
+            <dd className="num mt-1 text-lead font-semibold leading-none tracking-[-0.02em] text-ink sm:text-title">
+              {metric.value}
+            </dd>
+            {metric.detail && <dd className="mt-1 text-meta text-ink-3">{metric.detail}</dd>}
+          </div>
+        ))}
+      </dl>
+
+      {job.currentEntry && (
+        <div className="min-w-0">
+          <p className="text-meta text-ink-3">{t("Current file")}</p>
+          <p className="truncate font-mono text-meta text-ink-2" title={job.currentEntry} dir="ltr">
+            {job.currentEntry}
+          </p>
+        </div>
+      )}
+
+      {job.resumedEntries !== null && job.resumedEntries > 0 && (
+        <p className="text-meta leading-relaxed text-ink-3">
+          {tn(
+            job.resumedEntries,
+            "Resumed {count} file already on disk.",
+            "Resumed {count} files already on disk.",
+            { count: job.resumedEntries },
+          )}
+        </p>
+      )}
+
+      {active && (
+        <p className="text-meta leading-relaxed text-ink-3">
+          {t("You can close this window. The install keeps running and stays in Downloads.")}
+        </p>
+      )}
+
+      {streamFailed && (
+        <p className="text-meta leading-relaxed text-ink-3">
+          {t(
+            "This stream has no per-file checkpoint and cannot be resumed; retrying as a download keeps the archive so it can resume.",
+          )}
+        </p>
+      )}
+
+      {job.stream && job.resumable && !streamFailed && (
+        <p className="text-meta leading-relaxed text-ink-3">
+          {t(
+            "Stream installs resume file by file: closing or losing the connection never re-downloads completed files.",
+          )}
+        </p>
+      )}
+
+      {job.installPath && (
+        <button
+          type="button"
+          onClick={() => onOpenFolder(job.installPath!)}
+          className="flex w-fit items-center gap-1.5 text-meta text-ink-2 transition-colors hover:text-ink"
+        >
+          <FolderOpen className="size-3.5" aria-hidden="true" />
+          {t("Open install folder")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ErrorNotice({ message }: { message: string }) {
+  return (
+    <p role="alert" className="flex items-start gap-2 border-l-2 border-danger pl-3 text-label leading-relaxed text-danger">
+      <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span>{message}</span>
+    </p>
+  );
+}
+
+function transportLabel(transport: DownloadTransport): string {
+  switch (transport) {
+    case "files":
+      return t("Files");
+    case "stream":
+      return t("Stream");
+    case "archive":
+      return t("Archive");
+    default:
+      return t("Automatic");
+  }
+}
+
+function streamReasonText(reason: StreamBlockReason | null, format: string | null): string | null {
+  switch (reason) {
+    case "disabled-in-settings":
+      return t("Stream installs are turned off in Settings → Downloads.");
+    case "server-unsupported":
+      return t("The server cannot stream this archive.");
+    case "not-zip":
+      return t("Only ZIP archives can stream. This one is {format}.", { format: format ?? "" });
+    case "unknown-format":
+      return t("This version has no format details, so streaming cannot be chosen.");
+    default:
+      return null;
+  }
+}
+
+function jobLedTone(job: InstallJob): LedTone {
+  switch (job.phase) {
+    case "done":
+      return "ok";
+    case "error":
+    case "cancelled":
+    case "interrupted":
+      return "danger";
+    case "waitingForSpace":
+      return "warn";
+    case "paused":
+      return "muted";
+    case "verifying":
+      return "info";
+    default:
+      return "signal";
+  }
 }

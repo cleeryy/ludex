@@ -369,6 +369,11 @@ export interface CloudSaveCandidate {
 export interface CloudSaveStatus {
   gameId: number;
   serverConfigured: boolean;
+  /**
+   * The server rejected the saved session (or none is stored). The panel offers
+   * one action — sign in again — and automatic retries are stopped.
+   */
+  authRequired: boolean;
   paths: CloudSavePath[];
   /** Guessed folders and the automatic decision for each (#180). */
   candidates: CloudSaveCandidate[];
@@ -3052,6 +3057,37 @@ export interface UpdateInfo {
   sizeBytes: number | null;
 }
 
+/** Install kind the desktop detected at update time (#312). */
+export type UpdateInstallKind =
+  | "appimage"
+  | "dpkg"
+  | "rpm"
+  | "pacman"
+  | "system"
+  | "portable"
+  | "bundled";
+
+/**
+ * How this desktop install is managed (#312).
+ *
+ * A package-managed (`dpkg`/`rpm`/`pacman`) or system-owned install cannot be
+ * replaced by Ludex: the update center shows `command` instead of the one-click
+ * button, so it never offers an action that would fail on a root-owned file.
+ */
+export interface UpdateInstall {
+  kind: UpdateInstallKind;
+  /** Package that owns the executable, for a package-managed install. */
+  package: string | null;
+  /** File an update has to replace. */
+  target: string | null;
+  /** `user:group (mode)` of the target, when it can be read. */
+  owner: string | null;
+  /** Exact package-manager command (dpkg/rpm/pacman); the UI builds the system command. */
+  command: string | null;
+  /** Other commands that update it (the AUR helper form of a pacman package). */
+  alternateCommands: string[];
+}
+
 /** Result of an application update check (#16, #163). */
 export interface UpdateStatus {
   configured: boolean;
@@ -3065,6 +3101,8 @@ export interface UpdateStatus {
   /** False for a skipped version: no toast, no badge, no startup prompt. */
   notify: boolean;
   available: UpdateInfo | null;
+  /** How this copy is installed, so the center offers an update it can do (#312). */
+  install: UpdateInstall;
   message: string | null;
 }
 

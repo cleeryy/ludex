@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -36,6 +36,7 @@ import type {
   SaveSnapshot,
 } from "@/lib/types";
 import { useToast } from "@/state/toasts";
+import { useAuth } from "@/state/auth";
 import { Button, IconButton, Input, Progress, Skeleton, Switch } from "@/components/ui/controls";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/select";
@@ -63,6 +64,8 @@ export function CloudSavesPanel({
   installed: boolean;
 }) {
   const { push } = useToast();
+  const { signOut } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const native = cloudSavesAvailable();
   const saves = useQuery({
@@ -100,6 +103,7 @@ export function CloudSavesPanel({
   const [policyBusy, setPolicyBusy] = useState(false);
   const [searching, setSearching] = useState(false);
   const [retryBlocked, setRetryBlocked] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [chooseTarget, setChooseTarget] = useState<string | null>(null);
   const [choosePath, setChoosePath] = useState("");
   const [choosing, setChoosing] = useState(false);
@@ -188,6 +192,7 @@ export function CloudSavesPanel({
       cloudSaves.onSynced(refresh),
       cloudSaves.onPending(refresh),
       cloudSaves.onDetected(refresh),
+      cloudSaves.onAuthRequired(refresh),
     ]).then((offs) => {
       if (cancelled) offs.forEach((off) => off());
       else unlisteners.push(...offs);
@@ -260,6 +265,20 @@ export function CloudSavesPanel({
     if (delay > 0) {
       setRetryBlocked(true);
       retryTimer.current = window.setTimeout(() => setRetryBlocked(false), delay);
+    }
+  };
+
+  // A rejected session is one action, never a retry loop: drop the webview
+  // token, then the login screen signs in and `adoptSession` writes the fresh
+  // token to the desktop copy the sync engine reads.
+  const reauthenticate = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+      navigate("/login", { replace: true });
+    } finally {
+      setSigningOut(false);
     }
   };
 
@@ -577,7 +596,32 @@ export function CloudSavesPanel({
 
           {native && status && (
             <>
-              {!status.serverConfigured && (
+              {status.authRequired && (
+                <div
+                  className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border border-warning/40 bg-warning/[0.05] px-3 py-2.5"
+                  role="alert"
+                >
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-2 text-label font-medium text-ink">
+                      <AlertTriangle className="size-3.5 shrink-0 text-warning" aria-hidden="true" />
+                      {t("The server rejected the saved session")}
+                    </p>
+                    <p className="mt-0.5 max-w-[62ch] text-meta leading-relaxed text-ink-2">
+                      {t("Automatic backup stopped instead of retrying. Sign in again to keep archiving this game's saves.")}
+                    </p>
+                  </div>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    loading={signingOut}
+                    onClick={() => void reauthenticate()}
+                  >
+                    {t("Sign in again")}
+                  </Button>
+                </div>
+              )}
+
+              {!status.serverConfigured && !status.authRequired && (
                 <p className="mt-3 border-l-2 border-line-2 pl-3 text-label leading-relaxed text-ink-3">
                   Connect the desktop app to your Ludex server to upload and restore snapshots.
                 </p>
@@ -746,7 +790,7 @@ export function CloudSavesPanel({
                   size="sm"
                   icon={<RefreshCw className="size-3.5" />}
                   loading={syncing}
-                  disabled={!status.serverConfigured}
+                  disabled={!status.serverConfigured || status.authRequired}
                   onClick={() => void syncNow()}
                 >
                   {t("Sync now")}
@@ -755,7 +799,7 @@ export function CloudSavesPanel({
                   variant="ghost"
                   size="sm"
                   icon={<RotateCcw className="size-3.5" />}
-                  disabled={!status.latest || !status.serverConfigured}
+                  disabled={!status.latest || !status.serverConfigured || status.authRequired}
                   onClick={() => setRestoreOpen(true)}
                 >
                   {t("Restore latest")}

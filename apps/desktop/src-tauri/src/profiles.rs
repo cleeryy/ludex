@@ -323,6 +323,125 @@ pub fn upsert(
     Ok(profile)
 }
 
+/// Id of the profile a session for `url` belongs to.
+///
+/// An existing profile with the same address always wins, so a second login to
+/// a saved server updates that profile instead of forking a duplicate. A
+/// loopback address while the app runs the embedded server is the local
+/// profile; everything else is the URL hash.
+fn session_profile_id(settings: &LocalSettings, url: &str) -> String {
+    if let Some(profile) = settings.servers.iter().find(|profile| profile.url == url) {
+        return profile.id.clone();
+    }
+    if settings.mode == Mode::Local && is_loopback_url(url) {
+        return LOCAL_SERVER_ID.to_string();
+    }
+    server_id_for(url)
+}
+
+fn is_loopback_url(url: &str) -> bool {
+    let authority = url
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(url)
+        .split('/')
+        .next()
+        .unwrap_or(url);
+    // Strip the port; IPv6 literals keep their brackets.
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else {
+        authority.split(':').next().unwrap_or(authority)
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host == "127.0.0.1"
+        || host == "::1"
+        || host == "0.0.0.0"
+}
+
+/// Persist one completed sign-in: the token reaches the profile secret **and**
+/// `settings.token`, and the active connection points at `url`.
+///
+/// This is the single writer for the desktop session. The webview keeps
+/// its own token store for API requests; the native sync engine reads the
+/// profile secret, so a sign-in that skipped this call left the engine on a
+/// stale JWT and cloud saves answered 401 while the page still worked.
+///
+/// The secret store is written first: if the settings file write then fails,
+/// the next read still finds the fresh token. A keychain failure falls back to
+/// the SQLite store inside [`SecretStore`] and never blocks the sign-in.
+///
+/// [`clear_session`] is its mirror for sign-out.
+pub fn persist_session(
+    settings: &mut LocalSettings,
+    secrets: &SecretStore,
+    url: &str,
+    token: &str,
+    now: &str,
+) -> Result<ServerProfile, String> {
+    let url = normalize_url(url)?;
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("The server did not return a session token.".to_string());
+    }
+    let id = session_profile_id(settings, &url);
+    settings.mode = if id == LOCAL_SERVER_ID {
+        Mode::Local
+    } else {
+        Mode::Remote
+    };
+    settings.server_url = url.clone();
+    settings.token = Some(token.to_string());
+    settings.active_server_id = id.clone();
+
+    let profile = match settings.servers.iter_mut().find(|profile| profile.id == id) {
+        Some(profile) => {
+            profile.url = url.clone();
+            if profile.label.trim().is_empty() {
+                profile.label = default_label(&id, &url);
+            }
+            profile.last_used_at = Some(now.to_string());
+            profile.clone()
+        }
+        None => {
+            let profile = ServerProfile {
+                id: id.clone(),
+                label: default_label(&id, &url),
+                url,
+                username: None,
+                last_used_at: Some(now.to_string()),
+                created_at: Some(now.to_string()),
+            };
+            settings.servers.push(profile.clone());
+            profile
+        }
+    };
+
+    secrets.set(&secret_key(&profile.id), token)?;
+    Ok(profile)
+}
+
+/// Forget the active session, keeping the profile row.
+///
+/// `settings.token` and the active profile's secret are removed; the URL, label
+/// and username stay, so the next sign-in finds the same server. The secret is
+/// deleted first: the sync engine prefers it over `settings.token`, and a read
+/// after sign-out must not resurrect the session.
+pub fn clear_session(settings: &mut LocalSettings, secrets: &SecretStore) -> Result<(), String> {
+    settings.token = None;
+    let active = settings.active_server_id.trim();
+    if active.is_empty() {
+        return Ok(());
+    }
+    let key = secret_key(active);
+    // Nothing stored means nothing to delete; skipping the call also avoids
+    // demoting a keychain backend over a missing entry.
+    if matches!(secrets.get(&key), Ok(None)) {
+        return Ok(());
+    }
+    secrets.delete(&key)
+}
+
 /// Point the app at a saved profile. The caller stores/loads the token.
 pub fn apply_active(
     settings: &mut LocalSettings,
@@ -730,6 +849,187 @@ mod tests {
         .unwrap();
         assert_eq!(settings.servers[0].label, "Living room");
         assert_eq!(settings.token.as_deref(), Some("jwt"));
+    }
+
+    #[test]
+    fn a_persisted_session_reaches_the_profile_secret_and_survives_a_reload() {
+        let dir = temp_dir("session");
+        let store = SecretStore::for_tests(&dir, None);
+        let mut settings = LocalSettings::default();
+
+        let profile = persist_session(
+            &mut settings,
+            &store,
+            "HTTPS://Ludex.Example.com/",
+            "  jwt-fresh  ",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap();
+
+        assert_eq!(settings.mode, Mode::Remote);
+        assert_eq!(settings.server_url, "https://ludex.example.com");
+        assert_eq!(settings.token.as_deref(), Some("jwt-fresh"));
+        assert_eq!(settings.active_server_id, profile.id);
+        assert_eq!(
+            store.get(&secret_key(&profile.id)).unwrap().as_deref(),
+            Some("jwt-fresh")
+        );
+
+        // A restart reads the settings file back and the profile secret from
+        // the same app-data folder: both must still carry the session.
+        let path = dir.join("settings.json");
+        crate::settings::save(&path, &settings).unwrap();
+        let reloaded = crate::settings::load(&path, &dir);
+        assert_eq!(reloaded.server_url, "https://ludex.example.com");
+        assert_eq!(reloaded.token.as_deref(), Some("jwt-fresh"));
+        assert_eq!(reloaded.active_server_id, profile.id);
+        assert_eq!(reloaded.servers.len(), 1);
+
+        let reopened = SecretStore::for_tests(&dir, None);
+        assert_eq!(
+            reopened.get(&secret_key(&profile.id)).unwrap().as_deref(),
+            Some("jwt-fresh")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_session_updates_the_same_profile_instead_of_forking() {
+        let dir = temp_dir("session-repeat");
+        let store = SecretStore::for_tests(&dir, None);
+        let mut settings = LocalSettings::default();
+
+        let first = persist_session(
+            &mut settings,
+            &store,
+            "https://one.example.com",
+            "jwt-1",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap();
+        let second = persist_session(
+            &mut settings,
+            &store,
+            "https://one.example.com/",
+            "jwt-2",
+            "2026-12-03T11:00:00Z",
+        )
+        .unwrap();
+
+        assert_eq!(first.id, second.id);
+        assert_eq!(settings.servers.len(), 1);
+        assert_eq!(settings.token.as_deref(), Some("jwt-2"));
+        assert_eq!(
+            store.get(&secret_key(&first.id)).unwrap().as_deref(),
+            Some("jwt-2")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_loopback_session_while_local_updates_the_local_profile() {
+        let dir = temp_dir("session-local");
+        let store = SecretStore::for_tests(&dir, None);
+        let mut settings = LocalSettings {
+            mode: Mode::Local,
+            ..LocalSettings::default()
+        };
+
+        let local = persist_session(
+            &mut settings,
+            &store,
+            "http://127.0.0.1:41000",
+            "local-jwt",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(local.id, LOCAL_SERVER_ID);
+        assert_eq!(settings.mode, Mode::Local);
+        assert_eq!(settings.active_server_id, LOCAL_SERVER_ID);
+
+        // A remote address switches the connection instead of being filed as
+        // the embedded server.
+        let remote = persist_session(
+            &mut settings,
+            &store,
+            "https://remote.example.com",
+            "remote-jwt",
+            "2026-12-03T11:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(remote.id, server_id_for("https://remote.example.com"));
+        assert_eq!(settings.mode, Mode::Remote);
+        assert_eq!(settings.server_url, "https://remote.example.com");
+        assert_eq!(settings.servers.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_session_without_a_token_is_refused() {
+        let dir = temp_dir("session-empty");
+        let store = SecretStore::for_tests(&dir, None);
+        let mut settings = LocalSettings::default();
+        let error = persist_session(
+            &mut settings,
+            &store,
+            "https://one.example.com",
+            "   ",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap_err();
+        assert!(error.contains("session token"));
+        assert!(settings.token.is_none());
+        assert!(settings.servers.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_a_session_keeps_the_profile_and_drops_the_token() {
+        let dir = temp_dir("session-clear");
+        let store = SecretStore::for_tests(&dir, None);
+        let mut settings = LocalSettings::default();
+        let profile = persist_session(
+            &mut settings,
+            &store,
+            "https://one.example.com",
+            "jwt",
+            "2026-12-03T10:00:00Z",
+        )
+        .unwrap();
+        // A saved row can carry a custom label and username; neither is a
+        // session and both must survive sign-out.
+        settings.servers[0].label = "Living room".to_string();
+        settings.servers[0].username = Some("mara".to_string());
+
+        clear_session(&mut settings, &store).unwrap();
+
+        assert!(settings.token.is_none());
+        assert_eq!(settings.active_server_id, profile.id);
+        assert_eq!(settings.server_url, "https://one.example.com");
+        assert_eq!(settings.servers.len(), 1);
+        assert_eq!(settings.servers[0].url, "https://one.example.com");
+        assert_eq!(settings.servers[0].label, "Living room");
+        assert_eq!(settings.servers[0].username.as_deref(), Some("mara"));
+        assert!(store
+            .get(&secret_key(&settings.active_server_id))
+            .unwrap()
+            .is_none());
+
+        // The signed-out state is what a restart reads: no token, same profile.
+        let path = dir.join("settings.json");
+        crate::settings::save(&path, &settings).unwrap();
+        let reloaded = crate::settings::load(&path, &dir);
+        assert!(reloaded.token.is_none());
+        assert_eq!(reloaded.servers.len(), 1);
+        assert_eq!(reloaded.servers[0].label, "Living room");
+        assert!(SecretStore::for_tests(&dir, None)
+            .get(&secret_key(&profile.id))
+            .unwrap()
+            .is_none());
+
+        // A second sign-out is a no-op, not an error.
+        clear_session(&mut settings, &store).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

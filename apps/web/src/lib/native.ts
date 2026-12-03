@@ -271,6 +271,29 @@ export const native = {
   },
 
   /**
+   * Persist the current webview session on the desktop side.
+   *
+   * The web UI signs in through the server and keeps the JWT in its own token
+   * store; the native cloud-save sync reads the profile secret instead. Every
+   * sign-in or token refresh calls this so the two copies cannot drift apart
+   * (a stale native token made the sync answer 401 while the page worked).
+   */
+  async persistSession(serverUrl: string, token: string): Promise<LocalSettings | null> {
+    if (!isNative()) return null;
+    return invoke<LocalSettings>("persist_session", { serverUrl, token });
+  },
+
+  /**
+   * Sign out on the desktop side: drop `settings.token` and the active
+   * profile's secret, keep the profile row, and clear queued automatic uploads
+   * so the retry worker cannot send anything with the old session.
+   */
+  async clearSession(): Promise<LocalSettings | null> {
+    if (!isNative()) return null;
+    return invoke<LocalSettings>("clear_session");
+  },
+
+  /**
    * Persist only the launcher source selection (#155). `save_settings` merges
    * partial payloads onto the current settings, so the rest of the form is
    * untouched and no other tab's edit is dropped.
@@ -1607,6 +1630,11 @@ export const native = {
   /** Save detection ran again (first page open or after a game exit, #158). */
   async onCloudSaveDetected(handler: (gameId: number) => void): Promise<() => void> {
     return listen<number>("cloud-save://detected", handler);
+  },
+
+  /** The server rejected the saved session: the panel asks for a sign-in. */
+  async onCloudSaveAuthRequired(handler: (gameId: number) => void): Promise<() => void> {
+    return listen<number>("cloud-save://auth-required", handler);
   },
 
   /* ---------------------------- save manager (#295) ------------------------ */

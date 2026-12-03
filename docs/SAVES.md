@@ -456,6 +456,39 @@ Server-side snapshots carry sync metadata (#108):
 The desktop archives the persisted save paths and uploads one snapshot per
 session. Everything below runs locally except the upload/download request.
 
+### Session and token source
+
+The desktop sync never reads the webview token store. The
+`persist_session { serverUrl, token }` command is the single writer for the
+desktop session: it normalises the URL, updates (or creates) the matching
+profile, stores the token under `profiles::secret_key(profile)` and writes
+`settings.token`, so the native copy and the page agree after every sign-in. The
+web UI calls it from `adoptSession` and from every sign-in that issues a token
+(password, MFA, invitation, OIDC); the browser build is unchanged. A stale
+native copy used to survive a re-login and made automatic backup answer
+`401 Unauthorized: Authentication required` while the page still worked.
+
+`client_context` resolves the bearer token in this order:
+
+1. the **active profile secret** (OS keychain, or the SQLite fallback);
+2. `settings.token`, for an older settings file or a secret store that cannot be
+   opened.
+
+The chosen source (`profile-secret` or `settings-token`, never the token) and the
+server URL are logged once when a sync starts. Restores, policy changes and the
+status read use the same resolution.
+
+Signing out calls `clear_session`, the mirror of `persist_session`: it drops
+`settings.token` and the active profile's secret, keeps the profile row (URL,
+label, username) so the next sign-in finds the same server, and clears every
+queued automatic upload. The next sync therefore stops at the "Sign in to the
+server before using cloud saves." path before building an archive or opening a
+request — it is a signed-out state, not a rejected session, so the panel never
+claims a 401. A sync already queued before the sign-out finds an empty retry
+queue; a game that exits while signed out only clears its own pending row. The
+web sign-out also drops the cached save lists and cloud-save status, so the panel
+cannot render the previous session's state.
+
 ### Trigger and debounce
 
 `launch::spawn_watcher` emits `game://exited` after the **whole process tree**
@@ -537,6 +570,13 @@ page shows `pending`, the attempt count, the next attempt and the last error.
 Automatic failures never open a toast: the game page and the `cloud-save://pending`
 event are the only signals.
 
+An auth failure (`401`/`403` from any saves route, whatever the body says) is its
+own state: it is never retried, it clears any scheduled attempt, and
+`CloudSaveStatus.authRequired` becomes `true` (also emitted as
+`cloud-save://auth-required`). The game page then offers one action, "Sign in
+again", which signs out and opens the login screen; the next sign-in persists a
+fresh session through `persist_session`.
+
 ### Conflict policy for multi-device play (#296)
 
 Two devices can play the same game hours apart while the server is unreachable.
@@ -595,7 +635,8 @@ files and bytes, local newest mtime, remote label/size/date/device, the reason
 (`both_changed`, `clock_skew`, `counter_diverged`), the clock offset and
 `server_conflict_id` when the server saw it first. `CloudSaveStatus.policy` and
 `cloud_save_status.clockOffsetSecs` drive the policy field and the clock
-warning.
+warning. `CloudSaveStatus.authRequired` reports a missing or rejected session;
+it is not a generic error and suppresses "Sync now" until a new sign-in.
 
 ### Restore
 
@@ -796,6 +837,10 @@ See the command table in `docs/CONTRACT.md`:
   `pre_restore` safety copy.
 - `prune_save_restore_points { gameId, keep? }`.
 - `set_save_restore_retention { sessions }`.
+- `persist_session { serverUrl, token }` — the desktop session the cloud-save
+  engine reads; see "Session and token source".
+- `clear_session` — drops that session (token + profile secret) and the queued
+  uploads, keeps the profile row; called by the web sign-out in the desktop app.
 
 The first four are local. No host path is ever included in an API request, log
 line sent to the server, telemetry or error report.

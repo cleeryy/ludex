@@ -1,9 +1,10 @@
 //! Portable Linux self-update (#312).
 //!
 //! A bare ELF in `/opt/ludex` (or `~/.local/bin`) is not an AppImage and does
-//! not belong to a dpkg/rpm package. The Tauri updater has no path for it: a
-//! build compiled for the rpm bundle runs `rpm`, a build compiled for the deb
-//! bundle runs `dpkg`, and both end in the generic "Failed to install package".
+//! not belong to a dpkg/rpm/pacman package. The Tauri updater has no path for
+//! it: a build compiled for the rpm bundle runs `rpm`, a build compiled for the
+//! deb bundle runs `dpkg`, and both end in the generic "Failed to install
+//! package".
 //!
 //! This module owns the third path. It downloads the `.deb` the release already
 //! publishes (edge and stable both ship it), verifies it with the same minisign
@@ -17,6 +18,12 @@
 //!    target, and the directory is fsynced;
 //! 4. if the second rename fails, `<target>.old` is renamed back, so a failure
 //!    never leaves a missing or half-written executable.
+//!
+//! A non-writable file under `/opt`, `/usr` or `/usr/local` that no package owns
+//! is a *system* install instead (`TargetPolicy::Manual`): the binary is still
+//! downloaded, verified and staged, but the updater refuses before any rename
+//! and reports the `sudo install -m755` command. The steps above describe the
+//! fully portable case (`TargetPolicy::Replace`).
 //!
 //! Nothing is replaced before the archive verified, and a non-writable folder
 //! produces an error naming the path, its owner and mode, the cause, and the
@@ -37,6 +44,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::app::{configured_pubkey, resolve_endpoint, UpdateStatus};
+use super::install_kind::metadata_label;
 use super::{scrub_text, scrub_url, UpdateProgress};
 use crate::install_health;
 use crate::state::AppState;
@@ -246,6 +254,28 @@ impl TargetPermission {
         }
     }
 
+    /// Describe a target the updater refuses to touch because it belongs to the
+    /// system and no package manages it (`InstallKind::System`): the replace is
+    /// never attempted, and the verified binary is the source of the command.
+    pub fn system_managed(target: &Path, staged: &Path) -> Self {
+        let dir = target
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(target);
+        let (owner, mode) = metadata_label(target)
+            .or_else(|| metadata_label(dir))
+            .unwrap_or_else(|| ("unknown".to_string(), "unknown".to_string()));
+        Self {
+            target: target.to_path_buf(),
+            dir: dir.to_path_buf(),
+            owner,
+            mode,
+            cause: "no package manages it, and replacing a system file needs administrator rights"
+                .to_string(),
+            staged: Some(staged.to_path_buf()),
+        }
+    }
+
     /// The message a user (or a maintainer reading the log) can act on.
     #[must_use]
     pub fn message(&self) -> String {
@@ -272,41 +302,6 @@ impl TargetPermission {
         }
         message
     }
-}
-
-/// `owner:group` and `0755` for a path, when the platform exposes them.
-fn metadata_label(path: &Path) -> Option<(String, String)> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let metadata = fs::metadata(path).ok()?;
-        let uid = metadata.uid();
-        let gid = metadata.gid();
-        let user = name_from_table(&fs::read_to_string("/etc/passwd").unwrap_or_default(), uid)
-            .unwrap_or_else(|| uid.to_string());
-        let group = name_from_table(&fs::read_to_string("/etc/group").unwrap_or_default(), gid)
-            .unwrap_or_else(|| gid.to_string());
-        Some((
-            format!("{user}:{group}"),
-            format!("{:04o}", metadata.mode() & 0o7777),
-        ))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// Name of an id in a `passwd`-style table (the id is the third field in both
-/// `/etc/passwd` and `/etc/group`).
-fn name_from_table(table: &str, id: u32) -> Option<String> {
-    table.lines().find_map(|line| {
-        let mut fields = line.split(':');
-        let name = fields.next()?;
-        let value: u32 = fields.nth(1)?.parse().ok()?;
-        (value == id && !name.is_empty()).then(|| name.to_string())
-    })
 }
 
 /* ---------------------------- filesystem hooks --------------------------- */
@@ -384,6 +379,30 @@ pub struct PortablePlan {
     pub pubkey: String,
     pub target: PathBuf,
     pub staging: PathBuf,
+    /// What may happen to the target once the download verified.
+    pub policy: TargetPolicy,
+}
+
+/// What the updater may do with the target after verification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetPolicy {
+    /// Replace the executable in place (portable install).
+    Replace,
+    /// Never touch the target: keep the verified binary and report the exact
+    /// `sudo install` command (a system-owned install, see
+    /// [`super::install_kind::InstallKind::System`]).
+    Manual,
+}
+
+impl TargetPolicy {
+    /// Install-kind label of the attempt, used in the log summary.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Replace => "portable",
+            Self::Manual => "system",
+        }
+    }
 }
 
 /// A verified binary that is now the installed one.
@@ -430,8 +449,9 @@ fn base64_text(value: &str) -> Result<String, String> {
     String::from_utf8(decoded).map_err(|_| "the release metadata is not UTF-8".to_string())
 }
 
-/// Verify, extract, stage and replace. No network, no UI: the caller resolves
-/// the artifact and this function is what the tests call (no real download).
+/// Verify, extract, stage and (unless the policy is `Manual`) replace. No
+/// network, no UI: the caller resolves the artifact and this function is what
+/// the tests call (no real download).
 pub fn install_verified(
     fs: &dyn UpdateFs,
     plan: &PortablePlan,
@@ -464,6 +484,13 @@ pub fn install_verified(
     let binary = extract_deb_binary(artifact, DEB_BINARY)?;
     let commit = validate_binary(&binary)?;
     write_staged(fs, &plan.staging, &binary)?;
+    // A system-owned target is never named to `rename`: the verified binary
+    // stays on disk and the error carries the `sudo install` command (#312).
+    if plan.policy == TargetPolicy::Manual {
+        return Err(PortableError::NotWritable(Box::new(
+            TargetPermission::system_managed(&plan.target, &plan.staging),
+        )));
+    }
     let replaced = replace_binary(fs, &plan.target, &binary, Some(&plan.staging))?;
     Ok(Installed {
         version: plan.version.clone(),
@@ -859,22 +886,27 @@ fn push_field(out: &mut String, key: &str, value: &str) {
 
 /// Download, verify and install the portable update for the available version.
 ///
+/// `policy` decides whether the target is replaced (`Replace`) or kept with the
+/// verified binary staged for a manual `sudo install` (`Manual`).
+///
 /// Returns the installed binary; the caller owns the UI status and event.
 pub async fn run(
     app: &AppHandle,
     status: &UpdateStatus,
     expected: &str,
     target: &Path,
+    policy: TargetPolicy,
 ) -> Result<Installed, String> {
     let state = app
         .try_state::<AppState>()
         .ok_or_else(|| "Could not read the application state.".to_string())?;
     let endpoint = resolve_endpoint(&state.http, status.channel).await?;
-    let mut attempt = AttemptFields::new("portable", expected, &status.current_version, &endpoint);
+    let mut attempt =
+        AttemptFields::new(policy.kind(), expected, &status.current_version, &endpoint);
     attempt.target = Some(target.display().to_string());
     tracing::info!(attempt = %attempt.summary(), "application update attempt");
 
-    let result = install_portable(app, &state, &mut attempt, target).await;
+    let result = install_portable(app, &state, &mut attempt, target, policy).await;
     match &result {
         Ok(installed) => {
             attempt.version = installed.version.clone();
@@ -899,6 +931,7 @@ async fn install_portable(
     state: &AppState,
     attempt: &mut AttemptFields,
     target: &Path,
+    policy: TargetPolicy,
 ) -> Result<Installed, PortableError> {
     if cfg!(debug_assertions) {
         return Err(PortableError::Refused {
@@ -960,6 +993,7 @@ async fn install_portable(
         pubkey,
         target: target.to_path_buf(),
         staging,
+        policy,
     };
     // #186: record the expectation right before the binary is replaced, so a
     // crash during the replace is visible on the next start but a failed
@@ -1267,6 +1301,7 @@ mod tests {
             pubkey: "cHVia2V5".to_string(),
             target,
             staging: root.path.join("updates").join("ludex-0.4.25"),
+            policy: TargetPolicy::Replace,
         }
     }
 
@@ -1462,6 +1497,40 @@ mod tests {
     }
 
     #[test]
+    fn a_system_install_keeps_the_verified_binary_and_never_touches_the_target() {
+        let root = TempRoot::new("system");
+        let target = root.path.join("ludex");
+        fs::write(&target, b"the old build").unwrap();
+        let plan = PortablePlan {
+            policy: TargetPolicy::Manual,
+            ..plan_for(&root, target.clone())
+        };
+        let binary = fake_binary(b"");
+        let deb = build_deb(&binary, "gz");
+
+        let error = install_verified(&SystemFs, &plan, &deb, &FakeVerifier::ok()).unwrap_err();
+
+        assert_eq!(TargetPolicy::Manual.kind(), "system");
+        assert_eq!(TargetPolicy::Replace.kind(), "portable");
+        assert_eq!(error.stage(), "writability");
+        let message = error.message();
+        assert!(message.contains("Nothing was replaced"), "{message}");
+        assert!(message.contains("no package manages it"), "{message}");
+        assert!(message.contains("sudo install -m755"), "{message}");
+        assert!(
+            message.contains(&plan.staging.display().to_string()),
+            "{message}"
+        );
+        assert!(message.contains(&target.display().to_string()), "{message}");
+        // The target is untouched: no rename was attempted, and no `.old` or
+        // `.new-<pid>` file appeared next to it.
+        assert_eq!(fs::read(&target).unwrap(), b"the old build");
+        assert!(!root.path.join("ludex.old").exists());
+        // The verified download stays on disk for the manual command.
+        assert_eq!(fs::read(&plan.staging).unwrap(), binary);
+    }
+
+    #[test]
     fn the_permission_message_names_owner_mode_and_command() {
         let permission = TargetPermission {
             target: PathBuf::from("/opt/ludex/ludex"),
@@ -1619,15 +1688,6 @@ mod tests {
         assert!(!summary.contains('\n'), "{summary}");
         assert!(summary.contains("artifact=https://objects.example.test/Ludex.deb"));
         assert!(summary.contains("failure=\"GET https://example.test/x failed second line\""));
-    }
-
-    #[test]
-    fn ids_are_resolved_from_the_passwd_table() {
-        let passwd = "root:x:0:0:root:/root:/bin/bash\ncleeryy:x:1000:1000::/home/c:/bin/sh\n";
-        assert_eq!(name_from_table(passwd, 0).as_deref(), Some("root"));
-        assert_eq!(name_from_table(passwd, 1000).as_deref(), Some("cleeryy"));
-        assert_eq!(name_from_table(passwd, 4242), None);
-        assert_eq!(name_from_table("", 0), None);
     }
 
     #[test]
