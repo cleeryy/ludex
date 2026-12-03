@@ -363,8 +363,45 @@ pub struct AppState {
     pub shader_prep: Arc<crate::shader_prep::ShaderPrepQueue>,
 }
 
+/// Why the application state could not be built at startup (#394).
+///
+/// The database variant keeps [`db::DbOpenError`] intact so `lib.rs` can tell
+/// a file written by a newer build (which must show a dialog and exit
+/// non-zero) apart from settings or folder failures (which keep failing the
+/// setup hook).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartupError {
+    /// The local index could not be opened.
+    Database(db::DbOpenError),
+    /// Settings, folders, the HTTP client or another non-database failure.
+    Other(String),
+}
+
+impl std::fmt::Display for StartupError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(error) => error.fmt(f),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for StartupError {}
+
+impl From<db::DbOpenError> for StartupError {
+    fn from(error: db::DbOpenError) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl From<String> for StartupError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
 impl AppState {
-    pub fn new(app: &AppHandle) -> Result<Self, String> {
+    pub fn new(app: &AppHandle) -> Result<Self, StartupError> {
         let app_data = app
             .path()
             .app_data_dir()
@@ -544,7 +581,7 @@ impl AppState {
     /// while a job or a game is running by the command layer.
     pub fn open_server_database(&self, active_id: &str) -> Result<(), String> {
         let path = profiles::adopt_legacy_database(&self.app_data, active_id)?;
-        let connection = db::open(&path)?;
+        let connection = db::open(&path).map_err(|error| error.to_string())?;
         let mut guard = self
             .db
             .lock()

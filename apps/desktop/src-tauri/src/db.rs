@@ -4,7 +4,7 @@
 //! this machine, plus local play sessions waiting to be synced to the server.
 //! It is not the server database.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -736,30 +736,71 @@ pub struct ConfigEditRecord {
     pub created_at: String,
 }
 
-pub fn open(path: &Path) -> Result<Connection, String> {
+/// Why the local index could not be opened.
+///
+/// The newer-schema case is typed on purpose (#394): startup must recognise
+/// it and explain the mismatch in a dialog, not die on a bare string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DbOpenError {
+    /// The file was written by a newer Ludex: its `user_version` is ahead of
+    /// [`SCHEMA_VERSION`]. SQLite would happily read the newer schema, so the
+    /// file is refused before any statement touches it. Never auto-downgrade.
+    NewerSchema {
+        /// `user_version` recorded by the newer build.
+        found: i64,
+        /// Highest schema version this build understands.
+        supported: i64,
+        /// The database the user has to update around or restore.
+        path: PathBuf,
+    },
+    /// Any other failure: folder creation, SQLite open, pragmas, the
+    /// pre-migration snapshot or the migration itself.
+    Other(String),
+}
+
+impl std::fmt::Display for DbOpenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NewerSchema {
+                found,
+                supported,
+                path,
+            } => f.write_str(&downgrade_error(path, *found, *supported)),
+            Self::Other(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for DbOpenError {}
+
+pub fn open(path: &Path) -> Result<Connection, DbOpenError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| {
-            format!(
+            DbOpenError::Other(format!(
                 "Could not create the desktop data folder {}: {e}",
                 parent.display()
-            )
+            ))
         })?;
     }
 
     let connection = Connection::open(path).map_err(|e| {
-        format!(
+        DbOpenError::Other(format!(
             "Could not open the desktop database {}: {e}",
             path.display()
-        )
+        ))
     })?;
     connection
         .busy_timeout(Duration::from_secs(10))
-        .map_err(|e| format!("Could not configure the desktop database: {e}"))?;
+        .map_err(|e| {
+            DbOpenError::Other(format!("Could not configure the desktop database: {e}"))
+        })?;
     connection
         .execute_batch(
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;",
         )
-        .map_err(|e| format!("Could not initialise the desktop database: {e}"))?;
+        .map_err(|e| {
+            DbOpenError::Other(format!("Could not initialise the desktop database: {e}"))
+        })?;
     prepare_and_migrate(&connection, path)?;
     Ok(connection)
 }
@@ -770,37 +811,42 @@ pub fn open(path: &Path) -> Result<Connection, String> {
 /// touched), the snapshot is taken before any statement runs (a failed
 /// migration must always have a restore point), and only then does
 /// [`migrate`] open its transaction.
-fn prepare_and_migrate(connection: &Connection, path: &Path) -> Result<(), String> {
-    let version = read_user_version(connection)?;
+fn prepare_and_migrate(connection: &Connection, path: &Path) -> Result<(), DbOpenError> {
+    let version = read_user_version(connection).map_err(DbOpenError::Other)?;
     if version > SCHEMA_VERSION {
-        return Err(downgrade_error(path, version));
+        return Err(DbOpenError::NewerSchema {
+            found: version,
+            supported: SCHEMA_VERSION,
+            path: path.to_path_buf(),
+        });
     }
     if version >= SCHEMA_VERSION {
         return Ok(());
     }
-    backup_before_migration(connection, path, version)?;
-    migrate(connection)
+    backup_before_migration(connection, path, version).map_err(DbOpenError::Other)?;
+    migrate(connection).map_err(DbOpenError::Other)
 }
 
 /// Clear, actionable message for a database written by a newer build.
 ///
-/// This is the edge-channel trap: the updater can move a user forward and then
-/// a stable build opens the same file. SQLite happily reads a newer schema, so
-/// without this guard the old code would run queries against columns it does
-/// not know and corrupt rows silently. Never auto-downgrade.
-fn downgrade_error(path: &Path, version: i64) -> String {
+/// Shown verbatim in the startup dialog (#394) and in logs. The edge-channel
+/// trap: the updater can move a user forward and then a stable build opens the
+/// same file. SQLite happily reads a newer schema, so without this guard the
+/// old code would run queries against columns it does not know and corrupt
+/// rows silently. Never auto-downgrade.
+fn downgrade_error(path: &Path, version: i64, supported: i64) -> String {
     let location = path
         .parent()
         .map(|directory| directory.display().to_string())
         .unwrap_or_else(|| path.display().to_string());
     format!(
-        "This library was opened by a newer Ludex (database version {version}, this build supports {SCHEMA_VERSION}). \
-         Update Ludex to open it again. If you need to go back to an older build, restore one of the pre-migration \
-         backups from {location} (files named {prefix}*.db) over {} or move it aside to start with an empty library.",
-        path.file_name()
+        "This library's database was written by a newer Ludex (database version {version}, this build supports {supported}), \
+         so this build cannot open it. Update Ludex to open it again, or restore one of the pre-migration \
+         backups from {location} (files named {prefix}*.db) over {file}. Nothing was changed.",
+        file = path
+            .file_name()
             .map(|name| name.to_string_lossy().to_string())
             .unwrap_or_else(|| "the database".to_string()),
-        version = version,
         prefix = backup_prefix(path),
     )
 }
@@ -7036,15 +7082,25 @@ mod tests {
         }
 
         let error = open(&path).unwrap_err();
-        assert!(error.contains("newer Ludex"), "{error}");
-        assert!(error.contains(&format!("version {newer}")), "{error}");
-        assert!(
-            error.contains(&format!("supports {SCHEMA_VERSION}")),
-            "{error}"
+        assert_eq!(
+            error,
+            DbOpenError::NewerSchema {
+                found: newer,
+                supported: SCHEMA_VERSION,
+                path: path.clone(),
+            }
         );
+        let text = error.to_string();
+        assert!(text.contains("newer Ludex"), "{text}");
+        assert!(text.contains(&format!("version {newer}")), "{text}");
+        assert!(
+            text.contains(&format!("supports {SCHEMA_VERSION}")),
+            "{text}"
+        );
+        assert!(text.contains("cannot open"), "{text}");
         // The message names the backup pattern, so a user can recover without
         // reading source.
-        assert!(error.contains("-backup-"), "{error}");
+        assert!(text.contains("-backup-"), "{text}");
 
         // Nothing was migrated or downgraded behind the error.
         let connection = Connection::open(&path).unwrap();
@@ -7055,6 +7111,59 @@ mod tests {
         assert!(backup_files(&root).is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_memory_database_from_a_newer_build_returns_the_typed_error() {
+        let connection = memory_database();
+        let newer = SCHEMA_VERSION + 1;
+        connection
+            .pragma_update(None, "user_version", newer)
+            .unwrap();
+
+        let error = prepare_and_migrate(&connection, Path::new(":memory:"))
+            .expect_err("a newer schema must not open");
+
+        assert_eq!(
+            error,
+            DbOpenError::NewerSchema {
+                found: newer,
+                supported: SCHEMA_VERSION,
+                path: PathBuf::from(":memory:"),
+            }
+        );
+        let DbOpenError::NewerSchema {
+            found, supported, ..
+        } = error
+        else {
+            panic!("expected the typed newer-schema error");
+        };
+        assert_eq!(found, newer);
+        assert_eq!(supported, SCHEMA_VERSION);
+        // The file is untouched: no statement ran against the newer schema.
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, newer);
+    }
+
+    #[test]
+    fn a_supported_database_still_opens() {
+        // A fully migrated index is exactly at SCHEMA_VERSION.
+        let connection = memory_database();
+        prepare_and_migrate(&connection, Path::new(":memory:"))
+            .expect("the supported version opens without a dialog");
+        let version: i64 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+
+        // A brand-new in-memory index still migrates from zero.
+        let fresh = open(Path::new(":memory:")).expect("a fresh in-memory index opens");
+        let version: i64 = fresh
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
     }
 
     #[test]

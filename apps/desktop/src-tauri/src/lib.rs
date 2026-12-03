@@ -64,6 +64,7 @@ mod server;
 mod settings;
 mod shader_prep;
 mod space;
+mod startup;
 mod state;
 mod steam;
 mod storage_suggest;
@@ -191,10 +192,30 @@ pub fn run() {
             diagnostics::install_panic_hook(app.handle().clone());
             let state = match state::AppState::new(app.handle()) {
                 Ok(state) => state,
-                Err(error) => {
-                    diagnostics::record_startup_failure(app.handle(), &error);
-                    return Err(std::io::Error::other(error).into());
-                }
+                Err(error) => match startup::action_for(&error) {
+                    // #394: a database written by a newer Ludex must never
+                    // take the window down with no explanation. The plugin
+                    // queues a native modal on the event loop; returning here
+                    // lets it show, and the dialog callback exits non-zero.
+                    startup::StartupAction::ShowNewerDatabase {
+                        found,
+                        supported,
+                        message,
+                    } => {
+                        tracing::error!(
+                            found,
+                            supported,
+                            message = %message,
+                            "the local library was written by a newer Ludex; showing the startup dialog"
+                        );
+                        startup::show_newer_database_dialog(app.handle(), &message);
+                        return Ok(());
+                    }
+                    startup::StartupAction::Abort(message) => {
+                        diagnostics::record_startup_failure(app.handle(), &message);
+                        return Err(std::io::Error::other(message).into());
+                    }
+                },
             };
             let settings = state.settings_snapshot();
             // #228: now that the app data folder is known, mirror tracing to
