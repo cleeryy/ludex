@@ -6,7 +6,7 @@
 # SHA256SUMS, checked by scripts/check-packaging.mjs in CI (never typed by hand).
 
 pkgname=ludex-bin
-pkgver=0.5.3
+pkgver=0.6.0
 pkgrel=1
 pkgdesc="DRM-free game library, launcher and save manager (published AppImage build)"
 arch=('x86_64')
@@ -24,7 +24,7 @@ source=(
   "ludex.png::${url}/raw/v${pkgver}/apps/desktop/src-tauri/icons/icon.png"
 )
 sha256sums=(
-  '13729c6ba923a86f284dd26b4d343fa90d92b4fbf889091b0cfb8f09c4719f1c'
+  '578c2d1308adf7686c784478c9695d4fa08d42c79a88f253b924649bd316b4a5'
   '9d4cf2c2d825afc99ea45d4787dd3ed41465d82805804244e1cff0e380292c8a'
 )
 

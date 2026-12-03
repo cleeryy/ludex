@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: cleeryy.Ludex
-PackageVersion: 0.5.3
+PackageVersion: 0.6.0
 InstallerType: nullsoft
 Scope: user
 InstallModes:
@@ -10,8 +10,8 @@ InstallModes:
 UpgradeBehavior: install
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/cleeryy/ludex/releases/download/v0.5.3/Ludex_0.5.3_x64-setup.exe
-    InstallerSha256: BFC0B7F544DD74D86CB6A6508072319F1FF694B3FCFC242039F616636F42FEF2
+    InstallerUrl: https://github.com/cleeryy/ludex/releases/download/v0.6.0/Ludex_0.6.0_x64-setup.exe
+    InstallerSha256: 7DB5DA2D87768F4E6466A085983DF3A212F79A0A6A92CC76565F395FA136648E
     InstallerSwitches:
       Silent: /S
       SilentWithProgress: /S
