@@ -507,10 +507,12 @@ The key exists; the account side is what remains:
    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINVNdEzUM+6GU9KQVQWopBBefBI7YdeO8pf674T3YFSJ ludex-ci-aur
    ```
 
-   Until then the `aur` job fails after `publish` with
-   `add the public key ... to the AUR account.` The release itself is already
-   public and unaffected; save the key, then re-run the job.
-3. The first successful push creates the package; there is no separate
+   The job fails after `publish` with `add the public key … to the AUR
+   account.` when it runs without that registration.
+3. Set the repository variable `AUR_ENABLED=true` once the key is registered
+   (`gh variable set AUR_ENABLED --body true`). Until it is set the `aur` job is
+   **skipped**, so a release never turns red on an unauthorised push.
+4. The first successful push creates the package; there is no separate
    "create package" step. Check
    <https://aur.archlinux.org/packages/ludex-bin> afterwards.
 

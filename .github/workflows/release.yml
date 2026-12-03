@@ -775,7 +775,10 @@ jobs:
     needs: publish
     # Stable tags only. Beta, RC and edge builds must never reach Arch users:
     # `-bin` is the stable channel's binary package.
-    if: ${{ !contains(github.ref_name, '-') }}
+    # `AUR_ENABLED` is a repository variable the owner sets once the AUR
+    # account carries the deploy key; until then the job is skipped instead of
+    # turning every release red on an unauthorised push.
+    if: ${{ !contains(github.ref_name, '-') && vars.AUR_ENABLED == 'true' }}
     permissions:
       contents: write
     timeout-minutes: 30
