@@ -4,43 +4,47 @@ description: "The homelab deployment on CT258 updates itself from a public, prer
 ---
 The homelab deployment on **CT258** updates itself from a public, prerelease
 GitHub artifact. There is no self-hosted runner, no deploy key and no secret in
-the update path: the timer runs on the host, pulls the `edge` release, verifies
-its SHA-256 and restarts `ludex.service` only when the binary changed.
+the update path: the timer runs on the host, resolves the newest `edge`
+prerelease, verifies its SHA-256 and restarts `ludex.service` only when the
+binary changed.
 
 `/games`, `/data` and `/media` are never read or written by the updater. Only the
 server binary and its checksum/backup files in the install directory change.
 
 ## How the edge release is produced
 
-On every push to `main`:
+Every push to `main` publishes its own prerelease; there is no rolling `edge`
+tag and no asset is ever overwritten.
 
-1. `rust`, `web` and **`E2E`** must pass. `edge-release` has
+1. `rust`, `web` and **`E2E`** must pass. `edge-prepare` has
    `needs: [rust, web, e2e]`, so a failed E2E run cannot publish an edge build.
-2. `edge-release` checks whether anything server-affecting changed since the
-   previous `edge` tag (`crates/`, `apps/web/`, Cargo/pnpm manifests and locks,
-   `docker/`). Documentation-only pushes skip the build; the job still succeeds.
+2. `edge-prepare` tags the pushed commit
+   `v<next patch>-edge.<run_number>` (for example `v0.5.4-edge.42`) and creates
+   the prerelease through the API.
 3. The server is built with the web UI embedded:
    `cargo build --release -p ludex-server --features embed-web`.
 4. The artifact is packaged as:
 
    ```text
-   ludex-server-edge-x86_64-unknown-linux-gnu.tar.gz
-   ludex-server-edge-x86_64-unknown-linux-gnu.tar.gz.sha256
+   ludex-server-v0.5.4-edge.42-x86_64-unknown-linux-gnu.tar.gz
+   ludex-server-v0.5.4-edge.42-x86_64-unknown-linux-gnu.tar.gz.sha256
    ```
 
-5. The `edge` tag is force-moved to the current `main` commit and a prerelease
-   named **Ludex edge** is created or updated. Assets are uploaded with
-   `--clobber`.
+5. The desktop bundles, a signed `SHA256SUMS`, the installers and
+   `compose.yaml` are attached to the same release.
+6. After the newest 10 `-edge.` prereleases, older ones are deleted (release
+   and tag). Beta/RC and stable releases are never pruned.
 
-The public, authentication-free download URLs are:
+The updater does not know the tag in advance: it asks the GitHub API for the
+release list and picks the newest `prerelease: true` tag ending in `-edge.N`
+(newest by `created_at`). The download URL is then built from that tag:
 
 ```text
-https://github.com/cleeryy/ludex/releases/download/edge/ludex-server-edge-x86_64-unknown-linux-gnu.tar.gz
-https://github.com/cleeryy/ludex/releases/download/edge/ludex-server-edge-x86_64-unknown-linux-gnu.tar.gz.sha256
+https://github.com/cleeryy/ludex/releases/download/v0.5.4-edge.42/ludex-server-v0.5.4-edge.42-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-`edge` is a rolling prerelease. It is convenient for the homelab, not a stable
-release channel.
+`edge` is convenient for the homelab, not a stable release channel. Pin a tag
+to freeze the version.
 
 ## Timer and service on CT258
 
@@ -61,7 +65,7 @@ sudo install -m 0644 deploy/gitops/ludex-update.timer /etc/systemd/system/ludex-
 sudo install -d -m 0755 /etc/ludex
 sudo tee /etc/ludex/update.env >/dev/null <<'EOF'
 LUDEX_UPDATE_CHANNEL=edge
-# LUDEX_UPDATE_TAG=edge
+# LUDEX_UPDATE_TAG=v0.5.4-edge.42   # optional: pin one build
 # LUDEX_UPDATE_INSTALL_DIR=/srv/ludex
 # LUDEX_UPDATE_SERVICE=ludex.service
 # LUDEX_UPDATE_HEALTH_URL=http://127.0.0.1:8080/api/health
@@ -74,6 +78,11 @@ sudo systemctl enable --now ludex-update.timer
 
 The installer is intentionally not automated: the timer is enabled on the host
 by the operator, after the initial `ludex.service` deployment exists.
+
+The update agent resolves the release tag itself and builds the archive name
+from it. When upgrading a host that still runs the old rolling-`edge` copy,
+reinstall `/usr/local/bin/ludex-update` from the repository in the same step;
+the old copy looks for an asset name that no longer exists.
 
 ### Check what would happen
 
@@ -157,8 +166,9 @@ Stable assets use the release tag in the file name, for example:
 https://github.com/cleeryy/ludex/releases/download/v0.4.15/ludex-server-v0.4.15-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-Changing `LUDEX_UPDATE_TAG` is the upgrade action. The timer keeps checking that
-tag until you change it. To go back to edge, remove `LUDEX_UPDATE_TAG` and set
+Changing `LUDEX_UPDATE_TAG` is the upgrade action. Without it, the `edge`
+channel follows the newest per-build prerelease and `beta` follows the newest
+`-beta.N`/`-rc.N` release. To go back to edge, remove `LUDEX_UPDATE_TAG` and set
 `LUDEX_UPDATE_CHANNEL=edge`.
 
 ## Safety notes

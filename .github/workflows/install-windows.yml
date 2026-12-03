@@ -113,6 +113,8 @@ jobs:
           & pwsh -NoProfile -File ./install-server.ps1 -Port 70000 -PrintConfig 2>&1 | Out-Null
           if ($LASTEXITCODE -ne 2) { throw "an invalid port must exit 2, got $LASTEXITCODE." }
           Write-Host 'install-server.ps1 read-only modes OK.'
+          # The expected non-zero exit above must not become this step's exit code.
+          exit 0
 
       - name: Run the install.ps1 tests
         shell: pwsh
