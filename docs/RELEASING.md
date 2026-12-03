@@ -400,6 +400,44 @@ Confirm the license metadata matches the release: v0.2.0 and later is
 AGPL-3.0-or-later. Do not tag until the `LICENSE` file, README badge, Cargo
 `license` fields, `package.json` and Tauri metadata agree.
 
+## Post-release packaging (AUR)
+
+The AUR PKGBUILD repackages the published AppImage, so it can only be bumped
+after the release and its `SHA256SUMS` exist. This is part of every stable
+release; the packaging workflow runs
+`node scripts/check-packaging.mjs --latest`, which fails while the PKGBUILD still
+pins an older release.
+
+1. Set `pkgver` to the new version and `pkgrel=1` in
+   `packaging/aur/ludex-bin/PKGBUILD`.
+2. Copy the AppImage digest from the release `SHA256SUMS` (never from memory),
+   and refresh the icon digest for the new tag.
+3. Regenerate `.SRCINFO`:
+
+   ```bash
+   (cd packaging/aur/ludex-bin && makepkg --printsrcinfo > .SRCINFO)
+   ```
+
+4. Check and commit:
+
+   ```bash
+   node scripts/check-packaging.mjs --latest
+   git add packaging/aur/ludex-bin/PKGBUILD packaging/aur/ludex-bin/.SRCINFO
+   git commit -m "chore(packaging): ludex-bin X.Y.Z"
+   ```
+
+5. Publish the AUR package (needs the maintainer's AUR account and SSH key):
+
+   ```bash
+   scripts/publish-aur.sh --version X.Y.Z --dry-run
+   scripts/publish-aur.sh --version X.Y.Z
+   ```
+
+The exact digest commands and the one-time AUR setup are in
+[`packaging/README.md`](../packaging/README.md). A release whose packaging bump
+is skipped leaves the AUR on the previous version and trips the `--latest`
+check the next time the packaging workflow runs.
+
 ## Post-release verification (updater)
 
 ```bash
@@ -452,6 +490,8 @@ the streak.
 - [ ] `scripts/release-notes.sh --tag vX.Y.Z --previous vX.Y.Z-1` renders the
       expected body locally (highlights, contributors, no empty section).
 - [ ] Versions are bumped consistently and lockfiles are committed.
+- [ ] The AUR PKGBUILD is left pinning the previous release until the new
+      `SHA256SUMS` exists; bump it in *Post-release packaging (AUR)*, not before.
 - [ ] License files/metadata are consistent (AGPL-3.0-or-later from v0.2.0).
 - [ ] `docs/CONTRACT.md` matches the API if routes or payloads changed.
 - [ ] `docs/DEPLOY.md` / `docs/GITOPS.md` are current.

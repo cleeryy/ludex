@@ -250,8 +250,10 @@ previous behaviour; it is the only record of what to restore.
 ## Uninstall Ludex
 
 Disable the boot toggle first (it restores the display manager files), then
-remove the package. `pacman -Rns ludex-bin` and the AppImage uninstaller do not
-touch `/etc` or `/var/lib/ludex`; the toggle is the supported path.
+remove the package: `sudo apt remove ludex` for the `.deb`, the AppImage file
+itself, or `pacman -Rns ludex-bin` once the prepared AUR package is published.
+None of them touches `/etc` or `/var/lib/ludex`; the toggle is the supported
+path.
 
 ## Limits
 

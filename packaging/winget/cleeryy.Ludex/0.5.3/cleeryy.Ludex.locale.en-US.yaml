@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+PackageIdentifier: cleeryy.Ludex
+PackageVersion: 0.5.3
+PackageLocale: en-US
+Publisher: cleeryy
+PublisherUrl: https://github.com/cleeryy
+PublisherSupportUrl: https://github.com/cleeryy/ludex/issues
+PackageName: Ludex
+PackageUrl: https://github.com/cleeryy/ludex
+License: AGPL-3.0-or-later
+LicenseUrl: https://github.com/cleeryy/ludex/blob/main/LICENSE
+ShortDescription: Self-hosted DRM-free game library, launcher and save manager.
+Description: Ludex indexes the DRM-free game archives you own, enriches them with metadata, and installs, launches and tracks games. The desktop client runs a local SQLite library or connects to a self-hosted Ludex server.
+Moniker: ludex
+Tags:
+  - game-library
+  - game-launcher
+  - self-hosted
+  - drm-free
+  - game-manager
+ReleaseNotesUrl: https://github.com/cleeryy/ludex/releases/tag/v0.5.3
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

@@ -93,8 +93,10 @@ sudo install -m755 /tmp/ludex-new /opt/ludex/ludex
 ```
 
 On Arch-based systems the AUR package (`ludex-bin`, `packaging/aur/ludex-bin`)
-keeps a system-wide install current instead; `install.sh --dir` installs under
-a user-writable prefix where the in-app portable update needs no elevation.
+will keep a system-wide install current once it is published; it is **not on the
+AUR yet**, so `yay -S ludex-bin` has nothing to install for now. Until then, use
+the `.deb` path above or `install.sh --dir`, which installs under a user-writable
+prefix where the in-app portable update needs no elevation.
 
 ### Rollback
 

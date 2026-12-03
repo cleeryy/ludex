@@ -1,0 +1,24 @@
+{
+  "version": "0.5.3",
+  "description": "Self-hosted DRM-free game library, launcher and save manager.",
+  "homepage": "https://github.com/cleeryy/ludex",
+  "license": "AGPL-3.0-or-later",
+  "url": "https://github.com/cleeryy/ludex/releases/download/v0.5.3/Ludex_0.5.3_x64-setup.exe",
+  "hash": "bfc0b7f544dd74d86cb6a6508072319f1ff694b3fcfc242039f616636f42fef2",
+  "installer": {
+    "script": [
+      "Start-Process -FilePath \"$dir\\$fname\" -ArgumentList \"/S /D=$dir\" -Wait",
+      "Remove-Item \"$dir\\$fname\""
+    ]
+  },
+  "bin": "Ludex.exe",
+  "shortcuts": [
+    [
+      "Ludex.exe",
+      "Ludex"
+    ]
+  ],
+  "checkver": {
+    "github": "https://github.com/cleeryy/ludex"
+  }
+}

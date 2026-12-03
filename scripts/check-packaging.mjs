@@ -18,6 +18,7 @@
  *   --repo OWNER/NAME     GitHub repository (default: the PKGBUILD `url`, then
  *                         $GITHUB_REPOSITORY, then the origin remote)
  *   --tag TAG             release tag (default: v<pkgver>)
+ *   --latest              also require pkgver to be the latest stable release
  *   --verbose             print the parsed fields
  *   -h, --help            this help
  *
@@ -60,13 +61,18 @@ function die(...lines) {
 }
 
 function usage() {
-  const header = readFileSync(fileURLToPath(import.meta.url), "utf8")
-    .split("\n")
-    .slice(1)
-    .filter((line) => line.startsWith(" *") || line === " */")
-    .map((line) => line.replace(/^ \* ?/, ""))
-    .join("\n");
-  console.log(header);
+  const header = [];
+  let started = false;
+  for (const line of readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1)) {
+    if (!started) {
+      if (line.startsWith(" *")) started = true;
+      else continue;
+    }
+    if (line === " */") break;
+    if (!line.startsWith(" *")) break;
+    header.push(line.replace(/^ \* ?/, ""));
+  }
+  console.log(header.join("\n"));
 }
 
 function parseArgs(argv) {
@@ -76,6 +82,7 @@ function parseArgs(argv) {
     srcinfo: "",
     repo: "",
     tag: "",
+    latest: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -101,6 +108,9 @@ function parseArgs(argv) {
       case "--tag":
         options.tag = value();
         break;
+      case "--latest":
+        options.latest = true;
+        break;
       case "--verbose":
         break;
       case "-h":
@@ -113,6 +123,7 @@ function parseArgs(argv) {
     }
   }
   if (!options.srcinfo) options.srcinfo = join(dirname(options.pkgbuild), ".SRCINFO");
+  if (options.latest && options.offline) die("error: --latest needs the network; drop --offline");
   return options;
 }
 
@@ -384,6 +395,32 @@ async function fetchSums({ repo, tag }) {
 }
 
 /**
+ * Tag of the latest stable release, used by `--latest` to catch a PKGBUILD
+ * that still pins an older release.
+ *
+ * @param {{repo: string}} options
+ * @returns {Promise<string>}
+ */
+async function fetchLatestTag({ repo }) {
+  if (!REPO_RE.test(repo) || repo.includes("..")) {
+    throw new Error(`invalid repository ${JSON.stringify(repo)}`);
+  }
+  const [owner, name] = repo.split("/");
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "";
+  /** @type {Record<string,string>} */
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "ludex-check-packaging" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/releases/latest`,
+    { headers },
+  );
+  if (!response.ok) throw new Error(`GitHub API returned ${response.status} for the latest release`);
+  const tag = (await response.json()).tag_name;
+  if (typeof tag !== "string" || !tag) throw new Error("the latest release has no tag name");
+  return tag;
+}
+
+/**
  * @param {string} text
  * @returns {Map<string,string>} file name -> digest
  */
@@ -593,6 +630,22 @@ async function main() {
         if (!digest) continue;
         if (sums[index] === digest) ok(`${fileName} digest matches the release`);
         else fail(`${fileName} digest drift: PKGBUILD has ${sums[index]}, release has ${digest}`);
+      }
+    }
+
+    if (options.latest) {
+      try {
+        const latestTag = await fetchLatestTag({ repo });
+        if (latestTag === `v${pkgver}`) {
+          ok(`pkgver ${pkgver} is the latest stable release (${latestTag})`);
+        } else {
+          fail(
+            `PKGBUILD pins v${pkgver}, but the latest stable release is ${latestTag}; ` +
+              "bump pkgver and the digests for that release (packaging/README.md)",
+          );
+        }
+      } catch (error) {
+        fail(`could not read the latest release from ${repo}: ${error.message}`);
       }
     }
   }

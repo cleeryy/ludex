@@ -1,25 +1,28 @@
 # Packaging
 
-Native packages for the desktop client. One directory today, `aur/ludex-bin`,
-plus the check that keeps its digest honest.
+Packaging sources and channel manifests for the desktop client. The AUR
+`ludex-bin` package is the only package built here; its PKGBUILD **has never
+been published to aur.archlinux.org**. The release assets, the install scripts
+and the container image are published by CI.
 
-```
-packaging/
-  aur/ludex-bin/
-    PKGBUILD    pinned release, verified digest, installs the AppImage
-    .SRCINFO    generated: makepkg --printsrcinfo, committed for the AUR web UI
-  sessions/
-    ludex-console.desktop   Wayland session: Exec=ludex --console
-```
+## Channel matrix
 
-The session entry is embedded in the desktop binary and copied to
-`/usr/share/wayland-sessions/` by Settings → Console; it is not part of the
-package, so uninstalling the package never leaves an autologin behind. See
-[`docs/CONSOLE-SESSION.md`](../docs/CONSOLE-SESSION.md).
+| Channel | Status | Artifact | Where it lives | To publish / update |
+|---|---|---|---|---|
+| GitHub Releases (stable) | **published** | AppImage, `.deb`, `.rpm`, `.dmg`, NSIS `.exe`, `install.sh`, `install.ps1`, `latest.json`, `SHA256SUMS` + `.sig`, server tarball | <https://github.com/cleeryy/ludex/releases> | `.github/workflows/release.yml` on a `vX.Y.Z` tag; every tagged release publishes all of them |
+| AUR `ludex-bin` | **prepared in-repo, not published** | `PKGBUILD` + `.SRCINFO` repackaging the published AppImage | `packaging/aur/ludex-bin/` | `scripts/publish-aur.sh`; see *AUR* below |
+| Docker / GHCR | **published** | `ghcr.io/cleeryy/ludex` image | GHCR, tags `latest`, `vX.Y.Z`, `X.Y` | `release.yml` `docker` job |
+| Linux install script | **published** | `install.sh` release asset | GitHub Releases | `release.yml`, from the repository `install.sh` |
+| Windows install script | **published** | `install.ps1` release asset | GitHub Releases | `release.yml`, from the repository `install.ps1` |
+| winget `cleeryy.Ludex` | **prepared in-repo, not submitted** | 1.6 manifest set for the NSIS `.exe` | `packaging/winget/cleeryy.Ludex/0.5.3/` | Windows validation + PR to `microsoft/winget-pkgs`; see `packaging/winget/README.md` |
+| Scoop | **prepared in-repo, not in a bucket** | `ludex.json` for the NSIS `.exe` | `packaging/scoop/ludex.json` | a bucket repository must exist first; see `packaging/scoop/README.md` |
+| Homebrew cask | **blocked** | none | — | blocked on a signed and notarised `.dmg`, not on packaging |
+| apt / dnf repositories | **not published** | only the `.deb` and `.rpm` release files | GitHub Releases | no PPA, Copr or distro repository exists; users install the downloaded file |
+| Flatpak | **not packaged** | none | — | no manifest exists; docs only mention Flatpak paths for detection |
 
-The package is `-bin` on purpose: the client is a Tauri shell over WebKitGTK, and
-a source build would drag a full Rust + Node toolchain onto every user's machine
-for a 95 MB download that is already published.
+`ludex-bin` is a `-bin` package on purpose: the client is a Tauri shell over
+WebKitGTK, and a source build would drag a full Rust + Node toolchain onto every
+user's machine for a large download that is already published.
 
 ## What `ludex-bin` installs
 
@@ -32,21 +35,95 @@ for a 95 MB download that is already published.
 
 `--appimage-extract-and-run` is not a preference: Arch ships no FUSE 2, so the
 AppImage runtime has to unpack itself instead of mounting. No scriptlet exists,
-so nothing runs `sudo`, and `pacman -Rns ludex-bin` removes exactly the four
-paths above — the user data in `~/.local/share/cloud.cleeryy.ludex` and the
-installed games are untouched.
+so nothing runs `sudo`, and `pacman -Rns ludex-bin` (once the package is
+published) removes exactly the four paths above — the user data in
+`~/.local/share/cloud.cleeryy.ludex` and the installed games are untouched. The
+Wayland session entry in `packaging/sessions/ludex-console.desktop` is embedded
+in the desktop binary and copied by Settings → Console; it is not part of the
+package. See [`docs/CONSOLE-SESSION.md`](../docs/CONSOLE-SESSION.md).
 
-## Checking a change
+## AUR `ludex-bin`
+
+**Not on the AUR yet.** The AUR RPC returns no `ludex-bin` package, so
+`yay -S ludex-bin` has nothing to install. The PKGBUILD in this repository is
+the package; it becomes real only after the first push to
+`ssh://aur@aur.archlinux.org/ludex-bin.git`.
+
+### One-time first publish
+
+1. Create an AUR account: <https://aur.archlinux.org/register/>.
+2. Log in at <https://aur.archlinux.org/login/>, add your SSH public key in
+   **My Account → SSH Public Key**, and confirm it:
+   `ssh aur@aur.archlinux.org` must answer
+   `Hi <user>! You've successfully authenticated ...`.
+3. Run the publisher from the repository root:
+
+   ```sh
+   scripts/publish-aur.sh --version 0.5.3 --dry-run   # checks only
+   scripts/publish-aur.sh --version 0.5.3
+   ```
+
+   The first push creates the package under the authenticated account. There is
+   no separate "create package" step on the AUR web UI.
+
+4. Check <https://aur.archlinux.org/packages/ludex-bin> (it exists only after
+   the first push) and install it with `yay -S ludex-bin`.
+
+The script needs `makepkg` and refuses to run as root; run it on Arch/CachyOS
+(or in an `archlinux:latest` container with `base-devel`, `git`, `nodejs`,
+`curl` and `openssh` installed, as a regular user) with your AUR key loaded. It
+regenerates `.SRCINFO`, verifies the digest against the release `SHA256SUMS`,
+refuses uncommitted packaging changes, a package owned by another AUR account,
+and a republish of an already published version. It is a no-op when the AUR
+already has the same files.
+
+### Update flow on each release
+
+The digest only exists after the GitHub release is published, so this runs
+**after** the tag:
+
+1. Set `pkgver=<new version>` and `pkgrel=1` in the PKGBUILD.
+2. Copy the AppImage digest from the release, never from memory:
+
+   ```sh
+   gh release download "v$VERSION" --repo cleeryy/ludex --pattern SHA256SUMS --dir /tmp
+   grep "Ludex_${VERSION}_amd64.AppImage" /tmp/SHA256SUMS
+   ```
+
+3. Replace the first `sha256sums` entry. Refresh the icon digest too: the second
+   source is `raw.githubusercontent.com/.../v<pkgver>/.../icon.png`, so the URL
+   moves with the tag.
+
+   ```sh
+   curl -fsSL "https://raw.githubusercontent.com/cleeryy/ludex/v$VERSION/apps/desktop/src-tauri/icons/icon.png" \
+     | sha256sum
+   ```
+
+4. Regenerate and check:
+
+   ```sh
+   (cd packaging/aur/ludex-bin && makepkg --printsrcinfo > .SRCINFO)
+   node scripts/check-packaging.mjs --latest
+   ```
+
+5. Commit both files (`chore(packaging): ludex-bin $VERSION`) and publish:
+
+   ```sh
+   scripts/publish-aur.sh --version "$VERSION"
+   ```
+
+### Checking a change
 
 ```sh
 node scripts/check-packaging.mjs --offline   # PKGBUILD ↔ .SRCINFO, no network
-node scripts/check-packaging.mjs             # digest against the release SHA256SUMS
+node scripts/check-packaging.mjs --latest    # digest + pkgver vs the latest release
 ```
 
-The online pass reads `SHA256SUMS` for the tag the PKGBUILD pins (`v<pkgver>`)
-with `gh release download`, falling back to the GitHub API with
-`GITHUB_TOKEN`/`GH_TOKEN`, then the plain release URL. CI runs both passes plus a
-real `makepkg` build in `archlinux:latest` — [`.github/workflows/packaging.yml`](../.github/workflows/packaging.yml).
+The online pass reads `SHA256SUMS` for the tag the PKGBUILD pins (`v<pkgver>`) and
+`--latest` also fails when the PKGBUILD still pins an older release. CI runs
+both, shellchecks `scripts/publish-aur.sh`, and builds the package in
+`archlinux:latest` —
+[`.github/workflows/packaging.yml`](../.github/workflows/packaging.yml).
 
 To build the package by hand (no Arch host required):
 
@@ -58,9 +135,6 @@ useradd -m builder && cp -a /pkg /home/builder/pkg && chown -R builder /home/bui
 su builder -c 'cd ~/pkg && makepkg -si --noconfirm'
 ```
 
-`pacman -Q ludex-bin` reports the packaged version; the binary is the AppImage, so
-there is no separate `ludex --version` output to compare.
-
 ### Accepted namcap findings
 
 | Finding | Why |
@@ -71,71 +145,19 @@ there is no separate `ludex --version` output to compare.
 
 The CI job fails on any other `E:` line.
 
-## Publishing to the AUR
+### Release-page copies
 
-One-time setup: an AUR account with your SSH public key registered, then
-
-```sh
-git clone ssh://aur@aur.archlinux.org/ludex-bin.git
-cd ludex-bin
-cp <ludex>/packaging/aur/ludex-bin/PKGBUILD .
-cp <ludex>/packaging/aur/ludex-bin/.SRCINFO .
-git add PKGBUILD .SRCINFO
-git commit -m "0.4.22-1"
-git push
-```
-
-The AUR serves the `.SRCINFO` verbatim; a push without it is invisible. Generate
-it, never edit it:
-
-```sh
-cd packaging/aur/ludex-bin
-makepkg --printsrcinfo > .SRCINFO
-```
-
-## Bumping for a release
-
-Do this after the GitHub release is published (the digests do not exist before):
-
-1. `pkgver=<new version>` in the PKGBUILD, and `pkgrel=1` unless only the
-   packaging changed.
-2. Read the digest from the release, never from memory:
-
-   ```sh
-   gh release download "v$VERSION" --repo cleeryy/ludex --pattern SHA256SUMS --dir /tmp
-   grep "Ludex_${VERSION}_amd64.AppImage" /tmp/SHA256SUMS
-   ```
-
-3. Replace the first `sha256sums` entry with that digest.
-4. Refresh the icon digest: the second source is
-   `raw.githubusercontent.com/.../v<pkgver>/...icon.png`, so the URL moves with
-   the tag.
-
-   ```sh
-   curl -fsSL "https://raw.githubusercontent.com/cleeryy/ludex/v$VERSION/apps/desktop/src-tauri/icons/icon.png" \
-     | sha256sum
-   ```
-
-5. Regenerate and check:
-
-   ```sh
-   makepkg --printsrcinfo > .SRCINFO
-   node scripts/check-packaging.mjs
-   ```
-
-6. Commit both files in the repo (`chore(packaging): ludex-bin $VERSION`), bump
-   the AUR clone the same way (`git commit -m "$VERSION-1" && git push`).
-
-`scripts/check-packaging.mjs` is the gate: it refuses a digest that does not
-match the release `SHA256SUMS`, a `.SRCINFO` that no longer matches the PKGBUILD,
-and an AppImage URL that does not point at the pinned tag — so a forgotten icon
-or a stale `.SRCINFO` fails before the AUR sees it.
+`release.yml` also attaches `ludex-bin.PKGBUILD` and `ludex-bin.SRCINFO` to every
+release, copied from the tree at tag time. Because a release's digest cannot
+exist before it is built, that copy cannot pin the release it is attached to; it
+pins an older one. Treat the AUR package and this directory as the current
+package; do not install the PKGBUILD from a release page expecting it to match
+that release.
 
 ## Not shipped
 
-- **`ludex-edge-bin`**: optional variant of the `edge` prerelease. Not published
-  until `ludex-bin` has proven itself.
+- **`ludex-edge-bin`**: optional variant of the `edge` prerelease. Not prepared.
 - **Source package**: explicitly out of scope (#277) — hours of Tauri build per
   user.
-- **winget / Homebrew cask**: tracked as follow-ups in
-  [`docs/INSTALL.md`](../docs/INSTALL.md); both wait on code signing.
+- **Homebrew cask**: blocked on the macOS signing/notarisation work (see
+  [`docs/INSTALL.md`](../docs/INSTALL.md)).

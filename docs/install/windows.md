@@ -61,7 +61,7 @@ exits non-zero. Nothing is "repaired" or retried silently.
 
 Ludex has no Authenticode certificate yet, so the first run of the setup may
 trigger SmartScreen with "Windows protected your PC" and an unknown publisher,
-regardless of whether it came from this script, a browser or `winget`.
+regardless of whether it came from this script or a browser.
 
 - Choose **More info**, then **Run anyway**.
 - That prompt is a publisher reputation gap, not a failed signature. The
