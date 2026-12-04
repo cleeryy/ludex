@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { isNative, native, type RuntimeGraphicsInfo } from "@/lib/native";
-import { scopedStorageKey } from "@/lib/server-storage";
-import { CONSOLE_ROOM_KEY, readConsoleRoom } from "@/theme/console-room";
+import { readStoredMotion } from "@/lib/motion-preference";
 
 /* --------------------------------------------------------------------------
    Runtime performance overlay (`?perf=1`), global to the app.
@@ -133,7 +132,7 @@ export interface PerfSnapshot {
   running: number;
   reduced: boolean;
   ua: string;
-  consoleMotion: string | null;
+  motion: string | null;
   native: boolean;
   runtime: RuntimeGraphicsInfo | null;
   runtimeChecked: boolean;
@@ -194,7 +193,7 @@ export function overlayRows(snapshot: PerfSnapshot): PerfRow[] {
       value: `${snapshot.animations} · ${snapshot.running} running`,
     },
     { label: "reduce", value: snapshot.reduced ? "true" : "false" },
-    { label: "console motion", value: snapshot.consoleMotion ?? "—" },
+    { label: "motion", value: snapshot.motion ?? "—" },
     { label: "ua", value: snapshot.ua },
     ...runtimeRows(snapshot),
   ];
@@ -225,7 +224,7 @@ export function PerfOverlay() {
   const [stats, setStats] = useState<FrameStats>({ fps: 0, p95: 0, frames: 0 });
   const [animations, setAnimations] = useState({ all: 0, running: 0 });
   const [reduced, setReduced] = useState(false);
-  const [consoleMotion, setConsoleMotion] = useState<string | null>(null);
+  const [motion, setMotion] = useState<string | null>(null);
   const [runtime, setRuntime] = useState<RuntimeGraphicsInfo | null>(null);
   const [runtimeChecked, setRuntimeChecked] = useState(false);
   const frames = useRef<Sample[]>([]);
@@ -287,9 +286,8 @@ export function PerfOverlay() {
     return () => window.cancelAnimationFrame(raf);
   }, [open]);
 
-  // The Console's motion knob lives in localStorage, scoped per server. It is
-  // re-read when the route changes, so opening Settings → Appearance while the
-  // overlay is up shows the new value on the next navigation.
+  // The device motion budget (M1.1) lives in localStorage; re-read it when the
+  // route changes so a choice made in Settings shows on the next navigation.
   useEffect(() => {
     if (!open) return;
     let storage: Storage | null = null;
@@ -298,13 +296,7 @@ export function PerfOverlay() {
     } catch {
       storage = null;
     }
-    let key = CONSOLE_ROOM_KEY;
-    try {
-      key = scopedStorageKey(CONSOLE_ROOM_KEY);
-    } catch {
-      /* the unscoped key is still a valid fallback */
-    }
-    setConsoleMotion(readConsoleRoom(storage, key).motion);
+    setMotion(readStoredMotion(storage));
   }, [open, location.pathname]);
 
   useEffect(() => {
@@ -335,7 +327,7 @@ export function PerfOverlay() {
     running: animations.running,
     reduced,
     ua,
-    consoleMotion,
+    motion,
     native: isNative(),
     runtime,
     runtimeChecked,

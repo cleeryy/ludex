@@ -29,7 +29,7 @@ export const SETTINGS_SECTION_META: Record<
   },
   appearance: {
     label: () => t("Appearance"),
-    description: () => t("A room and eight knobs. Everything applies immediately and stays on this device."),
+    description: () => t("A room and seven knobs. Everything applies immediately and stays on this device."),
   },
   controllers: {
     label: () => t("Controllers"),

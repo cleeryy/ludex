@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +19,7 @@ import { api } from "@/lib/api";
 import { useInputScope } from "@/components/console/input/input-provider";
 import { moveModalFocus, type ModalHost } from "@/lib/gamepad-core";
 import { cn } from "@/lib/cn";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { formatRelative } from "@/lib/format";
 import { t, tn } from "@/lib/i18n";
 import { installBridge, installsAvailable } from "@/lib/install";
@@ -69,7 +70,7 @@ export function OnboardingWizard() {
     userRef.current = user;
   }, [user]);
   const titleId = useId();
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
 
   const desktopCapable = installsAvailable();
   const nativeShell = isNative();
@@ -349,9 +350,14 @@ export function OnboardingWizard() {
   return (
     <motion.div
       data-pad-layer="true"
-      initial={reduce ? false : { opacity: 0, y: 12 }}
+      initial={
+        motionPref.none ? false : motionPref.reduce ? { opacity: 0 } : { opacity: 0, y: 12 }
+      }
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduce ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
+      transition={{
+        duration: motionPref.none ? 0 : motionPref.reduce ? 0.12 : 0.18,
+        ease: [0.16, 1, 0.3, 1],
+      }}
       className={cn(
         "fixed inset-x-3 bottom-[calc(56px+env(safe-area-inset-bottom)+10px)] z-[70] flex max-h-[min(78vh,640px)] flex-col overflow-hidden border border-line-2 bg-surface text-ink shadow-panel",
         "lg:inset-x-auto lg:bottom-5 lg:end-5 lg:w-[430px]",
@@ -359,7 +365,7 @@ export function OnboardingWizard() {
     >
       <div className="h-[2px] w-full shrink-0 bg-line" aria-hidden="true">
         <span
-          className="block h-full bg-signal transition-[width] duration-300 motion-reduce:transition-none"
+          className="block h-full bg-signal"
           style={{ width: `${((position + 1) / visible.length) * 100}%` }}
         />
       </div>

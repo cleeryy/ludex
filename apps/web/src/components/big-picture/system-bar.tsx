@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { formatPercent } from "@/lib/format";
 import { t, useI18n } from "@/lib/i18n";
 import type { User } from "@/lib/types";
@@ -101,7 +102,7 @@ export function SystemBar({
   const { meta } = useI18n();
   const clock = useMinuteClock(meta.intl);
   const name = user?.username ?? null;
-  const reduceMotion = useReducedMotion();
+  const motionPref = useMotionPreference();
   // #267: the bar subscribes to the two numbers it prints instead of receiving
   // them from the shell. A progress tick repaints this line only, never the
   // rail, the stage or the overlays.
@@ -115,7 +116,7 @@ export function SystemBar({
       aria-label={t("Status")}
       data-bp-safe-top="true"
       className="relative z-20 flex shrink-0 items-center gap-5 pb-3 pt-3 bp-pad-x"
-      {...reveal(reduceMotion, { y: 6, delay: BOOT_DELAY.bar, duration: BOOT_DURATION })}
+      {...reveal(motionPref.reduce, { y: 6, delay: BOOT_DELAY.bar, duration: BOOT_DURATION, settled: motionPref.none })}
     >
       <div className="flex min-w-0 shrink items-baseline gap-4">
         {onOpenMenu ? (
@@ -139,7 +140,7 @@ export function SystemBar({
         )}
         {refreshing && (
           <span role="status" className="flex items-center gap-2 text-bp-meta text-ink-3">
-            <span className="bp-dot animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+            <span className="bp-dot animate-pulse motion-calm:animate-none" aria-hidden="true" />
             <span className="truncate">{t("Refreshing")}</span>
           </span>
         )}

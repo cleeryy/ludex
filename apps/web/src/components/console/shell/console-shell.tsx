@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { api, assetUrl } from "@/lib/api";
 import { downloadGame } from "@/lib/download";
 import { useDocumentTitle } from "@/lib/document-title";
@@ -90,7 +90,6 @@ import { useConsoleRoom } from "@/components/big-picture/use-console-room";
 import {
   cabinetTokens,
   consoleRoomAttributes,
-  motionProfile,
   soundEnabled,
   soundReduced,
 } from "@/theme/console-room";
@@ -142,6 +141,7 @@ import { usePointerIdle } from "@/components/big-picture/pointer-idle";
 import { t, tn, useI18n } from "@/lib/i18n";
 import { volumeKeyAction } from "@/lib/volume-osd";
 import { qk } from "@/lib/query-keys";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 
 /** Ask the server once per open; a quick round trip through the route is free. */
 const REFRESH_ON_OPEN_MS = 10_000;
@@ -222,7 +222,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const { notify: push } = useConsoleNotice();
   const { user, signOut } = useAuth();
   const { deviceOverride } = useI18n();
-  const { theme, resolved, setTheme, tokens: themeTokens } = useSettings();
+  const { theme, resolved, setTheme, motion: motionMode, setMotion, tokens: themeTokens } = useSettings();
   const queryClient = useQueryClient();
   const library = useLibraryGames();
   const games = library.items;
@@ -272,9 +272,9 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   } = useConsoleSession();
   // The motion knob folds into the platform preference: Calm is the reduced
   // path (short fade, no spring), Off lands on the final frame.
-  const prefersReducedMotion = useReducedMotion();
-  const roomMotion = motionProfile(room, prefersReducedMotion);
-  const reduceMotion = roomMotion.reduced;
+  // M1.1: the Console reads the app-wide motion budget, never the OS query.
+  const motionPref = useMotionPreference();
+  const reduceMotion = motionPref.reduce;
   const columns = gridColumns(useViewportWidth());
 
   // #220: one motion hub for the whole screen. Every transition announces
@@ -354,7 +354,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // cleared once that commit is on screen. `data-bp-instant` lives until the
   // fallback timer removes it: it must outlive the commit's style resolution,
   // so a held direction lands at its final scale instead of starting a tween.
-  const instantMotion = heldInput.current || roomMotion.instant;
+  const instantMotion = heldInput.current || motionPref.none;
   useEffect(() => {
     heldInput.current = false;
   });
@@ -1706,6 +1706,8 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     markLayoutTouched: () => setLayoutTouched(true),
     room,
     setRoom,
+    motion: motionMode,
+    setMotion,
     artworkAccent,
     theme,
     resolved,

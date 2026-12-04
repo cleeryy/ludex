@@ -103,8 +103,6 @@
   "A real restore requires typing the archive name and creates a safety copy first.": "실제 복원을 위해서는 아카이브 이름을 입력해야 하며 먼저 안전 복사본을 생성해야 합니다.",
   "A redacted report was saved locally. Review and send it from Settings → Help and about if you want to help fix this.": "수정된 보고서가 로컬에 저장되었습니다. 설정 → 도움말에서 검토하고 이 문제를 해결하는 데 도움이 필요한지 보내주세요.",
   "A request waits until the desktop app is open and signed in. Nothing launches or streams from this phone; installs land on the PC.": "요청은 데스크톱 앱이 열려 로그인될 때까지 기다립니다. 이 휴대폰에서는 아무 것도 실행되거나 스트리밍되지 않습니다. PC에 토지를 설치합니다.",
-  "A room and eight knobs. Everything applies immediately and stays on this device.": "방과 여덟 가지 조정. 변경은 즉시 적용되고 이 기기에 저장됩니다.",
-  "A room sets the wall, corners, density, motion, sound and haptics at once.": "방을 고르면 벽, 모서리, 밀도, 움직임, 소리, 진동이 한 번에 정해집니다.",
   "A safety copy is written to the backup directory before the database is replaced. Restart the server afterwards.": "데이터베이스가 교체되기 전에 안전 복사본이 백업 디렉터리에 기록됩니다. 나중에 서버를 다시 시작하십시오.",
   "A scan is already running": "이미 검사가 실행 중입니다",
   "A scan looks the archive SHA-256 up. It never uploads, extracts or runs a file.": "검사는 압축 파일의 SHA-256만 조회합니다. 업로드, 압축 해제, 실행은 절대 하지 않습니다.",
@@ -363,7 +361,6 @@
   "Back to community": "커뮤니티로 돌아가기",
   "Back to sign in": "로그인으로 돌아가기",
   "Back to the library": "라이브러리로 돌아가기",
-  "Back to the room's own wall, corners, density, motion, sound and haptics.": "방의 벽, 모서리, 밀도, 움직임, 소리, 진동으로 되돌립니다.",
   "Back up and restore": "백업 후 복원",
   "Back up automatically": "자동으로 백업",
   "Back up save folders to your server and teach Ludex where each game keeps its saves.": "저장 폴더를 서버에 백업하고 각 게임이 저장 내용을 보관하는 Ludex를 가르치세요.",
@@ -1467,7 +1464,6 @@
   "Host name or IP used when Ludex cannot read Moonlight's saved hosts. The Stream action still runs moonlight stream <host> <app>.": "Ludex가 Moonlight에 저장된 호스트를 읽을 수 없을 때 사용할 호스트 이름 또는 IP입니다. 스트리밍 작업은 계속 moonlight stream <host> <app>을 실행합니다.",
   "Host order": "호스트 순서",
   "Host readiness": "호스트 준비 상태",
-  "How Console mode looks on this device. A room sets eight knobs at once; each one can then be changed on its own. The desktop keeps the app theme.": "이 기기에서 콘솔 모드가 보이는 방식. 방을 고르면 여덟 항목이 한 번에 정해지고, 이후 각각 바꿀 수 있습니다. 데스크톱은 앱 테마를 유지합니다.",
   "How a version reaches this device. Automatic picks the fastest path the server supports; Stream and Classic pin one path for troubleshooting.": "버전이 이 기기로 전달되는 방식입니다. 자동은 서버가 지원하는 가장 빠른 경로를 선택하고, 스트림과 클래식은 문제 해결을 위해 한 경로를 고정합니다.",
   "How archives arrive, where they are kept, and how quiet installers run.": "아카이브가 도착하는 방법, 보관되는 위치 및 설치 프로그램이 얼마나 조용하게 실행되는지.",
   "How desktop updates work": "데스크톱 업데이트 작동 방식",
@@ -4661,5 +4657,10 @@
   "The game reported an error — the last lines are below.": "게임이 오류를 보고했습니다 — 마지막 줄은 아래에 있습니다.",
   "The graphics driver reset while the game was running. Check the GPU temperature and driver version.": "게임 실행 중 그래픽 드라이버가 재설정되었습니다. GPU 온도와 드라이버 버전을 확인하세요.",
   "The log is empty.": "로그가 비어 있습니다.",
-  "What the game printed when Ludex started it": "Ludex가 게임을 시작했을 때 게임이 출력한 내용"
+  "What the game printed when Ludex started it": "Ludex가 게임을 시작했을 때 게임이 출력한 내용",
+  "A room and seven knobs. Everything applies immediately and stays on this device.": "룸은 일곱 가지 설정을 묶습니다. 변경 사항은 즉시 적용되며 이 기기에 저장됩니다.",
+  "A room sets the wall, corners, density, sound and haptics at once.": "룸은 배경, 모서리, 밀도, 사운드, 햅틱을 한 번에 설정합니다.",
+  "Back to the room's own wall, corners, density, sound and haptics.": "해당 룸의 배경, 모서리, 밀도, 사운드, 햅틱으로 되돌립니다.",
+  "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "전체는 모든 전환을 유지합니다. 차분하게는 짧은 페이드만 남기고 이동, 스프링, 순차 표시를 뺍니다. 끄다는 즉시 적용합니다.",
+  "Your system asks for less motion.": "시스템이 더 적은 애니메이션을 요청합니다."
 }

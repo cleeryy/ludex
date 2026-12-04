@@ -4,12 +4,12 @@ import type {
   ConsoleCorners,
   ConsoleDensity,
   ConsoleHaptics,
-  ConsoleMotion,
   ConsoleRoom,
   ConsoleSound,
   ConsoleWall,
 } from "@/theme/console-room";
 import type { BigPictureLayout } from "./layout";
+import type { MotionMode } from "@/lib/motion-preference";
 
 /* --------------------------------------------------------------------------
    Console copy (#268). Resolved at render time, never at module load: a locale
@@ -116,7 +116,7 @@ export function consoleDensityLabel(density: ConsoleDensity): string {
   }
 }
 
-export function consoleMotionLabel(motion: ConsoleMotion): string {
+export function consoleMotionLabel(motion: MotionMode): string {
   switch (motion) {
     case "full":
       return t("Full");
@@ -153,7 +153,7 @@ export function consoleHapticsLabel(haptics: ConsoleHaptics): string {
 export function consoleKnobDescription(knob: string): string {
   switch (knob) {
     case "room":
-      return t("A room sets the wall, corners, density, motion, sound and haptics at once.");
+      return t("A room sets the wall, corners, density, sound and haptics at once.");
     case "accent":
       return t("What paints the signal colour. From artwork reads the selected cover.");
     case "wall":
