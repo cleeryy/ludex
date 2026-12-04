@@ -1,0 +1,63 @@
+# Console — build notes and brief deviations
+
+Durable record of the places where a mission brief met the code and the
+conservative option won. Every entry names the instruction, what the code
+actually does, and the choice that was applied.
+
+## M1 (motion foundation)
+
+1. **Where the route transition lives.** The brief asked to wrap
+   `<Routes>` in `app.tsx` with `AnimatePresence`. `app.tsx` also owns the
+   `AppShell` layout route; keying that tree per pathname would remount the
+   shell on every navigation, resetting the scroll positions, the command
+   palette and the single input-owner state. The transition is therefore
+   implemented inside `components/shell/app-shell.tsx`, around the outlet
+   (`PageTransition`), and the Console is excluded structurally because it
+   never mounts `AppShell`. The exiting page is frozen through `useOutlet()`
+   so it cannot render the incoming route.
+2. **160 ms enter.** The house scale has 120 ms (`--dur-1`) and 180 ms
+   (`--dur-2`); no 160 ms token exists. The enter uses `--dur-2` (180 ms) and
+   the exit `--dur-1` (120 ms). The 20 ms difference is deliberate: one scale,
+   no ad-hoc value.
+3. **"Settings → Display".** The app has no Display category; the motion row
+   and the "Your system asks for less motion." line live in Settings →
+   Appearance, next to the other device preferences, and in the Console's own
+   Appearance section (same store).
+4. **OS reduced motion.** `prefers-reduced-motion` no longer drives any rule.
+   The CSS block is `[data-motion="calm"|"off"]`; the eleven Tailwind
+   `motion-reduce:` utilities became `motion-calm:`. The OS query is read only
+   to show the hint, and `useMotionPreference` never flips the mode from it.
+5. **Console motion migration.** `ConsoleRoomSettings.motion` is removed; a
+   stored room record that still carries it is sanitised away (no silent
+   migration). The Console row reads and writes the app-wide `ludex.motion`.
+6. **Progress bars.** The brief bans animating `width`. The four progress
+   indicators that used `transition-[width]` now update instantly instead of
+   being rewritten as `scaleX` (RTL and rounded ends make the rewrite a visual
+   change, and progress is functional data). Colour hover transitions were
+   left untouched as instructed.
+7. **Presence context.** The shell's `AnimatePresence` no longer sets
+   `initial={false}`: that flag also disabled the initial animation of every
+   nested motion element (the Settings pane and the game entrance). The first
+   page now fades in on boot; later enter/exit timings are unchanged.
+8. **Exiting pages and side effects.** During the 120 ms exit the outgoing
+   page still subscribes to the router. `screens/settings.tsx` normalises
+   `?section=` from an effect; without a `pathname === "/settings"` guard it
+   dragged every new route back to Settings. The guard is part of M1.2.
+9. **i18n baseline.** Five strings were added or reworded and are translated in
+   the ten top-10 locales. Those files remain at 95 % overall because of
+   pre-existing gaps; the coverage gate (95 %) is green and the new keys are at
+   100 %.
+10. **E2E motion gate.** `[data-motion="off"]` still creates 0.01 ms CSS
+    animations for one frame. The spec ignores animations whose timing duration
+    is ≤ 20 ms: they are not perceptible motion, and counting them would make
+    "off" fail for a frame that never reaches the eye.
+
+## M0-R3 (runtime probe)
+
+- The desktop has no URL bar: `LUDEX_PERF=1` is injected as
+  `window.__LUDEX_PERF__` plus a `ludex:perf` event after every page load
+  (`tauri::Builder::on_page_load`). The global covers an overlay that mounts
+  late, the event one that mounted early.
+- The WebKit "version" in the probe is the ABI tail read from
+  `/proc/self/maps`; the package version is not in the user agent and is not
+  guessed from the soname.
