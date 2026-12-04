@@ -387,7 +387,7 @@ export function Progress({
       {pct === null ? (
         <div className={cn("absolute inset-y-0 start-0 w-1/3 animate-[slide_1.4s_ease-in-out_infinite]", color)} />
       ) : (
-        <div className={cn("h-full transition-[width] duration-500 ease-out", color)} style={{ width: `${pct}%` }} />
+        <div className={cn("h-full", color)} style={{ width: `${pct}%` }} />
       )}
     </div>
   );

@@ -187,7 +187,7 @@ function GameCardBase({
             aria-hidden="true"
           >
             <span
-              className="block h-full bg-signal transition-[width] duration-500"
+              className="block h-full bg-signal"
               style={{ width: `${installing}%` }}
             />
           </span>

@@ -98,6 +98,10 @@
   --dur-1: 120ms;
   --dur-2: 180ms;
   --dur-3: 240ms;
+  /* The cover sheen is the one deliberate out-of-scale duration: a light
+     sweep across artwork, not a state change. 620 ms reads as a glint where a
+     120–240 ms fade would read as a flicker. Calm and off remove it. */
+  --dur-sheen: 620ms;
   --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --bp-lift: calc(var(--bp-u) * -2);
@@ -842,8 +846,8 @@
     transform: translate3d(-120%, 0, 0);
     opacity: 0;
     transition:
-      transform 620ms var(--ease-out),
-      opacity 200ms linear;
+      transform var(--dur-sheen) var(--ease-out),
+      opacity var(--dur-2) linear;
   }
 
   .cover-host:hover .cover-sheen,
