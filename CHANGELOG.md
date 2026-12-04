@@ -6,6 +6,8 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-04
+
 ### Changed
 
 - Install dialog (#395): the transport is an explicit per-install choice —
