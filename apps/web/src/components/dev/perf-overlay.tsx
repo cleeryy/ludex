@@ -53,15 +53,32 @@ export function perfFlag(search?: string | null, hash?: string | null): PerfFlag
   return null;
 }
 
-/** The URL wins; otherwise the session flag survives a reload. */
+type PerfWindow = Window & { __LUDEX_PERF__?: boolean };
+
+/**
+ * `LUDEX_PERF=1` is injected by the desktop process before (or just after) the
+ * overlay mounts; the global is the value the overlay reads at first paint.
+ */
+export function injectedPerfFlag(): boolean {
+  if (typeof window === "undefined") return false;
+  return (window as PerfWindow).__LUDEX_PERF__ === true;
+}
+
+/**
+ * The URL wins; then the desktop's injected flag; otherwise the session flag
+ * survives a reload. An explicit `?perf=0` still closes a session that was
+ * opened from the environment.
+ */
 export function resolvePerfOverlay(
   search: string | null | undefined,
   hash: string | null | undefined,
   stored: string | null,
+  injected = false,
 ): boolean {
   const flag = perfFlag(search, hash);
   if (flag === "on") return true;
   if (flag === "off") return false;
+  if (injected) return true;
   return stored === "1";
 }
 
@@ -200,6 +217,7 @@ export function PerfOverlay() {
       window.location.search,
       window.location.hash,
       readPerfPreference(),
+      injectedPerfFlag(),
     );
     if (enabled) writePerfPreference(true);
     return enabled;
@@ -215,6 +233,19 @@ export function PerfOverlay() {
   const close = useCallback(() => {
     setOpen(false);
     writePerfPreference(false);
+  }, []);
+
+  // `LUDEX_PERF=1`: Rust injects the global after the page load and announces
+  // it, so an overlay that mounted too early still opens. The global covers the
+  // opposite order (injected before mount).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const openFromEnvironment = () => {
+      setOpen(true);
+      writePerfPreference(true);
+    };
+    window.addEventListener("ludex:perf", openFromEnvironment);
+    return () => window.removeEventListener("ludex:perf", openFromEnvironment);
   }, []);
 
   useEffect(() => {

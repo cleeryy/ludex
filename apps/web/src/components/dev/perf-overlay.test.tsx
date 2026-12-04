@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { HashRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RuntimeGraphicsInfo } from "@/lib/native";
@@ -8,6 +8,7 @@ import {
   PERF_OVERLAY_KEY,
   PerfOverlay,
   frameStats,
+  injectedPerfFlag,
   overlayRows,
   perfFlag,
   resolvePerfOverlay,
@@ -54,6 +55,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  delete (window as Window & { __LUDEX_PERF__?: boolean }).__LUDEX_PERF__;
   nativeMock.isNative.mockReturnValue(false);
   nativeMock.runtimeGraphicsInfo.mockResolvedValue(null);
   sessionStorage.clear();
@@ -113,6 +115,13 @@ describe("perf flag", () => {
     expect(resolvePerfOverlay("", "#/library", "1")).toBe(true);
     expect(resolvePerfOverlay("", "#/library", "0")).toBe(false);
     expect(resolvePerfOverlay("", "#/library", null)).toBe(false);
+  });
+
+  it("opens from the desktop's injected LUDEX_PERF flag, and the URL can still close it", () => {
+    expect(resolvePerfOverlay("", "#/library", "0", true)).toBe(true);
+    expect(resolvePerfOverlay("?perf=0", "", "1", true)).toBe(false);
+    (window as Window & { __LUDEX_PERF__?: boolean }).__LUDEX_PERF__ = true;
+    expect(injectedPerfFlag()).toBe(true);
   });
 });
 
@@ -201,6 +210,30 @@ describe("PerfOverlay", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close performance diagnostics" }));
     expect(screen.queryByLabelText("Performance diagnostics")).toBeNull();
     expect(sessionStorage.getItem(PERF_OVERLAY_KEY)).toBe("0");
+  });
+
+  it("opens from the injected global without any URL flag", () => {
+    (window as Window & { __LUDEX_PERF__?: boolean }).__LUDEX_PERF__ = true;
+    render(
+      <HashRouter>
+        <PerfOverlay />
+      </HashRouter>,
+    );
+    expect(screen.getByLabelText("Performance diagnostics")).toBeTruthy();
+    expect(sessionStorage.getItem(PERF_OVERLAY_KEY)).toBe("1");
+  });
+
+  it("opens when the desktop announces the environment flag after mount", () => {
+    render(
+      <HashRouter>
+        <PerfOverlay />
+      </HashRouter>,
+    );
+    expect(screen.queryByLabelText("Performance diagnostics")).toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("ludex:perf"));
+    });
+    expect(screen.getByLabelText("Performance diagnostics")).toBeTruthy();
   });
 
   it("shows the Rust runtime block when the desktop answers", async () => {

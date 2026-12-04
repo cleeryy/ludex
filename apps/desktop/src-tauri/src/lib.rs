@@ -384,7 +384,16 @@ pub fn run() {
                 // works.
                 compat_rules::spawn_startup_refresh(handle.clone());
             });
+
             Ok(())
+        })
+        // `LUDEX_PERF=1`: the desktop build has no URL bar, so the runtime
+        // overlay needs an environment switch as well as `?perf=1`. Injected
+        // after every page load, before the overlay reads it.
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                graphics::inject_perf_overlay(webview);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,

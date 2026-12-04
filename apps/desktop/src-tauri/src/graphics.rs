@@ -60,7 +60,7 @@ pub struct GraphicsEnv {
 pub struct GpuProbe {
     /// PCI vendor id, e.g. `0x10de`.
     pub vendor_id: String,
-    /// Friendly vendor derived from the PCI id, or the raw id.
+    /// Friendly vendor derived from the PCI id, or `unknown` when unmapped.
     pub vendor: String,
     /// Kernel driver bound to the card, e.g. `nvidia`.
     pub driver: String,
@@ -247,6 +247,39 @@ pub fn runtime_graphics_info() -> RuntimeGraphicsInfo {
     RuntimeGraphicsInfo::collect()
 }
 
+/// `LUDEX_PERF=1` (or `true`) enables the performance overlay without a URL.
+///
+/// The desktop build cannot be given a `?perf=1` query by hand, so the variable
+/// is the second documented path. Anything else is off; an absent value is off.
+pub fn perf_env_enabled(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1") | Some("true")
+    )
+}
+
+/// Script injected into the main webview when `LUDEX_PERF` is on.
+///
+/// It sets a global the overlay reads at mount **and** dispatches an event for
+/// the case where the overlay mounted before the injection: whichever happens
+/// first, the panel opens.
+pub const PERF_INIT_SCRIPT: &str =
+    "window.__LUDEX_PERF__ = true; window.dispatchEvent(new Event('ludex:perf'));";
+
+/// Applies `LUDEX_PERF` to a webview that finished loading.
+///
+/// Wired through `tauri::Builder::on_page_load`, so it covers the first load
+/// and every reload. The environment is read here, in the desktop process; the
+/// web layer only sees the injected global and event. Never fatal.
+pub fn inject_perf_overlay(webview: &tauri::Webview) {
+    if !perf_env_enabled(std::env::var("LUDEX_PERF").ok().as_deref()) {
+        return;
+    }
+    if let Err(error) = webview.eval(PERF_INIT_SCRIPT) {
+        tracing::warn!(error = %error, "LUDEX_PERF injection failed");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +349,16 @@ gtk-font-name=Sans 10
             parse_maps_webkit(spaced).as_deref(),
             Some("/opt/My WebKit/libwebkit2gtk-4.0.so.0.1")
         );
+    }
+
+    #[test]
+    fn parses_the_perf_environment_flag() {
+        assert!(perf_env_enabled(Some("1")));
+        assert!(perf_env_enabled(Some(" TRUE ")));
+        assert!(!perf_env_enabled(Some("0")));
+        assert!(!perf_env_enabled(Some("yes")));
+        assert!(!perf_env_enabled(Some("")));
+        assert!(!perf_env_enabled(None));
     }
 
     #[test]
