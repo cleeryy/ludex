@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/controls";
 import { AppShell } from "@/components/shell/app-shell";
 import { FloatingWindowControls } from "@/components/shell/window-controls";
 import { useCustomTitleBar } from "@/lib/window-chrome";
+import { PerfOverlay } from "@/components/dev/perf-overlay";
 import { InputProvider } from "@/components/console/input/input-provider";
 import { isOverlayEntry, OverlayWindowApp } from "@/components/overlay/overlay-window";
 import { LoginScreen } from "@/screens/login";
@@ -483,6 +484,8 @@ export function App() {
                 </Route>
               </Routes>
               </Suspense>
+              {/* `?perf=1`: the global runtime probe (rAF, animations, WebKit facts). */}
+              <PerfOverlay />
             </HashRouter>
             </InputProvider>
             </UpdateProvider>
