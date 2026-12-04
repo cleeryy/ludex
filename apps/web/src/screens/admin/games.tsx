@@ -907,7 +907,7 @@ export function AdminGamesScreen() {
           </p>
           <div className="mt-2 h-1 w-full bg-line">
             <div
-              className="h-full bg-signal transition-[width] duration-300"
+              className="h-full bg-signal"
               style={{ width: `${job.data.total > 0 ? Math.round((job.data.done / job.data.total) * 100) : 0}%` }}
             />
           </div>

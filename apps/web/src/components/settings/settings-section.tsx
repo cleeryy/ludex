@@ -1,4 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { EASE_OUT } from "@/components/big-picture/motion";
+import { PAGE_ENTER_S, PAGE_EXIT_S } from "@/components/shell/page-transition";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { FolderOpen } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
@@ -42,6 +46,7 @@ export function SettingsSection({
 }) {
   const ref = useRef<HTMLElement>(null);
   const mounted = useRef(false);
+  const motionPref = useMotionPreference();
   const headingId = `${headingPrefix}-${id}-heading`;
 
   useEffect(() => {
@@ -88,7 +93,20 @@ export function SettingsSection({
       className={cn("min-w-0", className)}
     >
       {heading === "section" && <SectionHeader id={headingId} title={title} description={description} />}
-      {children}
+      {/* M1.3: one short fade when the category changes. The heading stays put
+          (it is the focus target), only the pane crossfades. */}
+      <motion.div
+        key={id}
+        data-settings-pane="true"
+        initial={motionPref.none ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{
+          duration: motionPref.none ? 0 : motionPref.reduce ? PAGE_EXIT_S : PAGE_ENTER_S,
+          ease: [...EASE_OUT],
+        }}
+      >
+        {children}
+      </motion.div>
     </section>
   );
 }
