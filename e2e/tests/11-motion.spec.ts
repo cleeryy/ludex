@@ -77,6 +77,12 @@ async function stopRecording(page: Page): Promise<string[]> {
   return samples.flat();
 }
 
+/** One line per proof, so the run is its own evidence. */
+function reportSamples(label: string, samples: string[]) {
+  const unique = [...new Set(samples)].sort();
+  console.log(`MOTION ${label} samples=${samples.length} properties=${unique.join(",") || "none"}`);
+}
+
 async function seededGameId(request: APIRequestContext): Promise<number> {
   const token = process.env.LUDEX_E2E_TOKEN ?? "";
   const response = await request.get(`/api/games?q=${encodeURIComponent(gameTitle())}&limit=1`, {
@@ -115,6 +121,11 @@ for (const viewport of VIEWPORTS) {
     });
     await page.waitForTimeout(600);
     const props = await stopRecording(page);
+    reportSamples(`route-${viewport.width}`, props);
+    await test.info().attach("motion-samples", {
+      body: JSON.stringify({ viewport, samples: props }),
+      contentType: "application/json",
+    });
 
     expect(props).toContain("opacity");
     expect(props.some((prop) => ["opacity", "transform", "translate", "scale"].includes(prop))).toBe(true);
@@ -144,6 +155,11 @@ test("motion=off makes the same route change instant", async ({ page }) => {
   });
   await page.waitForTimeout(600);
   const props = await stopRecording(page);
+  reportSamples("off", props);
+  await test.info().attach("motion-samples", {
+    body: JSON.stringify({ mode: "off", samples: props }),
+    contentType: "application/json",
+  });
   expect(props).toEqual([]);
   errors.assertClean();
 });
@@ -161,6 +177,11 @@ test("the command palette reports running animations", async ({ page }) => {
   await expect(page.getByRole("dialog", { name: "Search and commands" })).toBeVisible();
   await page.waitForTimeout(400);
   const props = await stopRecording(page);
+  reportSamples("palette", props);
+  await test.info().attach("motion-samples", {
+    body: JSON.stringify({ surface: "command-palette", samples: props }),
+    contentType: "application/json",
+  });
 
   expect(props).toContain("opacity");
   errors.assertClean();
@@ -178,6 +199,11 @@ test("a Settings category change fades the pane", async ({ page }) => {
   await page.getByRole("link", { name: /^Appearance$/ }).first().click();
   await page.waitForTimeout(500);
   const props = await stopRecording(page);
+  reportSamples("settings-pane", props);
+  await test.info().attach("motion-samples", {
+    body: JSON.stringify({ surface: "settings-pane", samples: props }),
+    contentType: "application/json",
+  });
 
   expect(props).toContain("opacity");
   errors.assertClean();
@@ -199,6 +225,11 @@ test("the game page entrance runs on arrival", async ({ page, request }) => {
   }, gameId);
   await page.waitForTimeout(700);
   const props = await stopRecording(page);
+  reportSamples("game-entrance", props);
+  await test.info().attach("motion-samples", {
+    body: JSON.stringify({ surface: "game-entrance", samples: props }),
+    contentType: "application/json",
+  });
 
   expect(props).toContain("opacity");
   errors.assertClean();

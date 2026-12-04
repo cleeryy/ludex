@@ -65,11 +65,15 @@ export function SettingsScreen() {
 
   // Normalise the address bar: a legacy `#help`, an unknown category or a
   // category this surface cannot show all land on the section actually drawn.
+  // The pathname guard matters while the page is exiting a route transition
+  // (M1.2): the outgoing screen still subscribes to the router, and without it
+  // this effect would drag the new route back to /settings.
   useEffect(() => {
+    if (location.pathname !== "/settings") return;
     if (params.get("section") !== section.id) {
       navigate(settingsSectionPath(section.id), { replace: true });
     }
-  }, [location.key, navigate, params, section.id]);
+  }, [location.key, location.pathname, navigate, params, section.id]);
 
   const selectSection = useCallback(() => setFocusToken((token) => token + 1), []);
 
