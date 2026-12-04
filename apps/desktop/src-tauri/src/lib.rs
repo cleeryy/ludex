@@ -23,6 +23,7 @@ mod file_manifest;
 mod game_config;
 mod game_executables;
 mod game_profile;
+mod graphics;
 mod host_preflight;
 mod inhibit;
 mod install;
@@ -558,6 +559,7 @@ pub fn run() {
             power::system_sleep,
             power::sleep_capability,
             commands::inhibit_status,
+            graphics::runtime_graphics_info,
             shader_prep::queue::shader_prep_stats,
             shader_prep::queue::list_shader_prep,
             shader_prep::queue::set_shader_prep_enabled,
