@@ -436,7 +436,7 @@ export function AppShell() {
               hash edit inside the same screen does not replay it. `mode="wait"`
               lets the outgoing page finish its 120 ms exit; the scroll restore
               runs when the new page mounts. */}
-          <AnimatePresence mode="wait" initial={false}>
+          <AnimatePresence mode="wait">
             <PageTransition key={location.pathname}>{outlet}</PageTransition>
           </AnimatePresence>
         </main>

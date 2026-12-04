@@ -6,6 +6,16 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Motion foundation: Appearance gains a device **Motion** setting (Full, Calm,
+  Off) shared by the desktop shell and Console mode. Full keeps every
+  transition and no longer inherits `prefers-reduced-motion`; when the OS asks
+  for less motion the panel says so and the player decides. Shell pages fade
+  and lift 6 px on a route change (180 ms in, 120 ms out), the game page gets a
+  two-step entrance, Settings crossfades its pane on a category change, and
+  progress bars no longer animate width.
+
 ### Added
 
 - Diagnostics: `?perf=1` (or `LUDEX_PERF=1` for the desktop build) mounts a
