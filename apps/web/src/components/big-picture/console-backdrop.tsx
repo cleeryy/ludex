@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { ArtPlate } from "@/components/art/cover";
 import { StageArt } from "@/components/art/stage-art";
 import { paintWallPlate, parseWallFilter, WALL_PLATE, type WallSize } from "@/lib/wall-plate";
@@ -105,7 +106,7 @@ export function ConsoleBackdrop({
   const layerRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const reduceMotion = useReducedMotion();
+  const motionPref = useMotionPreference();
 
   useEffect(() => {
     if (settled.title === title && settled.artUrl === artUrl) return;
@@ -161,10 +162,10 @@ export function ConsoleBackdrop({
           <motion.div
             key={`${settled.title}\u0000${settled.artUrl ?? ""}`}
             className="bp-stage-plate"
-            initial={reduceMotion ? false : { opacity: 0 }}
+            initial={motionPref.none ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : ART_FADE_S, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: motionPref.none ? 0 : ART_FADE_S, ease: [0.16, 1, 0.3, 1] }}
           >
             <StageArt title={settled.title} artUrl={settled.artUrl} />
           </motion.div>

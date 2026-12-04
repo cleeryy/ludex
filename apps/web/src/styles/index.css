@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "./themes.generated.css";
 
+/* Motion utilities follow the device budget, never the OS query (M1.1). */
+@custom-variant motion-calm (&:where([data-motion="calm"] *));
+
 /* ---------------------------------------------------------------------------
    LUDEX design tokens
    Direction: late-night archive. Warm-black ink, bone paper, safety-yellow
@@ -2005,26 +2008,48 @@ a,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+/*
+ * Motion budget (M1.1): the player's device choice, not the OS query.
+ *
+ * `off` lands every transition and animation on its final frame; `calm` keeps
+ * short fades but drops loops, travel and the stagger. `prefers-reduced-motion`
+ * is deliberately absent: Settings → Appearance shows the OS request as a hint,
+ * and the player decides.
+ */
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
 
-  .cover-sheen {
-    display: none;
-  }
+/* Calm stops loops (pulse, spin) and keeps the one-shot cues. */
+[data-motion="calm"] *,
+[data-motion="calm"] *::before,
+[data-motion="calm"] *::after {
+  animation-iteration-count: 1 !important;
+}
 
-  /* Reduced motion keeps the highlight, drops the travel (#220). */
-  [data-bp-zone-item][data-bp-zone-active="true"] {
-    transform: none;
-  }
+[data-motion="calm"] .stagger-in > * {
+  animation: fade-in var(--dur-1) var(--ease-out) both;
+  animation-delay: 0ms;
+}
 
-  [data-bp-zone-item] [data-bp-zone-underline] {
-    transform: none;
-  }
+[data-motion="calm"] .page-in {
+  animation: fade-in var(--dur-1) var(--ease-out) both;
+}
+
+[data-motion="calm"] .cover-sheen,
+[data-motion="off"] .cover-sheen {
+  display: none;
+}
+
+/* Reduced motion keeps the highlight, drops the travel (#220). */
+[data-motion="calm"] [data-bp-zone-item][data-bp-zone-active="true"],
+[data-motion="off"] [data-bp-zone-item][data-bp-zone-active="true"],
+[data-motion="calm"] [data-bp-zone-item] [data-bp-zone-underline],
+[data-motion="off"] [data-bp-zone-item] [data-bp-zone-underline] {
+  transform: none;
 }

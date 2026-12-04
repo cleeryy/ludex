@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import {
   formatBytes,
   formatMinutes,
@@ -456,7 +457,7 @@ export function BigPictureFooter({
   context: HintContext;
   className?: string;
 }) {
-  const reduceMotion = useReducedMotion();
+  const motionPref = useMotionPreference();
   const hints = hintsFor(context, { layout, family, connected, swapAB });
   const menu = hints.find((hint) => hint.id === "menu");
   // Big Picture's legend always ends on the back verb; ours is either `back`
@@ -475,7 +476,7 @@ export function BigPictureFooter({
         "relative z-10 flex min-h-10 shrink-0 flex-wrap items-center gap-x-6 gap-y-1 pt-2 text-bp-meta text-ink-3 bp-pad-x",
         className,
       )}
-      {...reveal(reduceMotion, { y: 6, delay: BOOT_DELAY.footer, duration: BOOT_DURATION })}
+      {...reveal(motionPref.reduce, { y: 6, delay: BOOT_DELAY.footer, duration: BOOT_DURATION, settled: motionPref.none })}
     >
       {menu && (
         <Hint keys={menu.keys.map((key) => <Kbd key={key}>{key}</Kbd>)}>

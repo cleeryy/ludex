@@ -1,14 +1,15 @@
 import { useSyncExternalStore } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Check, X } from "lucide-react";
 import { useToast } from "@/state/toasts";
 import { isWizardActive, subscribeWizard } from "@/lib/onboarding";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 
 export function ToastViewport() {
   const { toasts, dismiss } = useToast();
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
   // The tour sits where toasts land. While it is open, notifications move to
   // the top so neither the tour's controls nor the message is covered.
   const wizardActive = useSyncExternalStore(subscribeWizard, isWizardActive);
@@ -28,11 +29,16 @@ export function ToastViewport() {
         {toasts.map((toast) => (
           <motion.div
             key={toast.id}
-            layout={!reduce}
-            initial={reduce ? false : { opacity: 0, y: 12 }}
+            layout={!motionPref.reduce}
+            initial={
+              motionPref.none ? false : motionPref.reduce ? { opacity: 0 } : { opacity: 0, y: 12 }
+            }
             animate={{ opacity: 1, y: 0 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
-            transition={{ duration: reduce ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
+            exit={motionPref.reduce ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            transition={{
+              duration: motionPref.none ? 0 : motionPref.reduce ? 0.12 : 0.18,
+              ease: [0.16, 1, 0.3, 1],
+            }}
             className={cn(
               "pointer-events-auto relative overflow-hidden rounded-[var(--r-lg)] border border-line-2 bg-elevated pl-4 pr-2 py-3",
               "shadow-toast",

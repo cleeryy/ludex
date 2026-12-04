@@ -90,7 +90,7 @@ function snapshot(patch: Partial<PerfSnapshot> = {}): PerfSnapshot {
     running: 0,
     reduced: false,
     ua: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15",
-    consoleMotion: "full",
+    motion: "full",
     native: false,
     runtime: null,
     runtimeChecked: true,
@@ -160,7 +160,7 @@ describe("overlay rows", () => {
     expect(byLabel.get("route")).toBe("/library");
     expect(byLabel.get("animations")).toBe("25 · 0 running");
     expect(byLabel.get("reduce")).toBe("false");
-    expect(byLabel.get("console motion")).toBe("full");
+    expect(byLabel.get("motion")).toBe("full");
     expect(byLabel.get("runtime")).toBe("browser build");
   });
 

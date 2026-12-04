@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useReducedMotion } from "motion/react";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import {
   AlertTriangle,
   Gamepad2,
@@ -173,7 +173,7 @@ export function LibraryScreen({ mode }: { mode: LibraryMode }) {
   const updateGame = useUpdateGame();
   const bookmark = useBookmark();
   const launch = useLaunchGame();
-  const reduceMotion = useReducedMotion();
+  const motionPref = useMotionPreference();
   const queryClient = useQueryClient();
   const { push } = useToast();
 
@@ -462,7 +462,7 @@ export function LibraryScreen({ mode }: { mode: LibraryMode }) {
     if (action !== "left" && action !== "right" && action !== "up" && action !== "down") return;
     const next = moveTargetIndex(rects(elements), index, action);
     setPadIndex(next);
-    focusGamepadTarget(elements, next, !reduceMotion);
+    focusGamepadTarget(elements, next, motionPref.reduce);
   };
 
   const controllerProfile = useControllerProfile();

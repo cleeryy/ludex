@@ -24,7 +24,7 @@ export function VirusTotalQueueIndicator() {
         aria-label={label}
         className="inline-flex h-9 items-center gap-1.5 rounded-[var(--r-sm)] px-2 text-signal-text transition-colors hover:bg-surface"
       >
-        <RefreshCw className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        <RefreshCw className="size-3.5 animate-spin motion-calm:animate-none" aria-hidden="true" />
         <span className="num text-meta">{queue.remaining}</span>
       </Link>
     </Tooltip>

@@ -60,7 +60,7 @@ export function UploadIndicator() {
             strokeWidth={STROKE}
             strokeLinecap="round"
             strokeDasharray={`${dash} ${CIRCUMFERENCE}`}
-            className="stroke-signal-text transition-[stroke-dasharray] duration-300 motion-reduce:transition-none"
+            className="stroke-signal-text transition-[stroke-dasharray] duration-300 motion-calm:transition-none"
           />
         </svg>
         <Upload className="size-3 text-ink-2" aria-hidden="true" />

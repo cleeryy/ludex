@@ -3,6 +3,9 @@ import { Check, Download, RotateCcw, Upload, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { t } from "@/lib/i18n";
 import { useSettings } from "@/state/settings";
+import { MOTION_MODES } from "@/lib/motion-preference";
+import { useSystemReducedMotion } from "@/lib/use-motion-preference";
+import { consoleMotionLabel } from "@/components/big-picture/labels";
 import { useToast } from "@/state/toasts";
 import { Badge, Button, Segmented, Switch, Textarea } from "@/components/ui/controls";
 import { BigPictureSoundPanel } from "@/components/big-picture/sound-panel";
@@ -238,8 +241,11 @@ export function AppearancePanel() {
     importTheme,
     removeCustomTheme,
     exportTheme,
+    motion,
+    setMotion,
   } = useSettings();
   const { push } = useToast();
+  const systemReduce = useSystemReducedMotion();
 
   const [accentDraft, setAccentDraft] = useState(accent ?? "");
   const [accentIssue, setAccentIssue] = useState<ThemeIssue | null>(null);
@@ -764,6 +770,38 @@ export function AppearancePanel() {
               {t("The previous theme stays active until the file passes every check.")}
             </p>
           </div>
+        )}
+      </section>
+
+      <section className="rounded-[var(--r-md)] border border-line bg-surface p-5" aria-label={t("Motion")}>
+        <div>
+          <p className="text-body font-medium text-ink">{t("Motion")}</p>
+          <p className="mt-1 max-w-[62ch] text-meta leading-relaxed text-ink-3">
+            {t("Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.")}
+          </p>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {MOTION_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={motion === mode}
+              onClick={() => setMotion(mode)}
+              className={cn(
+                "inline-flex h-9 items-center rounded-[var(--r-sm)] border px-3 text-label transition-colors",
+                motion === mode
+                  ? "border-signal bg-surface-2 text-ink"
+                  : "border-line text-ink-2 hover:border-line-2 hover:bg-surface-2",
+              )}
+            >
+              {consoleMotionLabel(mode)}
+            </button>
+          ))}
+        </div>
+        {systemReduce && (
+          <p className="mt-3 border-s-2 border-line-2 ps-3 text-meta leading-relaxed text-ink-3">
+            {t("Your system asks for less motion.")}
+          </p>
         )}
       </section>
 
