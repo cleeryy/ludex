@@ -6,6 +6,16 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Diagnostics: `?perf=1` (or `LUDEX_PERF=1` for the desktop build) mounts a
+  global runtime overlay: route, rAF fps and frame p95, running animations next
+  to the raw `getAnimations()` count, reduced-motion, the Console motion
+  setting, and the WebKit/GTK/GPU facts. The desktop answers it through the new
+  `runtime_graphics_info` command. The flag survives a reload in
+  `sessionStorage` and the panel closes itself; nothing about the rendering
+  path changes.
+
 ## [0.6.2] - 2026-12-04
 
 ### Changed
