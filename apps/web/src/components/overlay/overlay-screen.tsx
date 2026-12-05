@@ -563,7 +563,7 @@ function DownloadsTab() {
             </div>
             <div className="mt-2 h-1 overflow-hidden rounded-full bg-line">
               <div
-                className="h-full bg-signal transition-[width] duration-500"
+                className="h-full bg-signal"
                 style={{ width: `${percent ?? 33}%` }}
               />
             </div>

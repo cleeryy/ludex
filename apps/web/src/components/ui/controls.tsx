@@ -52,7 +52,7 @@ export function Button({
       className={cn(
         "inline-flex select-none items-center justify-center rounded-[var(--r-sm)] font-medium",
         "transition-[background-color,border-color,color,filter,opacity,transform] duration-[120ms]",
-        "active:scale-[0.98] motion-reduce:active:scale-100",
+        "active:scale-[0.98] motion-calm:active:scale-100",
         "disabled:pointer-events-none disabled:opacity-40",
         buttonVariants[variant],
         buttonSizes[size],
@@ -96,7 +96,7 @@ export function ButtonLink({
       className={cn(
         "inline-flex select-none items-center justify-center rounded-[var(--r-sm)] font-medium",
         "transition-[background-color,border-color,color,filter,opacity,transform] duration-[120ms]",
-        "active:scale-[0.98] motion-reduce:active:scale-100",
+        "active:scale-[0.98] motion-calm:active:scale-100",
         buttonVariants[variant],
         buttonSizes[size],
         className,
@@ -274,7 +274,7 @@ export function Led({
       className={cn(
         "inline-block size-[7px] shrink-0 rounded-[1px]",
         ledTones[tone],
-        pulse && "animate-pulse motion-reduce:animate-none",
+        pulse && "animate-pulse motion-calm:animate-none",
         className,
       )}
       aria-hidden="true"
@@ -387,7 +387,7 @@ export function Progress({
       {pct === null ? (
         <div className={cn("absolute inset-y-0 start-0 w-1/3 animate-[slide_1.4s_ease-in-out_infinite]", color)} />
       ) : (
-        <div className={cn("h-full transition-[width] duration-500 ease-out", color)} style={{ width: `${pct}%` }} />
+        <div className={cn("h-full", color)} style={{ width: `${pct}%` }} />
       )}
     </div>
   );
@@ -448,7 +448,7 @@ export function SegmentedGauge({
             className={cn(
               "h-full rounded-[1px] transition-colors duration-[160ms]",
               isPrimary ? "bg-signal" : isInfo ? "bg-info" : "bg-line",
-              clamped === null && isInfo && "animate-pulse motion-reduce:animate-none",
+              clamped === null && isInfo && "animate-pulse motion-calm:animate-none",
             )}
           />
         );

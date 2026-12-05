@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "./themes.generated.css";
 
+/* Motion utilities follow the device budget, never the OS query (M1.1). */
+@custom-variant motion-calm (&:where([data-motion="calm"] *));
+
 /* ---------------------------------------------------------------------------
    LUDEX design tokens
    Direction: late-night archive. Warm-black ink, bone paper, safety-yellow
@@ -95,6 +98,10 @@
   --dur-1: 120ms;
   --dur-2: 180ms;
   --dur-3: 240ms;
+  /* The cover sheen is the one deliberate out-of-scale duration: a light
+     sweep across artwork, not a state change. 620 ms reads as a glint where a
+     120–240 ms fade would read as a flicker. Calm and off remove it. */
+  --dur-sheen: 620ms;
   --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --bp-lift: calc(var(--bp-u) * -2);
@@ -839,8 +846,8 @@
     transform: translate3d(-120%, 0, 0);
     opacity: 0;
     transition:
-      transform 620ms var(--ease-out),
-      opacity 200ms linear;
+      transform var(--dur-sheen) var(--ease-out),
+      opacity var(--dur-2) linear;
   }
 
   .cover-host:hover .cover-sheen,
@@ -2005,26 +2012,48 @@ a,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+/*
+ * Motion budget (M1.1): the player's device choice, not the OS query.
+ *
+ * `off` lands every transition and animation on its final frame; `calm` keeps
+ * short fades but drops loops, travel and the stagger. `prefers-reduced-motion`
+ * is deliberately absent: Settings → Appearance shows the OS request as a hint,
+ * and the player decides.
+ */
+[data-motion="off"] *,
+[data-motion="off"] *::before,
+[data-motion="off"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
 
-  .cover-sheen {
-    display: none;
-  }
+/* Calm stops loops (pulse, spin) and keeps the one-shot cues. */
+[data-motion="calm"] *,
+[data-motion="calm"] *::before,
+[data-motion="calm"] *::after {
+  animation-iteration-count: 1 !important;
+}
 
-  /* Reduced motion keeps the highlight, drops the travel (#220). */
-  [data-bp-zone-item][data-bp-zone-active="true"] {
-    transform: none;
-  }
+[data-motion="calm"] .stagger-in > * {
+  animation: fade-in var(--dur-1) var(--ease-out) both;
+  animation-delay: 0ms;
+}
 
-  [data-bp-zone-item] [data-bp-zone-underline] {
-    transform: none;
-  }
+[data-motion="calm"] .page-in {
+  animation: fade-in var(--dur-1) var(--ease-out) both;
+}
+
+[data-motion="calm"] .cover-sheen,
+[data-motion="off"] .cover-sheen {
+  display: none;
+}
+
+/* Reduced motion keeps the highlight, drops the travel (#220). */
+[data-motion="calm"] [data-bp-zone-item][data-bp-zone-active="true"],
+[data-motion="off"] [data-bp-zone-item][data-bp-zone-active="true"],
+[data-motion="calm"] [data-bp-zone-item] [data-bp-zone-underline],
+[data-motion="off"] [data-bp-zone-item] [data-bp-zone-underline] {
+  transform: none;
 }

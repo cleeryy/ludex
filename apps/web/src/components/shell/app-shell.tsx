@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useOutlet, useSearchParams } from "react-router-dom";
 import {
   ArrowUpDown,
   ChevronDown,
@@ -28,6 +28,8 @@ import { useToast } from "@/state/toasts";
 import { Wordmark } from "@/components/brand";
 import { WindowControls, useWindowChrome, type WindowChrome } from "@/components/shell/window-controls";
 import { IconButton, Kbd } from "@/components/ui/controls";
+import { AnimatePresence } from "motion/react";
+import { PageTransition } from "@/components/shell/page-transition";
 import { DropdownMenu, useDropdown, type MenuEntry } from "@/components/ui/select";
 import { CommandPalette } from "@/components/shell/command-palette";
 import { MobileBar, MoreSheet } from "@/components/shell/nav-mobile";
@@ -247,7 +249,7 @@ function DownloadsStrip() {
     >
       <span className="absolute inset-x-0 top-0 h-[2px] bg-line" aria-hidden="true">
         <span
-          className="block h-full bg-signal transition-[width] duration-500"
+          className="block h-full bg-signal"
           style={{ width: pct !== null ? `${pct}%` : "30%" }}
         />
       </span>
@@ -270,6 +272,9 @@ function DownloadsStrip() {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
+  // The page element for THIS location, frozen per render so an exiting page
+  // keeps its own screen while `mode="wait"` fades it out (M1.2).
+  const outlet = useOutlet();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -427,7 +432,13 @@ export function AppShell() {
           onScroll={(event) => positions.current.set(location.key, event.currentTarget.scrollTop)}
         >
           <KeepAwakeBanner />
-          <Outlet />
+          {/* M1.2: one fade per page change. Keyed by pathname so a query or a
+              hash edit inside the same screen does not replay it. `mode="wait"`
+              lets the outgoing page finish its 120 ms exit; the scroll restore
+              runs when the new page mounts. */}
+          <AnimatePresence mode="wait">
+            <PageTransition key={location.pathname}>{outlet}</PageTransition>
+          </AnimatePresence>
         </main>
       </div>
       <DownloadsStrip />

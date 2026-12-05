@@ -96,7 +96,7 @@ export function GameSettingsPanel({ gameId, title }: { gameId: number; title: st
             aria-selected={tab === item.id}
             onClick={() => setTab(item.id)}
             className={cn(
-              "-mb-px flex items-center gap-1.5 border-b px-3 py-2 text-label transition-colors duration-100 motion-reduce:transition-none",
+              "-mb-px flex items-center gap-1.5 border-b px-3 py-2 text-label transition-colors duration-100 motion-calm:transition-none",
               tab === item.id
                 ? "border-signal text-ink"
                 : "border-transparent text-ink-3 hover:text-ink",
@@ -410,7 +410,7 @@ function FilesTab({
                 type="button"
                 onClick={() => setSelected(file.path)}
                 className={cn(
-                  "flex flex-col gap-0.5 border-b border-line px-2 py-2 text-left transition-colors duration-100 last:border-0 hover:bg-surface motion-reduce:transition-none",
+                  "flex flex-col gap-0.5 border-b border-line px-2 py-2 text-left transition-colors duration-100 last:border-0 hover:bg-surface motion-calm:transition-none",
                   selected === file.path && "bg-surface",
                 )}
               >

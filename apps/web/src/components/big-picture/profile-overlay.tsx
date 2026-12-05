@@ -1,5 +1,6 @@
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { cn } from "@/lib/cn";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { t, tn } from "@/lib/i18n";
 import type { HapticsStrength } from "@/lib/gamepad-core";
 import type { ControllerProfile } from "@/lib/types";
@@ -46,7 +47,7 @@ export function ProfileOverlay({
   /** Compact identity line for the pad driving the console (#230). */
   pad?: { label: string; fingerprint: string; count: number } | null;
 } & Omit<Parameters<typeof OverlayShell>[0], "children" | "title" | "subtitle">) {
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
   return (
     <OverlayShell
       title={t("Controller profile")}
@@ -114,8 +115,8 @@ export function ProfileOverlay({
               aria-hidden="true"
             >
               <motion.span
-                layout={!reduce}
-                transition={{ duration: reduce ? 0 : 0.14 }}
+                layout={!motionPref.reduce}
+                transition={{ duration: motionPref.reduce ? 0 : 0.14 }}
                 className={cn("block h-3.5 w-3.5", haptics ? "bg-signal" : "bg-ink-3")}
               />
             </span>

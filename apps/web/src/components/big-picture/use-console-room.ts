@@ -49,7 +49,6 @@ function same(a: ConsoleRoomSettings, b: ConsoleRoomSettings): boolean {
     a.wall === b.wall &&
     a.corners === b.corners &&
     a.density === b.density &&
-    a.motion === b.motion &&
     a.sound === b.sound &&
     a.haptics === b.haptics
   );

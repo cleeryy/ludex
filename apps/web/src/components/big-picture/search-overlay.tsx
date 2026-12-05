@@ -1,6 +1,7 @@
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import type { RefObject } from "react";
 import { cn } from "@/lib/cn";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { formatYear } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { Glyph } from "./glyphs";
@@ -44,7 +45,7 @@ export function SearchOverlay({
   const keys = rows.slice(0, SEARCH_KEY_ROWS.length);
   const results = rows.slice(SEARCH_KEY_ROWS.length).flat();
   const resultOffset = keys.reduce((total, row) => total + row.length, 0);
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
 
   return (
     <OverlayShell
@@ -84,8 +85,8 @@ export function SearchOverlay({
                   data-gamepad-focus={index === active ? "true" : undefined}
                   onClick={() => onChoose(index)}
                   onPointerEnter={() => onHighlight(index)}
-                  whileTap={{ scale: reduce ? 1 : 0.96 }}
-                  transition={{ duration: reduce ? 0 : 0.08 }}
+                  whileTap={{ scale: motionPref.reduce ? 1 : 0.96 }}
+                  transition={{ duration: motionPref.none ? 0 : 0.08 }}
                   className={cn(
                     "h-10 min-w-10 border px-2 font-mono text-bp-body transition-colors duration-100",
                     special && "flex-1 text-bp-meta",

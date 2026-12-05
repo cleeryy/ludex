@@ -85,7 +85,7 @@ function RailGroup({
         className="flex h-8 w-full items-center gap-1.5 px-5 text-meta font-medium text-ink-3 transition-colors hover:text-ink-2"
       >
         <ChevronRight
-          className={cn("size-3 transition-transform duration-150 motion-reduce:transition-none", !collapsed && "rotate-90")}
+          className={cn("size-3 transition-transform duration-[var(--dur-1)] motion-calm:transition-none", !collapsed && "rotate-90")}
           aria-hidden="true"
         />
         <span className="truncate">{label}</span>

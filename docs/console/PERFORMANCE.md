@@ -277,6 +277,42 @@ Constraints the bake keeps:
 - **Main thread.** Zero long tasks on the FHD rail at either commit, and zero at
   4K after the bake; the only boot long task is 51–73 ms.
 
+## The runtime overlay (`?perf=1` / `LUDEX_PERF=1`)
+
+The frame budget is only half the question: a transition that exists can still
+be invisible when rAF does not tick. The overlay answers "what is this machine
+doing right now" on any route, including the Console.
+
+**Browser path.** Append `?perf=1` to the URL. The hash query is accepted too
+(`/#/library?perf=1`), which is the shape a HashRouter link keeps. The flag is
+remembered in `sessionStorage` (`ludex.perfOverlay`), so a reload keeps the
+panel; its `×` button closes it until the next `?perf=1`.
+
+**Desktop path.** The Tauri window has no URL bar, so the same overlay opens
+from the environment:
+
+```bash
+LUDEX_PERF=1 ./ludex --console
+```
+
+At boot, and after each page load, the Rust side injects
+`window.__LUDEX_PERF__ = true` and dispatches `ludex:perf`. The global covers a
+page that loads after the injection; the event covers an overlay already
+mounted. The web layer never reads the process environment itself.
+
+**What it shows.** The current route; rAF fps over the last second and the p95
+frame time over the last 300 frames; `document.getAnimations().length` together
+with the `playState === "running"` count (the raw count includes finished CSS
+animations — see the M0 report §3.4); `prefers-reduced-motion`; the Console
+motion value; the user agent. In the desktop build it adds the
+`runtime_graphics_info` block: `WEBKIT_DISABLE_DMABUF_RENDERER`,
+`WEBKIT_DISABLE_COMPOSITING_MODE`, `XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`,
+`GTK_THEME`, the DRM GPU and driver, the mapped `libwebkit2gtk` soname and ABI
+version, and `gtk-enable-animations` from the GTK ini and `gsettings`.
+
+It is a developer surface: English labels, monospace, never translated, and it
+changes nothing about the rendering path.
+
 ## Repeat it
 
 ```bash

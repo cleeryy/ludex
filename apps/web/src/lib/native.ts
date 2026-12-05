@@ -186,6 +186,50 @@ export interface SleepCapability {
   reason: string | null;
 }
 
+/**
+ * Runtime graphics facts, read by the desktop process itself (`?perf=1`).
+ *
+ * Every field is best effort: a missing file, a missing `gsettings` or an
+ * unreadable `/sys` entry arrives as `null`. The web overlay never infers a
+ * value it did not receive.
+ */
+export interface RuntimeGraphicsEnv {
+  dmabufRenderer: string | null;
+  compositingMode: string | null;
+  sessionType: string | null;
+  waylandDisplay: string | null;
+  gtkTheme: string | null;
+}
+
+export interface RuntimeGraphicsGpu {
+  vendorId: string;
+  vendor: string;
+  driver: string;
+}
+
+export interface RuntimeGraphicsWebkit {
+  /** Path found in `/proc/self/maps`. */
+  library: string;
+  /** File name of the mapped library, e.g. `libwebkit2gtk-4.1.so.0.21.10`. */
+  soname: string;
+  /** ABI tail (`21.10`), not the WebKitGTK package version. */
+  version: string;
+}
+
+export interface RuntimeGraphicsGtk {
+  settingsIniPath: string | null;
+  animationsIni: boolean | null;
+  animationsGsettings: string | null;
+}
+
+export interface RuntimeGraphicsInfo {
+  platform: string;
+  env: RuntimeGraphicsEnv;
+  gpu: RuntimeGraphicsGpu | null;
+  webkit: RuntimeGraphicsWebkit | null;
+  gtk: RuntimeGraphicsGtk;
+}
+
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!isNative()) throw nativeUnavailable();
   const { invoke: call } = await import("@tauri-apps/api/core");
@@ -761,6 +805,21 @@ export const native = {
     if (!isNative()) return null;
     try {
       return await invoke<SleepCapability>("sleep_capability");
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * The runtime graphics probe behind `?perf=1`: the WebKit environment,
+   * GPU driver, mapped WebKit library and GTK animation setting, as the
+   * desktop process sees them. `null` outside the desktop build or on an
+   * older binary; the overlay then shows the browser facts only.
+   */
+  async runtimeGraphicsInfo(): Promise<RuntimeGraphicsInfo | null> {
+    if (!isNative()) return null;
+    try {
+      return await invoke<RuntimeGraphicsInfo>("runtime_graphics_info");
     } catch {
       return null;
     }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, Minimize2, Play } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { assetUrl } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import type { ArtSpec } from "@/lib/art";
@@ -78,7 +78,7 @@ export function TrailerPlayer({
   className?: string;
 }) {
   const [playing, setPlaying] = useState(false);
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
   const poster = videoPoster(video);
   const id = youtubeId(video);
   const isYoutube = Boolean(id);
@@ -130,8 +130,8 @@ export function TrailerPlayer({
             alt=""
             loading="lazy"
             className={cn(
-              "h-full w-full object-cover opacity-90 transition-[opacity,transform] duration-[620ms]",
-              !reduce && "group-hover:scale-[1.015] group-hover:opacity-100",
+              "h-full w-full object-cover opacity-90 transition-[opacity,transform] duration-[var(--dur-3)]",
+              !motionPref.reduce && "group-hover:scale-[1.015] group-hover:opacity-100",
             )}
           />
         ) : (
@@ -141,8 +141,8 @@ export function TrailerPlayer({
         <span className="absolute inset-0 grid place-items-center">
           <span
             className={cn(
-              "media-control grid size-16 place-items-center rounded-full backdrop-blur-sm transition-transform duration-[180ms]",
-              !reduce && "group-hover:scale-105",
+              "media-control grid size-16 place-items-center rounded-full backdrop-blur-sm transition-transform duration-[var(--dur-2)]",
+              !motionPref.reduce && "group-hover:scale-105",
             )}
           >
             <Play className="ml-0.5 size-6" aria-hidden="true" />

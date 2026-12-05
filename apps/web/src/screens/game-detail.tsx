@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { motion } from "motion/react";
+import { reveal } from "@/components/big-picture/entrance";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -117,6 +120,7 @@ export function GameDetailRoute() {
 }
 
 export function GameDetailScreen() {
+  const motionPref = useMotionPreference();
   const { id } = useParams();
   const gameId = Number(id);
   const navigate = useNavigate();
@@ -610,7 +614,10 @@ export function GameDetailScreen() {
   };
 
   return (
-    <div className="relative">
+    <motion.div
+      className="relative"
+      {...reveal(motionPref.reduce, { y: 6, settled: motionPref.none })}
+    >
       <ThemeScope as="section" className="relative isolate overflow-hidden bg-stage">
         <GameBackdrop
           title={game.title}
@@ -771,7 +778,10 @@ export function GameDetailScreen() {
       </ThemeScope>
       <div className="relative z-10 -mt-16 h-16 bg-gradient-to-b from-transparent to-bg" aria-hidden="true" />
 
-      <div className="page pt-8">
+      <motion.div
+        className="page pt-8"
+        {...reveal(motionPref.reduce, { y: 6, delay: 0.08, settled: motionPref.none })}
+      >
         <MediaGallery game={game} spec={spec} seed={hashString(game.title)} />
 
         <div className="mx-auto mt-10 flex w-full max-w-[1240px] flex-col gap-8 lg:flex-row lg:items-start lg:gap-12">
@@ -796,7 +806,7 @@ export function GameDetailScreen() {
             </SettingsSection>
           </div>
         </div>
-      </div>
+      </motion.div>
 
       {dialogVersion && (
         <InstallDialog
@@ -874,6 +884,6 @@ export function GameDetailScreen() {
           }}
         />
       )}
-    </div>
+    </motion.div>
   );
 }

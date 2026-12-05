@@ -11,7 +11,6 @@ import {
   CONSOLE_CORNERS,
   CONSOLE_DENSITIES,
   CONSOLE_HAPTICS,
-  CONSOLE_MOTIONS,
   CONSOLE_ROOMS,
   CONSOLE_SOUNDS,
   CONSOLE_WALLS,
@@ -24,12 +23,15 @@ import {
   consoleCornersLabel,
   consoleDensityLabel,
   consoleHapticsLabel,
+  consoleKnobDescription,
   consoleMotionLabel,
   consoleRoomDescription,
   consoleRoomLabel,
   consoleSoundLabel,
   consoleWallLabel,
 } from "@/components/big-picture/labels";
+import { MOTION_MODES } from "@/lib/motion-preference";
+import { useSettings } from "@/state/settings";
 
 /* --------------------------------------------------------------------------
    Settings → Appearance → Console room (#268).
@@ -115,13 +117,6 @@ const KNOBS: ReadonlyArray<{
     format: (value) => consoleDensityLabel(value as ConsoleRoomSettings["density"]),
   },
   {
-    knob: "motion",
-    label: () => t("Motion"),
-    values: CONSOLE_MOTIONS,
-    value: (settings) => settings.motion,
-    format: (value) => consoleMotionLabel(value as ConsoleRoomSettings["motion"]),
-  },
-  {
     knob: "sound",
     label: () => t("Sound"),
     values: CONSOLE_SOUNDS,
@@ -139,6 +134,7 @@ const KNOBS: ReadonlyArray<{
 
 export function ConsoleAppearancePanel() {
   const [room] = useConsoleRoom();
+  const { motion, setMotion } = useSettings();
 
   const chooseRoom = (next: ConsoleRoomSettings["room"]) => {
     setConsoleRoom(withConsoleRoom(room, next));
@@ -153,7 +149,7 @@ export function ConsoleAppearancePanel() {
         <div>
           <p className="text-body font-medium text-ink">{t("Console room")}</p>
           <p className="mt-1 max-w-[64ch] text-meta leading-relaxed text-ink-3">
-            {t("How Console mode looks on this device. A room sets eight knobs at once; each one can then be changed on its own. The desktop keeps the app theme.")}
+            {t("How Console mode looks on this device. A room sets seven knobs at once; each one can then be changed on its own. The desktop keeps the app theme. Motion is shared with the rest of the app.")}
           </p>
         </div>
         <span className="text-meta text-ink-3">
@@ -190,6 +186,15 @@ export function ConsoleAppearancePanel() {
             ))}
           </Row>
         ))}
+        {/* Motion is the app-wide device budget (M1.1), not a room material:
+            the Console and the desktop shell read the same key. */}
+        <Row label={t("Motion")} hint={consoleKnobDescription("motion")}>
+          {MOTION_MODES.map((mode) => (
+            <Chip key={mode} active={motion === mode} onClick={() => setMotion(mode)}>
+              {consoleMotionLabel(mode)}
+            </Chip>
+          ))}
+        </Row>
       </div>
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">

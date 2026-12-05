@@ -22,6 +22,7 @@ import {
   layoutLabel,
 } from "@/components/big-picture/labels";
 import { wrapIndex, type SettingsSectionId } from "@/components/big-picture/system-zones";
+import { MOTION_MODES, type MotionMode } from "@/lib/motion-preference";
 import { BIG_PICTURE_LAYOUTS, type BigPictureLayout } from "@/components/big-picture/layout";
 import {
   KNOB_VALUES,
@@ -50,6 +51,9 @@ export interface ConsoleSettingsInput {
   markLayoutTouched: () => void;
   room: ConsoleRoomSettings;
   setRoom: (room: ConsoleRoomSettings) => void;
+  /** The app-wide motion budget, shared with the desktop shell (M1.1). */
+  motion: MotionMode;
+  setMotion: (mode: MotionMode) => void;
   /** A validation-ready artwork accent, or null when the cover has none. */
   artworkAccent: string | null;
   theme: ThemeSelection;
@@ -91,6 +95,8 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
     markLayoutTouched,
     room,
     setRoom,
+    motion,
+    setMotion,
     artworkAccent,
     theme,
     resolved,
@@ -241,10 +247,10 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
           kind: "choice",
         },
         {
-          id: "knob-motion",
+          id: "motion",
           label: t("Motion"),
           detail: consoleKnobDescription("motion"),
-          value: consoleMotionLabel(room.motion),
+          value: consoleMotionLabel(motion),
           kind: "choice",
         },
         {
@@ -271,7 +277,7 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
         {
           id: "console-reset",
           label: t("Reset section"),
-          detail: t("Back to the room's own wall, corners, density, motion, sound and haptics."),
+          detail: t("Back to the room's own wall, corners, density, sound and haptics."),
           value: t("Reset"),
           kind: "action",
         },
@@ -436,9 +442,9 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
         emit("confirm");
         setRoom({ ...room, density: cycleChoice(KNOB_VALUES.density, room.density, 1) });
         return;
-      case "knob-motion":
+      case "motion":
         emit("confirm");
-        setRoom({ ...room, motion: cycleChoice(KNOB_VALUES.motion, room.motion, 1) });
+        setMotion(cycleChoice(MOTION_MODES, motion, 1));
         return;
       case "knob-sound":
         emit("confirm");
@@ -550,9 +556,9 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
         emit("move");
         setRoom({ ...room, density: cycleChoice(KNOB_VALUES.density, room.density, delta) });
         return;
-      case "knob-motion":
+      case "motion":
         emit("move");
-        setRoom({ ...room, motion: cycleChoice(KNOB_VALUES.motion, room.motion, delta) });
+        setMotion(cycleChoice(MOTION_MODES, motion, delta));
         return;
       case "knob-sound":
         emit("move");

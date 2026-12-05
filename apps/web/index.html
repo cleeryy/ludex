@@ -85,6 +85,15 @@
           root.dataset.radius = radius;
           root.dataset.stripe = stripe;
 
+          // Motion budget (M1.1): the device choice, never the OS query. The
+          // same key is read by `state/settings.tsx` after hydration.
+          var motion = "full";
+          try {
+            var storedMotion = localStorage.getItem("ludex.motion");
+            if (storedMotion === "calm" || storedMotion === "off") motion = storedMotion;
+          } catch (error) {}
+          root.dataset.motion = motion;
+
           // Right-to-left base languages. Kept as a literal so this script stays
           // synchronous and dependency-free; `scripts/i18n.mjs` fails the build
           // when this list and src/locales/manifest.json disagree.

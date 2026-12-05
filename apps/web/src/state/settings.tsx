@@ -9,6 +9,12 @@ import {
   type ReactNode,
 } from "react";
 import { notifyPreferencesChanged } from "@/lib/preferences-events";
+import {
+  applyMotionAttribute,
+  readStoredMotion,
+  writeStoredMotion,
+  type MotionMode,
+} from "@/lib/motion-preference";
 import { scopedStorageKey } from "@/lib/server-storage";
 import { normalizeHex } from "@/theme/contrast";
 import { applyAccent, applyInfo, applyTint, deriveTheme, tvTokens } from "@/theme/derive";
@@ -103,8 +109,19 @@ interface SettingsValue {
   removeCustomTheme: (id: string) => void;
   exportTheme: () => string;
   setTv: (enabled: boolean) => void;
+  /** Device pseudonym for the animation budget: full, calm or off. */
+  motion: MotionMode;
+  setMotion: (mode: MotionMode) => void;
   view: LibraryView;
   setView: (view: LibraryView) => void;
+}
+
+function motionStorage(): Storage | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
 }
 
 const SettingsContext = createContext<SettingsValue | null>(null);
@@ -141,6 +158,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   );
   const [system, setSystem] = useState<ThemeMode>(systemMode);
   const [tv, setTvState] = useState(false);
+  const [motion, setMotionState] = useState<MotionMode>(() => readStoredMotion(motionStorage()));
   const [view, setViewState] = useState<LibraryView>(
     () => (localStorage.getItem(scopedStorageKey(VIEW_KEY)) as LibraryView) || "grid",
   );
@@ -180,6 +198,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     writeAppearance(appearance);
   }, [appearance]);
+
+  // The mode is painted on `<html>` before the first animated frame; the
+  // stylesheet keys `[data-motion=…]` rules off it.
+  useLayoutEffect(() => {
+    applyMotionAttribute(motion);
+  }, [motion]);
+
+  // Another window (the Console in a second webview) is the same device: follow
+  // its choice instead of keeping a stale mode until reload.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== "ludex.motion") return;
+      setMotionState(readStoredMotion(motionStorage()));
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   // Persist every custom theme as soon as the list changes, so an import
   // survives a reload even if the user never touches another setting.
@@ -347,6 +382,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setTv = useCallback((enabled: boolean) => setTvState(enabled), []);
 
+  const setMotion = useCallback((mode: MotionMode) => {
+    setMotionState(writeStoredMotion(motionStorage(), mode));
+    notifyPreferencesChanged();
+  }, []);
+
   const setView = useCallback((next: LibraryView) => {
     setViewState(next);
     localStorage.setItem(scopedStorageKey(VIEW_KEY), next);
@@ -379,6 +419,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       removeCustomTheme,
       exportTheme,
       setTv,
+      motion,
+      setMotion,
       view,
       setView,
     }),
@@ -407,6 +449,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       removeCustomTheme,
       exportTheme,
       setTv,
+      motion,
+      setMotion,
       view,
       setView,
     ],
@@ -419,6 +463,15 @@ export function useSettings(): SettingsValue {
   const value = useContext(SettingsContext);
   if (!value) throw new Error("useSettings must be used inside SettingsProvider");
   return value;
+}
+
+/**
+ * The provider, when there is one. Only the motion hook uses it: a component
+ * rendered in isolation (a unit test, a Storybook-style preview) keeps full
+ * motion instead of throwing, while `useSettings` keeps its loud contract.
+ */
+export function useOptionalSettings(): SettingsValue | null {
+  return useContext(SettingsContext);
 }
 
 /** Quick toggle used by the account menu and the command palette. */

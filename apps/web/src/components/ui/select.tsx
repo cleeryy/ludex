@@ -144,7 +144,7 @@ export function Select<T extends string | number>({
         )}
       >
         <span className="truncate">{selected?.label ?? placeholder}</span>
-        <ChevronDown className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-150", open && "rotate-180")} aria-hidden="true" />
+        <ChevronDown className={cn("size-4 shrink-0 text-ink-3 transition-transform duration-[var(--dur-1)]", open && "rotate-180")} aria-hidden="true" />
       </button>
       <Popover
         open={open}
