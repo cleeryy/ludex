@@ -61,3 +61,26 @@ actually does, and the choice that was applied.
 - The WebKit "version" in the probe is the ABI tail read from
   `/proc/self/maps`; the package version is not in the user agent and is not
   guessed from the soname.
+
+## M2 (console shell)
+
+1. **M2.4 is partial.** `components/console/ui/{StatusStrip,Legend,SystemMenu,
+   Sheet,Backdrop}.tsx` exist and the shell imports them, but they are the
+   console-owned entry points over the existing implementations; the 2 300-line
+   `console-shell.tsx` still holds the orchestration, and `motion.ts`,
+   `entrance.ts`, `parts.tsx` and `launch-plate.ts` were not physically moved
+   out of `big-picture/`. Moving them is a mechanical rename across ~40 imports
+   and would move the MOTION table's home; it needs its own commit and its own
+   test pass. No dead file was deleted: the replacement tests the brief asks for
+   are not written yet.
+2. **The safe band is the overscan token.** The e2e gate reads `--bp-safe-x/y`,
+   i.e. `max(44u, 5vw)` / `max(24u, 5vh)`: at 1080p that is the brief's 96u/54u,
+   at 720p it is 5 % of 1280×720 (64/36 px). Deriving 96u from `--bp-u` at 720p
+   would demand a band wider than the TV's own 5 % crop.
+3. **Never zero focus.** The empty Downloads and Notifications sheets render a
+   Back row, so a sheet with nothing in it still owns exactly one ring.
+4. **Game surface.** `/console/game/:id` writes `data-focused` from its own
+   React state instead of `data-gamepad-focus`; the global gamepad mark is
+   still accepted by the ring CSS during the scope migration.
+5. **Sizes.** The strip is 64u (`--bp-bar-h`), the legend 56u
+   (`--bp-legend-h`), the system menu a 520u side panel with 72u rows.
