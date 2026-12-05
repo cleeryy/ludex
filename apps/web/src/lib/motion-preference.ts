@@ -35,6 +35,37 @@ export interface MotionPreference {
   systemReduce: boolean;
 }
 
+/**
+ * One-time migration from the old Console room record (M2.0).
+ *
+ * The Console used to own `room.motion`. If the global key is absent and the
+ * stored room carries `calm` or `off`, copy it once. A global key always wins:
+ * the migration never overwrites a choice the player already made.
+ */
+export function migrateLegacyRoomMotion(
+  storage: (Pick<Storage, "getItem" | "setItem"> & { removeItem?: (key: string) => void }) | null | undefined,
+  roomKey = "ludex.console.room",
+): MotionMode | null {
+  if (!storage) return null;
+  try {
+    if (storage.getItem(MOTION_STORAGE_KEY) !== null) return null;
+    const raw = storage.getItem(roomKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object") return null;
+    const room =
+      parsed.room && typeof parsed.room === "object"
+        ? (parsed.room as Record<string, unknown>)
+        : parsed;
+    const legacy = room.motion;
+    if (legacy !== "calm" && legacy !== "off") return null;
+    storage.setItem(MOTION_STORAGE_KEY, legacy);
+    return legacy;
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeMotionMode(value: unknown): MotionMode {
   return value === "calm" || value === "off" ? value : "full";
 }
