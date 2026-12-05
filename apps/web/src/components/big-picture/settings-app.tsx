@@ -70,6 +70,7 @@ export function SettingsApp({
   preview,
   reduceMotion,
   instant,
+  focused = true,
   onSelectSection,
   onHighlight,
   onActivate,
@@ -86,6 +87,8 @@ export function SettingsApp({
   reduceMotion: boolean | null;
   /** A held shoulder switched sections: land on the final frame. */
   instant: boolean;
+  /** The Settings app owns the one ring; a dialog above it moves it away. */
+  focused?: boolean;
   onSelectSection: (section: SettingsSectionId) => void;
   onHighlight: (index: number) => void;
   onActivate: (index: number) => void;
@@ -144,7 +147,7 @@ export function SettingsApp({
         )}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 bp-pad-x">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1 bp-pad-x" data-bp-scroll-body="true">
         <motion.div key={section} {...transitionOf("settings", { reduce: reduceMotion, instant })}>
           {rows.length === 0 ? (
             <p className="px-1 py-8 text-bp-body text-ink-3">{t("Unavailable")}</p>
@@ -158,6 +161,7 @@ export function SettingsApp({
                     <button
                       type="button"
                       data-system-active={selected ? "true" : undefined}
+                      data-focused={focused && selected ? "true" : undefined}
                       data-gamepad-target="true"
                       data-bp-settings-row="true"
                       aria-current={selected ? "true" : undefined}
@@ -171,12 +175,6 @@ export function SettingsApp({
                         disabled && "opacity-55",
                       )}
                     >
-                      {selected && (
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-y-2 start-0 w-[calc(var(--bp-u)*3)] bg-signal"
-                        />
-                      )}
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-bp-body font-medium text-ink">{row.label}</span>
                         <span className="mt-1 block truncate text-bp-meta leading-relaxed text-ink-3">

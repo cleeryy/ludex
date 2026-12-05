@@ -29,6 +29,7 @@ export function GridLayout({
   job,
   percent,
   primary,
+  focused,
 }: BigPictureLayoutProps) {
   const shelfChanged = useChangeWitness(nav.shelf?.id);
   const game = nav.selected;
@@ -83,7 +84,7 @@ export function GridLayout({
                 settled,
               })}
             >
-              <GridCard game={entry} position={position} selected={position === nav.index} nav={nav} />
+              <GridCard game={entry} position={position} selected={position === nav.index} nav={nav} focused={focused} />
             </motion.div>
           ))}
         </motion.div>

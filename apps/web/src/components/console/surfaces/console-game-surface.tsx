@@ -18,7 +18,7 @@ export type ConsoleGameTab = "overview" | "saves" | "artwork" | "controller";
 const TABS: readonly ConsoleGameTab[] = ["overview", "saves", "artwork", "controller"];
 
 /** The one control wearing the ring right now (set by the render below). */
-const FOCUS_MARK = "[data-gamepad-focus='true']";
+const FOCUS_MARK = '[data-focused="true"]';
 
 function tabLabel(tab: ConsoleGameTab): string {
   switch (tab) {
@@ -237,7 +237,7 @@ export function ConsoleGameSurface({
               <button
                 type="button"
                 disabled={offlineBlocked}
-                data-gamepad-focus={focusArea === "actions" && actionIndex === 0 ? "true" : undefined}
+                data-focused={focusArea === "actions" && actionIndex === 0 ? "true" : undefined}
                 onPointerEnter={() => {
                   setFocusArea("actions");
                   setActionIndex(0);
@@ -260,7 +260,7 @@ export function ConsoleGameSurface({
                   <button
                     key={item.id}
                     type="button"
-                    data-gamepad-focus={selected ? "true" : undefined}
+                    data-focused={selected ? "true" : undefined}
                     onPointerEnter={() => {
                       setFocusArea("actions");
                       setActionIndex(idx + 1);
@@ -295,7 +295,7 @@ export function ConsoleGameSurface({
               key={entry}
               type="button"
               aria-current={active ? "page" : undefined}
-              data-gamepad-focus={focusArea === "tabs" && active ? "true" : undefined}
+              data-focused={focusArea === "tabs" && active ? "true" : undefined}
               onClick={() => {
                 setFocusArea("tabs");
                 setTab(entry);

@@ -28,6 +28,7 @@ export function ShelfLayout({
   job,
   percent,
   primary,
+  focused,
 }: BigPictureLayoutProps) {
   const shelfChanged = useChangeWitness(nav.shelf?.id);
   const game = nav.selected;
@@ -62,6 +63,7 @@ export function ShelfLayout({
                   job={job}
                   percent={percent}
                   primary={primary}
+                  focused={focused}
                 />
               );
             }

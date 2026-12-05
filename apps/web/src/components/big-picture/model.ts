@@ -19,6 +19,8 @@ export interface BigPictureLayoutProps {
   instant: boolean;
   /** The #142 cascade already played: a layout switch mounts settled. */
   settled: boolean;
+  /** The library zone owns the one focus ring (M2.2). */
+  focused: boolean;
   /** Detail for the selected game only; other cards use the summary fields. */
   detail: GameDetail | undefined;
   installed: Map<number, InstalledGame>;

@@ -28,11 +28,14 @@ const ACTION_GLYPHS: Record<PowerActionId, GlyphName> = {
 export function PowerApp({
   actions,
   active,
+  focused = true,
   onHighlight,
   onChoose,
 }: {
   actions: readonly PowerAction[];
   active: number;
+  /** The Power app owns the one ring; a confirmation moves it away. */
+  focused?: boolean;
   onHighlight: (index: number) => void;
   onChoose: (index: number) => void;
 }) {
@@ -57,6 +60,7 @@ export function PowerApp({
               <button
                 type="button"
                 data-system-active={selected ? "true" : undefined}
+                data-focused={focused && selected ? "true" : undefined}
                 data-gamepad-target="true"
                 data-bp-settings-row="true"
                 data-tone={danger ? "danger" : undefined}
