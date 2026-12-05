@@ -8,6 +8,14 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console shell (M2): one inset focus ring drawn from React state
+  (`data-focused`) replaces the card rim, the selection bars and the double
+  outline; every console scroller reserves the legend; empty Downloads and
+  Notifications sheets keep a Back row so focus is never lost; a held
+  direction re-targets its tween instead of landing on the final frame; the
+  strip, legend, menu, sheet and backdrop live under `console/ui` and the 5 %
+  safe band is measured at 720p and 1080p.
+
 - Motion foundation: Appearance gains a device **Motion** setting (Full, Calm,
   Off) shared by the desktop shell and Console mode. Full keeps every
   transition and no longer inherits `prefers-reduced-motion`; when the OS asks
