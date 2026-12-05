@@ -135,7 +135,9 @@ test.describe("console player flows (#302)", () => {
     const restored = page.locator("[data-bp-card='true'][aria-current='true']");
     await expect(restored).toHaveAttribute("aria-label", coverLabel ?? "");
     await expect(restored).toHaveAttribute("data-bp-hero", "true");
-    await expect(restored.locator("[data-bp-ring='true']")).toHaveCount(1);
+    // M2.1: the one ring is `data-focused`, written by React state; the old
+    // `[data-bp-ring]` span is retired.
+    await expect(restored).toHaveAttribute("data-focused", "true");
 
     await pad.tap("up");
     await expect(primary).toBeFocused();

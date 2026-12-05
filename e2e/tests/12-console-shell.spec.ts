@@ -203,18 +203,34 @@ test("the menu veil animates by opacity and never uses backdrop-filter", async (
   await expect(page.locator(".bp-root")).toBeVisible();
   await page.waitForTimeout(700);
 
+  // Sample from before the press: the scrim's 120 ms fade can finish between
+  // the tap resolving and a single post-hoc read on a loaded runner.
+  await page.evaluate(() => {
+    const state = { seen: false };
+    const timer = window.setInterval(() => {
+      const scrim = document.querySelector('[role="presentation"]');
+      if (!scrim) return;
+      for (const animation of scrim.getAnimations()) {
+        if (animation.playState !== "running") continue;
+        const frames = animation.effect?.getKeyframes?.() ?? [];
+        if (frames.some((frame) => "opacity" in frame)) state.seen = true;
+      }
+    }, 5);
+    (window as unknown as { __veil: typeof state; __veilTimer: number }).__veil = state;
+    (window as unknown as { __veilTimer: number }).__veilTimer = timer;
+  });
   await pad.tap("start");
+  await page.waitForTimeout(250);
   const veil = await page.evaluate(() => {
+    const holder = window as unknown as {
+      __veil: { seen: boolean };
+      __veilTimer: number;
+    };
+    window.clearInterval(holder.__veilTimer);
     const scrim = document.querySelector('[role="presentation"]');
     const sheet = document.querySelector(".bp-sheet");
-    const running = scrim
-      ? scrim.getAnimations().filter((animation) => animation.playState === "running")
-      : [];
     return {
-      opacityRunning: running.some((animation) => {
-        const frames = animation.effect?.getKeyframes?.() ?? [];
-        return frames.some((frame) => "opacity" in frame);
-      }),
+      opacityRunning: holder.__veil.seen,
       scrimFilter: scrim ? getComputedStyle(scrim).backdropFilter : null,
       sheetFilter: sheet ? getComputedStyle(sheet).backdropFilter : null,
     };
