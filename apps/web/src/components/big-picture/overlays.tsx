@@ -89,7 +89,12 @@ export function OverlayShell({
         onClick={(event) => event.stopPropagation()}
         className={cn(
           "bp-sheet flex max-h-[86dvh] w-full flex-col shadow-palette",
-          wide ? "max-w-[900px]" : "max-w-[560px]",
+          // M2.5: the system menu is a 520u side panel; a dialog keeps 560 px.
+          align === "start"
+            ? "w-[calc(var(--bp-u)*520)] max-w-[calc(100vw-2*var(--bp-safe-x))]"
+            : wide
+              ? "max-w-[900px]"
+              : "max-w-[560px]",
         )}
         {...enter}
         {...leave}
@@ -111,8 +116,8 @@ export function OverlayShell({
 
 /**
  * One overlay row. The active row carries `data-overlay-active` so the screen
- * can move DOM focus onto it, and `data-gamepad-focus` so the TV-sized ring is
- * visible even though the last input was not a keyboard event.
+ * can move DOM focus onto it, and `data-focused` so the one console ring (M2.1)
+ * is drawn from React state, never from a second outline.
  */
 export function OverlayRow({
   active,
@@ -137,11 +142,11 @@ export function OverlayRow({
     <button
       type="button"
       data-overlay-active={active ? "true" : undefined}
-      data-gamepad-focus={active ? "true" : undefined}
+      data-focused={active ? "true" : undefined}
       onClick={onChoose}
       onPointerEnter={onHighlight}
       className={cn(
-        "bp-row flex w-full items-center gap-3 px-3 py-2.5 text-start text-ink",
+        "bp-row flex min-h-[calc(var(--bp-u)*72)] w-full items-center gap-3 px-3 py-2.5 text-start text-ink",
         tone === "danger" && "text-danger",
       )}
     >
@@ -532,7 +537,17 @@ export function DownloadsOverlay({
           </ul>
         </div>
       ) : entries.length === 0 ? (
-        <p className="px-3 py-6 text-center text-bp-body text-ink-3">{t("No downloads running.")}</p>
+        <div className="flex flex-col gap-2 px-1 py-1">
+          <p className="px-3 py-4 text-center text-bp-body text-ink-3">{t("No downloads running.")}</p>
+          {/* Never zero focus: an empty queue still has one ring, on Back. */}
+          <OverlayRow
+            active={active === 0}
+            onChoose={() => shell.onClose()}
+            onHighlight={() => onHighlight(0)}
+            label={t("Back")}
+            detail={t("Close")}
+          />
+        </div>
       ) : (
         <div className="flex flex-col gap-2">
           {jobs.length > 0 && (

@@ -52,7 +52,6 @@ import {
   createTransitionHub,
   cueForMotion,
   exitOf,
-  INSTANT_HOLD_MS,
   motionDebugEnabled,
   transitionOf,
   type MotionKind,
@@ -84,7 +83,7 @@ import {
   type BigPictureLayout,
   type MoveDirection,
 } from "@/components/big-picture/layout";
-import { ConsoleBackdrop } from "@/components/big-picture/console-backdrop";
+import { Backdrop } from "@/components/console/ui/Backdrop";
 import { RoomPreview } from "@/components/big-picture/room-preview";
 import { useConsoleRoom } from "@/components/big-picture/use-console-room";
 import {
@@ -98,13 +97,14 @@ import { extractArtworkAccent } from "@/theme/artwork-accent";
 import { BUILTIN_THEMES } from "@/theme/registry";
 import type { BigPictureLayoutProps } from "@/components/big-picture/model";
 import { useBigPictureNavigation, type BigPictureShelf } from "@/components/big-picture/navigation";
-import { BigPictureFooter, ShelfTabs } from "@/components/big-picture/parts";
+import { ShelfTabs } from "@/components/big-picture/parts";
+import { Legend } from "@/components/console/ui/Legend";
 import { systemMenuItems } from "@/components/big-picture/overlays";
 import { ConsoleDialogs } from "@/components/console/surfaces/console-dialogs";
 import { ConsoleOverlays } from "@/components/console/surfaces/console-overlays";
 import { PowerApp } from "@/components/big-picture/power-app";
 import { SettingsApp } from "@/components/big-picture/settings-app";
-import { SystemBar } from "@/components/big-picture/system-bar";
+import { StatusStrip } from "@/components/console/ui/StatusStrip";
 import {
   SETTINGS_SECTIONS,
   closeSystemApp,
@@ -286,8 +286,6 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // A held key or a repeated pad direction lands on the final frame instead of
   // restarting the move. The ref is set by the input handler before the state
   // update that renders the transition; the effect clears it after the commit.
-  const heldInput = useRef(false);
-  const instantTimer = useRef<number | undefined>(undefined);
   // `?motionDebug=1`: the probe reads the top-level query and the hash query.
   const debugMotion = motionDebugEnabled();
 
@@ -308,7 +306,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
    * only speaks for movement.
    */
   const beginMotion = useCallback(
-    (kind: MotionKind, instant = heldInput.current) => {
+    (kind: MotionKind, instant = motionPref.none) => {
       transitions.begin(kind, { instant });
       emit(cueForMotion(kind));
     },
@@ -350,20 +348,10 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const rootRef = useRef<HTMLDivElement>(null);
   usePointerIdle(rootRef);
 
-  // #220: the held/repeat flag is read during the render the input caused, then
-  // cleared once that commit is on screen. `data-bp-instant` lives until the
-  // fallback timer removes it: it must outlive the commit's style resolution,
-  // so a held direction lands at its final scale instead of starting a tween.
-  const instantMotion = heldInput.current || motionPref.none;
-  useEffect(() => {
-    heldInput.current = false;
-  });
-  useEffect(
-    () => () => {
-      if (instantTimer.current !== undefined) window.clearTimeout(instantTimer.current);
-    },
-    [],
-  );
+  // M2.3: a held direction re-targets the running tween; it never lands on the
+  // final frame. Only `data-motion="off"` is instant, so the shell reads one
+  // flag and the repeat rate changes the destination, not the budget.
+  const instantMotion = motionPref.none;
 
   // A layout switch animates; a remount with the same layout (returning from an
   // app, a language change) must not. The witness is read during render and
@@ -1455,11 +1443,11 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
           : false;
     emit(cueForCommand(command, { moved }));
     if (moved && (command.type === "move" || command.type === "highlight")) {
-      transitions.begin("focus", { instant: heldInput.current });
+      transitions.begin("focus", { instant: motionPref.none });
     } else if (command.type === "shelf") {
-      transitions.begin("shelf", { instant: heldInput.current });
+      transitions.begin("shelf", { instant: motionPref.none });
     } else if (command.type === "page") {
-      transitions.begin("page", { instant: heldInput.current });
+      transitions.begin("page", { instant: motionPref.none });
     }
     switch (command.type) {
       case "move": {
@@ -1605,24 +1593,10 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // A pad press owns the cue's haptics for the length of this synchronous
   // dispatch; every other path (keyboard, mouse, a deferred event) leaves the
   // flag false and therefore never rumbles.
-  const onGamepad = (action: GamepadAction, source: ActionSource | null, repeated = false) => {
+  const onGamepad = (action: GamepadAction, source: ActionSource | null) => {
     padGesture.current = true;
-    // #220: the pad's auto-repeat is a held direction, not a new press.
-    heldInput.current = repeated;
-    if (repeated) {
-      rootRef.current?.setAttribute("data-bp-instant", "true");
-      if (instantTimer.current !== undefined) window.clearTimeout(instantTimer.current);
-      instantTimer.current = window.setTimeout(() => {
-        heldInput.current = false;
-        rootRef.current?.removeAttribute("data-bp-instant");
-      }, INSTANT_HOLD_MS);
-    } else {
-      rootRef.current?.removeAttribute("data-bp-instant");
-      if (instantTimer.current !== undefined) {
-        window.clearTimeout(instantTimer.current);
-        instantTimer.current = undefined;
-      }
-    }
+    // M2.3: a repeat is a new destination for the same tween. Nothing here
+    // flattens the transition; only `data-motion="off"` lands instantly.
     try {
       handleGamepad(action, source);
     } finally {
@@ -1802,25 +1776,8 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         return;
       }
 
-      // #220: a held key (auto-repeat) lands on the final frame; a fresh press
-      // animates. The attribute covers the CSS focus move for this commit only.
-      heldInput.current = event.repeat;
-      if (event.repeat) {
-        rootRef.current?.setAttribute("data-bp-instant", "true");
-        if (instantTimer.current !== undefined) window.clearTimeout(instantTimer.current);
-        instantTimer.current = window.setTimeout(() => {
-          // A key the DOM owns (typing) never commits; clear the flag anyway so
-          // the next click or selection is not treated as a hold.
-          heldInput.current = false;
-          rootRef.current?.removeAttribute("data-bp-instant");
-        }, INSTANT_HOLD_MS);
-      } else {
-        rootRef.current?.removeAttribute("data-bp-instant");
-        if (instantTimer.current !== undefined) {
-          window.clearTimeout(instantTimer.current);
-          instantTimer.current = undefined;
-        }
-      }
+      // M2.3: an auto-repeated key re-targets the tween like a pad repeat; the
+      // old "land on the final frame" attribute is gone.
 
       // The console quit chord (#172) wins over every screen shortcut: it is
       // the only way back to the desktop when Sunshine owns the session.
@@ -2010,6 +1967,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     reduceMotion,
     instant: instantMotion,
     settled: entranceDone || layoutTouched,
+    focused:
+      level.kind === "library" &&
+      zone === "library" &&
+      surface !== "game" &&
+      !overlay &&
+      !pendingPower &&
+      !launchPlate,
     detail: detail.data,
     installed,
     job,
@@ -2101,7 +2065,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         />
       )}
       <div className="grain" aria-hidden="true" />
-      <ConsoleBackdrop
+      <Backdrop
         wall={room.wall}
         room={room.room}
         title={selected?.title ?? ""}
@@ -2117,7 +2081,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         }
       />
 
-      <SystemBar
+      <StatusStrip
         user={user}
         online={online}
         padBattery={padBattery?.level ?? null}
@@ -2259,6 +2223,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
                     }
                     reduceMotion={reduceMotion}
                     instant={instantMotion}
+                    focused={!overlay && !pendingPower && !launchPlate}
                     onSelectSection={selectSettingsSection}
                     onHighlight={setAppIndex}
                     onActivate={activateSetting}
@@ -2267,6 +2232,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
                   <PowerApp
                     actions={power}
                     active={appIndex}
+                    focused={!pendingPower && !launchPlate}
                     onHighlight={setAppIndex}
                     onChoose={choosePower}
                   />
@@ -2278,7 +2244,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
       </main>
 
       {footerVisible && (
-        <BigPictureFooter
+        <Legend
           layout={layout}
           connected={gamepad.connected}
           family={padFamilyName}

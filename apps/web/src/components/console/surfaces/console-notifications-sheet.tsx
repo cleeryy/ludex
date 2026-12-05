@@ -76,9 +76,18 @@ export function ConsoleNotificationsSheet({
   return (
     <OverlayShell title={t("Notifications")} subtitle={subtitle} {...shell}>
       {!online && visible.length === 0 ? (
-        <p className="px-3 py-6 text-center text-bp-body text-ink-3">
-          {t("Notifications need a connection to the server.")}
-        </p>
+        <div className="flex flex-col gap-2 px-1 py-1">
+          <p className="px-3 py-4 text-center text-bp-body text-ink-3">
+            {t("Notifications need a connection to the server.")}
+          </p>
+          <OverlayRow
+            active={active === 0}
+            onChoose={() => shell.onClose()}
+            onHighlight={() => onHighlight(0)}
+            label={t("Back")}
+            detail={t("Close")}
+          />
+        </div>
       ) : loading ? (
         <div className="flex flex-col gap-1" aria-busy="true" aria-label={t("Loading…")}>
           {[0, 1, 2].map((index) => (
@@ -98,7 +107,16 @@ export function ConsoleNotificationsSheet({
           />
         </div>
       ) : visible.length === 0 ? (
-        <p className="px-3 py-6 text-center text-bp-body text-ink-3">{t("No notifications yet.")}</p>
+        <div className="flex flex-col gap-2 px-1 py-1">
+          <p className="px-3 py-4 text-center text-bp-body text-ink-3">{t("No notifications yet.")}</p>
+          <OverlayRow
+            active={active === 0}
+            onChoose={() => shell.onClose()}
+            onHighlight={() => onHighlight(0)}
+            label={t("Back")}
+            detail={t("Close")}
+          />
+        </div>
       ) : (
         <>
           <ul className="flex flex-col gap-0.5">

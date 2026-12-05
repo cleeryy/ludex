@@ -119,9 +119,12 @@
    * with the display instead of staying tuned to a 1080p desktop window.
    */
   --bp-u: clamp(0.72px, 0.0521vw, 2.2px);
-  --bp-bar-h: max(44px, calc(var(--bp-u) * 56));
+  --bp-bar-h: max(48px, calc(var(--bp-u) * 64));
   /* The bottom legend strip; the notice and the OSD sit above it. */
-  --bp-legend-h: max(44px, calc(var(--bp-u) * 64));
+  --bp-legend-h: max(44px, calc(var(--bp-u) * 56));
+  /* Every console scroller reserves the legend and the safe band, so the last
+     row can always be brought above the legend (M2.2, audit finding 1). */
+  --bp-scroll-pad-bottom: calc(var(--bp-legend-h) + var(--bp-safe-y));
   /* Overscan: the shipped default is the 5 % band a TV may crop. Viewport
      units, not percentages: a percentage gutter would resolve against each
      parent and make the rail geometry disagree with the page edge. */
@@ -667,8 +670,9 @@
    * One focus move (#220). Transform and opacity only, at --dur-1: the
    * highlight starts on the same frame as the press, then settles. Cards,
    * home tiles and power tiles share it so a d-pad step feels identical
-   * everywhere. `data-bp-instant` is set for one commit by a held or repeated
-   * key; the state lands on the final frame instead of restarting the move.
+   * everywhere. A held or repeated key re-targets this tween (M2.3): the new
+   * destination keeps the same 120 ms budget, so a held direction slides
+   * instead of jumping.
    */
   .bp-focus-move {
     /* Tailwind v4 writes `scale`/`translate`, not `transform`; list them
@@ -707,13 +711,6 @@
     opacity: 1;
   }
 
-  /* A held key or a repeated pad direction lands instantly (no tween at all). */
-  [data-bp-instant="true"] *,
-  [data-bp-instant="true"] *::before,
-  [data-bp-instant="true"] *::after {
-    transition-duration: 0ms !important;
-  }
-
   /*
    * The cover grid wraps instead of scrolling and never scales a card, so the
    * shared `bp-pad-x` edge is already wider than the rail gutter. It only asks
@@ -733,8 +730,7 @@
    * surface with their own ring, so the mark and the keyboard outline are
    * dropped there and nowhere else.
    */
-  [data-bp-card][data-gamepad-focus="true"],
-  [data-bp-card][aria-current="true"]:focus-visible {
+  [data-bp-card]:focus-visible {
     outline: none;
   }
 
@@ -1180,9 +1176,43 @@
  * art); every other control wears this inset outline. `:not([data-bp-card])`
  * keeps the card path single: a card never carries two outlines.
  */
-.bp-root :is(:focus-visible, [data-gamepad-focus="true"]):not([data-bp-card]) {
-  outline: var(--bp-ring-width) solid var(--bp-ring-color);
-  outline-offset: calc(-1 * var(--bp-ring-width));
+/*
+ * The one console ring (M2.1): a light line inset by `--bp-ring-gap` inside the
+ * object's own bounds, drawn as a pseudo-element so no outline, offset or
+ * external bar can ever double it or leave the 5 % safe band. React state marks
+ * the single focused object with `data-focused`; the gamepad mark is accepted
+ * as the same geometry while the shell migrates its scopes.
+ */
+.bp-root :is(.bp-sheet > div, [data-bp-scroll-body="true"]) {
+  scroll-padding-top: var(--bp-safe-y);
+  scroll-padding-bottom: var(--bp-scroll-pad-bottom);
+}
+
+.bp-root :is([data-focused="true"], [data-gamepad-focus="true"]) {
+  position: relative;
+}
+
+.bp-root :is([data-focused="true"], [data-gamepad-focus="true"])::after {
+  content: "";
+  position: absolute;
+  inset: var(--bp-ring-gap);
+  z-index: 6;
+  border: var(--bp-ring-width) solid var(--bp-ring-color);
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+
+/* Keyboard users get the same ring from the state that moves it; a native
+   text field keeps a thin inset line because it has no focused object. */
+.bp-root :focus-visible {
+  outline: none;
+}
+
+.bp-root :is(input, textarea, select):focus-visible {
+  outline: 2px solid var(--bp-ring-color);
+  outline-offset: -2px;
 }
 
 /*
@@ -1451,16 +1481,7 @@
   border-radius: var(--bp-radius-cover);
 }
 
-[data-bp-ring="true"] {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--bp-radius-cover);
-  pointer-events: none;
-  /* First shadow on top: the dark gap at the edge, then the light line. */
-  box-shadow:
-    inset 0 0 0 var(--bp-ring-gap) var(--bp-ring-gap-color),
-    inset 0 0 0 calc(var(--bp-ring-gap) + var(--bp-ring-width)) var(--bp-ring-color);
-}
+/* `[data-bp-ring]` is retired (M2.1): the focused object draws the one ring. */
 
 /* -------------------------------- the rail --------------------------------- */
 
@@ -1531,21 +1552,6 @@
   overflow: hidden;
   border-radius: var(--bp-radius-surface);
   isolation: isolate;
-  box-shadow: 0 calc(var(--bp-u) * 40) calc(var(--bp-u) * 120) calc(var(--bp-u) * -50)
-    color-mix(in oklab, var(--shadow) 90%, transparent);
-  transition:
-    width var(--dur-1) var(--ease-out),
-    height var(--dur-1) var(--ease-out);
-}
-
-.bp-hero-card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  border: 1px solid color-mix(in oklab, var(--sheen) 14%, transparent);
-  border-radius: inherit;
-  pointer-events: none;
 }
 
 /* The card's art is the cover at 16:9: a second drawing, not a second crop of

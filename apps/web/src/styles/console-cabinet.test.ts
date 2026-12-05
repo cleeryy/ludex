@@ -136,8 +136,12 @@ describe("the kill list", () => {
   it("draws one ring per object and no second ring", () => {
     expect(offenders((source) => /ring-2\b|role="button"/.test(source))).toEqual([]);
     expect(offenders((source) => /data-bp-zone-underline/.test(source))).toEqual([]);
+    // M2.1: the FocusRing component is retired; the focused object draws the
+    // one ring from `data-focused`, and nothing renders a second span for it.
     const ringUsers = componentTsx.filter((file) => code(file).includes("<FocusRing"));
-    expect(ringUsers.map((file) => path.basename(file)).sort()).toEqual(["parts.tsx"]);
+    expect(ringUsers).toEqual([]);
+    expect(css).toContain('[data-focused="true"]');
+    expect(css).toContain("border: var(--bp-ring-width) solid var(--bp-ring-color)");
     // One token set, defined once on the console root and read everywhere.
     expect(css).toContain("--bp-ring-width:");
     expect(css).toContain("--bp-ring-color:");
