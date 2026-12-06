@@ -134,11 +134,7 @@ impl RuntimeGraphicsInfo {
             },
             gpu,
             webkit: parse_maps_webkit(maps).map(|library| {
-                let soname = library
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or(&library)
-                    .to_string();
+                let soname = library.rsplit('/').next().unwrap_or(&library).to_string();
                 let version = soname
                     .rsplit_once(".so.")
                     .and_then(|(_, tail)| tail.split_once('.').map(|(_, rest)| rest.to_string()))
@@ -204,7 +200,9 @@ fn read_maps() -> String {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").filter(|value| !value.is_empty()).map(PathBuf::from)
+    std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 /// The first DRM card and its kernel driver, when `/sys` exposes them.
@@ -223,11 +221,7 @@ fn gpu_probe() -> Option<GpuProbe> {
 /// A missing binary, a missing schema or a non-zero exit all yield `None`.
 fn run_gsettings() -> Option<String> {
     let output = std::process::Command::new("gsettings")
-        .args([
-            "get",
-            "org.gnome.desktop.interface",
-            "enable-animations",
-        ])
+        .args(["get", "org.gnome.desktop.interface", "enable-animations"])
         .output()
         .ok()?;
     if !output.status.success() {
