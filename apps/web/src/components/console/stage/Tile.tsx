@@ -74,6 +74,12 @@ function TileBase({
           </span>
         )}
       </span>
+      {/*
+        M3-R: the ring is a child span, not `[data-focused]::after`. Chromium
+        clips the pseudo of a transformed flex button to its right edge once the
+        cover fills it; the span keeps the exact M2.1 geometry (inset 2u, 3u
+        border, same tokens) and paints reliably.
+      */}
       {ring && <span className="bp-stage-ring" aria-hidden="true" />}
       <span
         className={cn("bp-stage-tile-title", ring && "is-on")}

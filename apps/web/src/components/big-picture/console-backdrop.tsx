@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMotionPreference } from "@/lib/use-motion-preference";
 import { ArtPlate } from "@/components/art/cover";
 import { StageArt } from "@/components/art/stage-art";
@@ -105,6 +105,7 @@ export function ConsoleBackdrop({
   const [front, setFront] = useState<WallArt>({ title, artUrl });
   const [incoming, setIncoming] = useState<WallArt | null>(null);
   const [fadeIn, setFadeIn] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
   const decodeToken = useRef(0);
   const [bakedKey, setBakedKey] = useState<string | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -142,9 +143,6 @@ export function ConsoleBackdrop({
         }
         if (token !== decodeToken.current) return;
         setIncoming({ title, artUrl });
-        commit = window.requestAnimationFrame(() => {
-          if (token === decodeToken.current) setFadeIn(true);
-        });
         finish = window.setTimeout(() => {
           if (token !== decodeToken.current) return;
           setFront({ title, artUrl });
@@ -159,6 +157,18 @@ export function ConsoleBackdrop({
       window.clearTimeout(finish);
     };
   }, [sharp, title, artUrl, front.title, front.artUrl, fadeMs]);
+
+  // The entering plate commits at opacity 0 first, then the next frame starts
+  // the 280 ms fade. Forcing a reflow before the rAF is what guarantees the
+  // transition exists (setting both in the same frame mounted it at 1).
+  useLayoutEffect(() => {
+    if (!incoming) return;
+    const element = topRef.current;
+    if (!element) return;
+    void element.getBoundingClientRect();
+    const raf = window.requestAnimationFrame(() => setFadeIn(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, [incoming]);
 
   // Keyed by everything the plate depends on: a new game, a new room or a new
   // wall invalidates the bake, and the derived `baked` drops back to the live
@@ -207,6 +217,7 @@ export function ConsoleBackdrop({
           </div>
           {incoming && (
             <div
+              ref={topRef}
               className="bp-stage-plate"
               data-bp-plate-top="true"
               style={{

@@ -103,8 +103,12 @@ actually does, and the choice that was applied.
    pseudo-element of the transformed flex tile to its right edge once the cover
    filled it; the tile draws the same geometry (2u inset, 3u border, same
    tokens) as a child span, and the pseudo is suppressed for that element.
-5. **Open gate.** `13-console-stage.spec.ts` (a) fails at 720p after a shelf
-   switch (the painted rail and the measured frame diverge: the focused tile is
-   off-screen while its computed transform looks correct), and (b) misses the
-   backdrop's intermediate opacity in the 220 ms window. Both need a dedicated
-   pass before M4.
+5. **Rail after a shelf switch (fixed).** The `overflow: hidden` rail frame is
+   still programmatically scrollable: moving DOM focus to a tile made the
+   browser scroll that frame, which offset every tile without touching
+   `offsetLeft` or the transform (box.x went negative after RB + three Rights).
+   The rail now resets `scrollLeft/scrollTop` after every commit and once more
+   on the next frame. `13-console-stage.spec.ts` passes at 720p and 1080p.
+6. **Backdrop fade (fixed).** The entering plate is committed at opacity 0,
+   forced through a reflow, then faded on the next frame; setting both in the
+   same frame mounted it at opacity 1 and no transition ran.

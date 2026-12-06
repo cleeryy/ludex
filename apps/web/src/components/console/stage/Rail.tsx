@@ -80,6 +80,51 @@ export function Rail({
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
+  // M3-R: a shelf switch replaces the whole list of tiles. Re-measure in two
+  // frames — after React commits the new tiles and after the browser has laid
+  // them out — so the translate is computed from the new frame, never from the
+  // previous shelf's geometry.
+  const shelfId = nav.shelf?.id ?? "";
+  const gameCount = nav.games.length;
+  useLayoutEffect(() => {
+    const element = trackRef.current?.parentElement;
+    if (!element) return;
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => {
+        const probe = document.createElement("span");
+        probe.style.cssText =
+          "position:absolute;visibility:hidden;pointer-events:none;width:calc(var(--bp-u) * 1000)";
+        element.appendChild(probe);
+        const measured = probe.getBoundingClientRect().width / 1000 || 1;
+        probe.remove();
+        setFrame({ width: element.clientWidth, unit: measured });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [shelfId, gameCount, nav.index]);
+
+  // The rail is a clipped track moved by a transform, not a scroller. A focused
+  // tile that scrollIntoView() (or the browser's focus) brings into view can
+  // still scroll this `overflow: hidden` frame programmatically, which offsets
+  // every tile and survives the transform (M3-R root cause: box.x went negative
+  // after RB + three Rights). Reset it after every commit and once more on the
+  // next frame, after the browser's own scroll attempt.
+  useLayoutEffect(() => {
+    const frame = trackRef.current?.parentElement;
+    if (!frame) return;
+    const reset = () => {
+      if (frame.scrollLeft !== 0) frame.scrollLeft = 0;
+      if (frame.scrollTop !== 0) frame.scrollTop = 0;
+    };
+    reset();
+    const raf = window.requestAnimationFrame(reset);
+    return () => window.cancelAnimationFrame(raf);
+  });
+
   const { width, unit } = frame;
   const tile = TILE_U.width * unit;
   const gap = TILE_U.gap * unit;

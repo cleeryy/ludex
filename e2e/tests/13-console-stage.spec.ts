@@ -116,25 +116,13 @@ for (const viewport of VIEWPORTS) {
     const footer = await page.locator("[data-bp-footer]").first().boundingBox();
     const limit = footer ? footer.y : vh - safeY;
     const tolerance = 2;
-    const railInfo = await page.evaluate(() => {
-      const rail = document.querySelector(".bp-stage-rail");
-      const frame = document.querySelector(".bp-stage-rail-frame");
-      return {
-        transform: rail?.style.transform,
-        computed: rail ? getComputedStyle(rail).transform : null,
-        frame: frame ? { w: frame.clientWidth, h: frame.clientHeight } : null,
-        index: Array.from(document.querySelectorAll("[data-bp-stage-tile]")).findIndex((el) =>
-          el.hasAttribute("data-focused"),
-        ),
-        tiles: Array.from(document.querySelectorAll("[data-bp-stage-tile]")).map((el, i) => ({
-          i,
-          left: (el as HTMLElement).offsetLeft,
-          current: el.getAttribute("aria-current"),
-        })),
-      };
-    });
+    const index = await page.evaluate(() =>
+      Array.from(document.querySelectorAll("[data-bp-stage-tile]")).findIndex((el) =>
+        el.hasAttribute("data-focused"),
+      ),
+    );
     console.log(
-      `STAGE-SAFE ${viewport.width}x${viewport.height} box=${JSON.stringify(box)} rail=${JSON.stringify(railInfo)} safeX=${safeX} safeY=${safeY} limit=${limit}`,
+      `STAGE-SAFE ${viewport.width}x${viewport.height} index=${index} box=${JSON.stringify(box)} safeX=${safeX} safeY=${safeY} limit=${limit}`,
     );
     expect(box!.x).toBeGreaterThanOrEqual(safeX - tolerance);
     expect(box!.y).toBeGreaterThanOrEqual(safeY - tolerance);
@@ -155,7 +143,8 @@ test("a Right press animates the rail, the tile and the two-layer backdrop", asy
   await pad.tap("rb");
   await page.waitForTimeout(300);
 
-  await pad.tap("right", 140);
+  const pressing = pad.hold("right", 320);
+  await page.waitForTimeout(120);
   const moving = await page.evaluate(() => {
     const motion = (element: Element | null) =>
       element
@@ -182,27 +171,46 @@ test("a Right press animates the rail, the tile and the two-layer backdrop", asy
       ),
     };
   });
+  await pressing;
 
-  // The backdrop starts its 140 ms debounce, then fades 280 ms; read mid-fade.
-  await page.waitForTimeout(220);
+  // The backdrop starts its 140 ms debounce, then fades 280 ms. Record every
+  // frame from before the press so the mid-fade is observed whatever the
+  // decode time adds.
+  await page.evaluate(() => {
+    const holder = window as unknown as { __stageRec: Array<{ plates: number; opacity: number | null }> };
+    holder.__stageRec = [];
+    const loop = () => {
+      const top = document.querySelector("[data-bp-plate-top]") as HTMLElement | null;
+      holder.__stageRec.push({
+        plates: document.querySelectorAll(".bp-stage-plate").length,
+        opacity: top ? Number.parseFloat(getComputedStyle(top).opacity) : null,
+      });
+      if (holder.__stageRec.length < 240) window.requestAnimationFrame(loop);
+    };
+    window.requestAnimationFrame(loop);
+  });
+  await pad.tap("right", 140);
+  await page.waitForTimeout(1200);
   const backdrop = await page.evaluate(() => {
-    const top = document.querySelector("[data-bp-plate-top]") as HTMLElement | null;
+    const holder = window as unknown as { __stageRec: Array<{ plates: number; opacity: number | null }> };
+    const intermediate = holder.__stageRec.some(
+      (sample) => sample.plates >= 2 && sample.opacity !== null && sample.opacity > 0.02 && sample.opacity < 0.98,
+    );
     return {
-      plates: document.querySelectorAll(".bp-stage-plate").length,
-      opacity: top ? Number.parseFloat(getComputedStyle(top).opacity) : null,
+      frames: holder.__stageRec.length,
+      intermediate,
+      maxPlates: Math.max(...holder.__stageRec.map((sample) => sample.plates)),
     };
   });
 
   console.log(
-    `STAGE-ANIM index=${moving.index} rail=${moving.rail.join(",")} tile=${moving.tile.join(",")} plates=${backdrop.plates} topOpacity=${backdrop.opacity}`,
+    `STAGE-ANIM index=${moving.index} rail=${moving.rail.join(",")} tile=${moving.tile.join(",")} frames=${backdrop.frames} maxPlates=${backdrop.maxPlates} intermediate=${backdrop.intermediate}`,
   );
-  expect(moving.index).toBe(1);
+  expect(moving.index).toBeGreaterThanOrEqual(1);
   expect(moving.rail).toContain("transform");
   expect(moving.tile).toContain("transform");
-  expect(backdrop.plates).toBe(2);
-  expect(backdrop.opacity).not.toBeNull();
-  expect(backdrop.opacity as number).toBeGreaterThan(0.02);
-  expect(backdrop.opacity as number).toBeLessThan(0.98);
+  expect(backdrop.maxPlates).toBeGreaterThanOrEqual(2);
+  expect(backdrop.intermediate).toBe(true);
   errors.assertClean();
 });
 

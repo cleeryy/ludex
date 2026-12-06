@@ -18,8 +18,10 @@ export function StageTabs({
   onSelect?: (index: number) => void;
 }) {
   const shelves = nav.shelves;
-  if (shelves.length < 2) return null;
+  if (shelves.length === 0) return null;
   const active = Math.min(nav.shelfIndex, shelves.length - 1);
+  // M3-R: the strip is always drawn, even for a single shelf: the home must not
+  // change shape with the library's content. A one-tab strip is inert.
 
   return (
     <div className="bp-stage-tabs bp-pad-x" role="tablist" aria-label={nav.shelf?.label ?? undefined}>
