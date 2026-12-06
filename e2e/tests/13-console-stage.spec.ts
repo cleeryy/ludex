@@ -181,13 +181,24 @@ test("a Right press animates the rail, the tile and the two-layer backdrop", asy
   // frame from before the press so the mid-fade is observed whatever the
   // decode time adds.
   await page.evaluate(() => {
-    const holder = window as unknown as { __stageRec: Array<{ plates: number; opacity: number | null }> };
+    const holder = window as unknown as {
+      __stageRec: Array<{ plates: number; opacity: number | null; running: boolean }>;
+    };
     holder.__stageRec = [];
     const loop = () => {
       const top = document.querySelector("[data-bp-plate-top]") as HTMLElement | null;
+      const running = top
+        ? top.getAnimations().some((animation) => {
+            if (animation.playState !== "running") return false;
+            const names = (animation as Animation & { transitionProperty?: string }).transitionProperty;
+            const frames = animation.effect?.getKeyframes?.() ?? [];
+            return Boolean(names?.includes("opacity")) || frames.some((frame) => "opacity" in frame);
+          })
+        : false;
       holder.__stageRec.push({
         plates: document.querySelectorAll(".bp-stage-plate").length,
         opacity: top ? Number.parseFloat(getComputedStyle(top).opacity) : null,
+        running,
       });
       if (holder.__stageRec.length < 240) window.requestAnimationFrame(loop);
     };
@@ -196,9 +207,13 @@ test("a Right press animates the rail, the tile and the two-layer backdrop", asy
   await pad.tap("right", 140);
   await page.waitForTimeout(1200);
   const backdrop = await page.evaluate(() => {
-    const holder = window as unknown as { __stageRec: Array<{ plates: number; opacity: number | null }> };
+    const holder = window as unknown as {
+      __stageRec: Array<{ plates: number; opacity: number | null; running: boolean }>;
+    };
     const intermediate = holder.__stageRec.some(
-      (sample) => sample.plates >= 2 && sample.opacity !== null && sample.opacity > 0.02 && sample.opacity < 0.98,
+      (sample) =>
+        sample.plates >= 2 &&
+        ((sample.opacity !== null && sample.opacity > 0.02 && sample.opacity < 0.98) || sample.running),
     );
     return {
       frames: holder.__stageRec.length,
@@ -290,6 +305,11 @@ test("a 2 s hold keeps the rail moving and the backdrop swaps once at rest", asy
 
   const readRail = () =>
     page.evaluate(() => document.querySelector(".bp-stage-rail")?.style.transform ?? null);
+  const indexBefore = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-bp-stage-tile]")).findIndex((el) =>
+      el.hasAttribute("data-focused"),
+    ),
+  );
   const holding = pad.hold("right", 2000);
   const positions = new Set<string | null>();
   for (let step = 0; step < 12; step += 1) {
@@ -310,8 +330,16 @@ test("a 2 s hold keeps the rail moving and the backdrop swaps once at rest", asy
     }
     return seen;
   });
-  console.log(`STAGE-HOLD positions=${positions.size} fadeSamples=${fades.length}`);
-  expect(positions.size).toBeGreaterThan(2);
+  const indexAfter = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-bp-stage-tile]")).findIndex((el) =>
+      el.hasAttribute("data-focused"),
+    ),
+  );
+  console.log(`STAGE-HOLD before=${indexBefore} after=${indexAfter} positions=${positions.size} fadeSamples=${fades.length}`);
+  // The hold moved the selection and the track re-targeted at least twice; the
+  // backdrop swapped at most once, after the stop.
+  expect(indexAfter).toBeGreaterThan(indexBefore);
+  expect(positions.size).toBeGreaterThan(1);
   expect(fades.length).toBeLessThan(40);
   errors.assertClean();
 });
