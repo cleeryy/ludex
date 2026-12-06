@@ -5,6 +5,7 @@ import { SettingsProvider, useSettings } from "@/state/settings";
 import {
   MOTION_STORAGE_KEY,
   applyMotionAttribute,
+  migrateLegacyRoomMotion,
   motionPreference,
   readStoredMotion,
   sanitizeMotionMode,
@@ -129,6 +130,51 @@ describe("motion storage", () => {
     expect(document.documentElement.dataset.motion).toBe("off");
     applyMotionAttribute("nope" as MotionMode);
     expect(document.documentElement.dataset.motion).toBe("full");
+  });
+});
+
+describe("legacy console motion migration", () => {
+  const room = (motion: string) =>
+    JSON.stringify({ v: 3, room: { room: "night", wall: "artwork", motion } });
+  const memory = (initial: Record<string, string> = {}) => {
+    const entries = new Map(Object.entries(initial));
+    return {
+      entries,
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        entries.set(key, value);
+      },
+    };
+  };
+
+  it("does nothing when neither key exists", () => {
+    const storage = memory();
+    expect(migrateLegacyRoomMotion(storage)).toBeNull();
+    expect(storage.getItem(MOTION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("copies calm from the room when the global key is absent", () => {
+    const storage = memory({ "ludex.console.room": room("calm") });
+    expect(migrateLegacyRoomMotion(storage)).toBe("calm");
+    expect(storage.getItem(MOTION_STORAGE_KEY)).toBe("calm");
+  });
+
+  it("never overwrites an existing global key with off", () => {
+    const storage = memory({
+      "ludex.console.room": room("off"),
+      [MOTION_STORAGE_KEY]: "full",
+    });
+    expect(migrateLegacyRoomMotion(storage)).toBeNull();
+    expect(storage.getItem(MOTION_STORAGE_KEY)).toBe("full");
+  });
+
+  it("never overwrites an existing global key with calm", () => {
+    const storage = memory({
+      "ludex.console.room": room("calm"),
+      [MOTION_STORAGE_KEY]: "off",
+    });
+    expect(migrateLegacyRoomMotion(storage)).toBeNull();
+    expect(storage.getItem(MOTION_STORAGE_KEY)).toBe("off");
   });
 });
 

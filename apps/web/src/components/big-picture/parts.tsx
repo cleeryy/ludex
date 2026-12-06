@@ -144,18 +144,6 @@ export function ShelfTabs({
 /* --------------------------------- cards --------------------------------- */
 
 /**
- * The one focus ring (#268, 2026-12 redesign).
- *
- * An inset rim drawn inside the object's own bounds: a dark gap at the edge,
- * then a light line. Nothing is painted outside the card, so a scroller cannot
- * clip it and a 5 % overscan crop cannot remove it. The selected object is the
- * only thing that draws it, so a pad move can never paint a second outline.
- */
-export function FocusRing() {
-  return <span aria-hidden="true" data-bp-ring="true" />;
-}
-
-/**
  * The hero card: the selected game, its key art, its title, one line and one
  * action. This is the whole composition of Home — there is no text block above
  * the row any more, because the row's selected object is the block.
@@ -172,6 +160,7 @@ export function HeroCard({
   job,
   percent,
   primary,
+  focused = false,
 }: {
   game: GameSummary;
   position: number;
@@ -180,12 +169,15 @@ export function HeroCard({
   job: InstallJob | undefined;
   percent: number | null;
   primary: ReactNode;
+  /** The library zone owns the ring; a sheet moves it elsewhere. */
+  focused?: boolean;
 }) {
   return (
     <article
       ref={nav.cardRef(position)}
       data-bp-card="true"
       data-bp-hero="true"
+      data-focused={focused ? "true" : undefined}
       aria-current="true"
       aria-label={game.title}
       className="bp-hero-card"
@@ -210,7 +202,6 @@ export function HeroCard({
           <span data-bp-action="true">{primary}</span>
         </div>
       </div>
-      <FocusRing />
     </article>
   );
 }
@@ -225,6 +216,7 @@ function RailCardBase({
   selected,
   installed = false,
   nav,
+  focused = false,
   className,
 }: {
   game: GameSummary;
@@ -232,6 +224,7 @@ function RailCardBase({
   selected: boolean;
   installed?: boolean;
   nav: BigPictureNavigation;
+  focused?: boolean;
   className?: string;
 }) {
   return (
@@ -249,7 +242,10 @@ function RailCardBase({
         className,
       )}
     >
-      <div className="relative block">
+      <div
+        className="relative block rounded-[var(--bp-radius-cover)]"
+        data-focused={focused && selected ? "true" : undefined}
+      >
         <GameCover
           title={game.title}
           coverUrl={game.coverUrl}
@@ -257,7 +253,6 @@ function RailCardBase({
           showType={false}
         />
         {installed && <span className="bp-cover-flag" aria-hidden="true" />}
-        {selected && <FocusRing />}
       </div>
     </button>
   );
@@ -275,11 +270,13 @@ function GridCardBase({
   position,
   selected,
   nav,
+  focused = false,
 }: {
   game: GameSummary;
   position: number;
   selected: boolean;
   nav: BigPictureNavigation;
+  focused?: boolean;
 }) {
   return (
     <button
@@ -295,9 +292,13 @@ function GridCardBase({
         selected ? "bp-plate-selected" : "bp-plate",
       )}
     >
-      <div className="relative block" data-bp-zone-item="true" data-bp-zone-active={selected ? "true" : undefined}>
+      <div
+        className="relative block rounded-[var(--bp-radius-cover)]"
+        data-bp-zone-item="true"
+        data-bp-zone-active={selected ? "true" : undefined}
+        data-focused={focused && selected ? "true" : undefined}
+      >
         <GameCover title={game.title} coverUrl={game.coverUrl} index={game.id} showType={false} />
-        {selected && <FocusRing />}
       </div>
     </button>
   );
@@ -317,6 +318,7 @@ function ListRowBase({
   nav,
   job,
   percent,
+  focused = false,
 }: {
   game: GameSummary;
   position: number;
@@ -324,6 +326,7 @@ function ListRowBase({
   nav: BigPictureNavigation;
   job: InstallJob | undefined;
   percent: number | null;
+  focused?: boolean;
 }) {
   return (
     <button
@@ -338,15 +341,10 @@ function ListRowBase({
       className="group relative flex w-full items-center gap-6 border-b border-line/60 px-4 py-3 text-start last:border-0"
     >
       <span
-        aria-hidden="true"
-        className={cn(
-          "absolute inset-y-3 start-0 w-[calc(var(--bp-u)*4)] transition-opacity duration-100",
-          selected ? "bg-signal opacity-100" : "opacity-0",
-        )}
-      />
-      <span className="relative block h-[calc(var(--bp-u)*102)] w-[calc(var(--bp-u)*68)] shrink-0">
+        className="relative block h-[calc(var(--bp-u)*102)] w-[calc(var(--bp-u)*68)] shrink-0 rounded-[var(--bp-radius-cover)]"
+        data-focused={focused && selected ? "true" : undefined}
+      >
         <GameCover title={game.title} coverUrl={game.coverUrl} index={game.id} showType={false} />
-        {selected && <FocusRing />}
       </span>
       <span className="min-w-0 flex-1">
         <span

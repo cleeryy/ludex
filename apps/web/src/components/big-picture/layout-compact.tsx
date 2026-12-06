@@ -34,6 +34,7 @@ export function CompactLayout({
   job,
   percent,
   primary,
+  focused,
 }: BigPictureLayoutProps) {
   const shelfChanged = useChangeWitness(nav.shelf?.id);
   const game = nav.selected;
@@ -88,6 +89,7 @@ export function CompactLayout({
                 position={position}
                 selected={position === nav.index}
                 nav={nav}
+                focused={focused}
               />
             </motion.div>
           ))}

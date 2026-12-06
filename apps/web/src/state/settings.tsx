@@ -11,6 +11,7 @@ import {
 import { notifyPreferencesChanged } from "@/lib/preferences-events";
 import {
   applyMotionAttribute,
+  migrateLegacyRoomMotion,
   readStoredMotion,
   writeStoredMotion,
   type MotionMode,
@@ -158,7 +159,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   );
   const [system, setSystem] = useState<ThemeMode>(systemMode);
   const [tv, setTvState] = useState(false);
-  const [motion, setMotionState] = useState<MotionMode>(() => readStoredMotion(motionStorage()));
+  const [motion, setMotionState] = useState<MotionMode>(() => {
+    const storage = motionStorage();
+    // M2.0: the Console room's old motion value becomes the global one once.
+    migrateLegacyRoomMotion(storage);
+    return readStoredMotion(storage);
+  });
   const [view, setViewState] = useState<LibraryView>(
     () => (localStorage.getItem(scopedStorageKey(VIEW_KEY)) as LibraryView) || "grid",
   );
