@@ -134,7 +134,9 @@ test.describe("console player flows (#302)", () => {
     // for the hero action and coming back to the same cover.
     const restored = page.locator("[data-bp-card='true'][aria-current='true']");
     await expect(restored).toHaveAttribute("aria-label", coverLabel ?? "");
-    await expect(restored).toHaveAttribute("data-bp-hero", "true");
+    // M3: the Stage has no separate hero card; the selected tile is the state
+    // and the hero copy above the rail names the same game.
+    await expect(page.locator("[data-bp-stage-hero]")).toContainText(coverLabel ?? "");
     // M2.1: the one ring is `data-focused`, written by React state; the old
     // `[data-bp-ring]` span is retired.
     await expect(restored).toHaveAttribute("data-focused", "true");

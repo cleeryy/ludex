@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMotionPreference } from "@/lib/use-motion-preference";
 import { ArtPlate } from "@/components/art/cover";
 import { StageArt } from "@/components/art/stage-art";
@@ -33,7 +32,6 @@ import type { ConsoleRoom, ConsoleWall } from "@/theme/console-room";
  */
 const SETTLE_MS = 160;
 /** The sharp plates cut over in one focus beat, not a slow dissolve. */
-const ART_FADE_S = 0.12;
 
 interface WallArt {
   title: string;
@@ -102,6 +100,13 @@ export function ConsoleBackdrop({
   // What the layer renders. It lags the selection by one settle on the wall;
   // the sharp plates follow the ring immediately.
   const [settled, setSettled] = useState<WallArt>({ title, artUrl });
+  // M3.2: two stacked plates for the sharp stage. The incoming art is decoded
+  // off the focus path, then the top layer fades over the committed one.
+  const [front, setFront] = useState<WallArt>({ title, artUrl });
+  const [incoming, setIncoming] = useState<WallArt | null>(null);
+  const [fadeIn, setFadeIn] = useState(false);
+  const topRef = useRef<HTMLDivElement>(null);
+  const decodeToken = useRef(0);
   const [bakedKey, setBakedKey] = useState<string | null>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const sourceRef = useRef<HTMLDivElement>(null);
@@ -116,6 +121,54 @@ export function ConsoleBackdrop({
     );
     return () => window.clearTimeout(timer);
   }, [title, artUrl, settled, sharp]);
+
+  const fadeMs = motionPref.none ? 0 : motionPref.reduce ? 120 : 280;
+
+  useEffect(() => {
+    if (!sharp) return;
+    if (front.title === title && front.artUrl === artUrl) return;
+    const token = ++decodeToken.current;
+    let commit = 0;
+    let finish = 0;
+    const debounce = window.setTimeout(() => {
+      void (async () => {
+        if (artUrl) {
+          try {
+            const image = new Image();
+            image.src = artUrl;
+            await image.decode?.();
+          } catch {
+            /* a cover that cannot decode still paints through StageArt */
+          }
+        }
+        if (token !== decodeToken.current) return;
+        setIncoming({ title, artUrl });
+        finish = window.setTimeout(() => {
+          if (token !== decodeToken.current) return;
+          setFront({ title, artUrl });
+          setIncoming(null);
+          setFadeIn(false);
+        }, fadeMs);
+      })();
+    }, 140);
+    return () => {
+      window.clearTimeout(debounce);
+      window.cancelAnimationFrame(commit);
+      window.clearTimeout(finish);
+    };
+  }, [sharp, title, artUrl, front.title, front.artUrl, fadeMs]);
+
+  // The entering plate commits at opacity 0 first, then the next frame starts
+  // the 280 ms fade. Forcing a reflow before the rAF is what guarantees the
+  // transition exists (setting both in the same frame mounted it at 1).
+  useLayoutEffect(() => {
+    if (!incoming) return;
+    const element = topRef.current;
+    if (!element) return;
+    void element.getBoundingClientRect();
+    const raf = window.requestAnimationFrame(() => setFadeIn(true));
+    return () => window.cancelAnimationFrame(raf);
+  }, [incoming]);
 
   // Keyed by everything the plate depends on: a new game, a new room or a new
   // wall invalidates the bake, and the derived `baked` drops back to the live
@@ -158,18 +211,24 @@ export function ConsoleBackdrop({
       aria-hidden="true"
     >
       {sharp ? (
-        <AnimatePresence initial={false}>
-          <motion.div
-            key={`${settled.title}\u0000${settled.artUrl ?? ""}`}
-            className="bp-stage-plate"
-            initial={motionPref.none ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: motionPref.none ? 0 : ART_FADE_S, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <StageArt title={settled.title} artUrl={settled.artUrl} />
-          </motion.div>
-        </AnimatePresence>
+        <>
+          <div className="bp-stage-plate" data-bp-plate-base="true">
+            <StageArt title={front.title} artUrl={front.artUrl} />
+          </div>
+          {incoming && (
+            <div
+              ref={topRef}
+              className="bp-stage-plate"
+              data-bp-plate-top="true"
+              style={{
+                opacity: fadeIn ? 1 : 0,
+                transition: `opacity ${fadeMs}ms var(--ease-out)`,
+              }}
+            >
+              <StageArt title={incoming.title} artUrl={incoming.artUrl} />
+            </div>
+          )}
+        </>
       ) : (
         wall === "artwork" && (
           <div

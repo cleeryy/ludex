@@ -84,3 +84,42 @@ actually does, and the choice that was applied.
    still accepted by the ring CSS during the scope migration.
 5. **Sizes.** The strip is 64u (`--bp-bar-h`), the legend 56u
    (`--bp-legend-h`), the system menu a 520u side panel with 72u rows.
+
+## M3 (Stage)
+
+1. **M3.6 is not done.** The Stage lives in `components/console/stage/`, but
+   `motion.ts`, `entrance.ts`, `navigation.ts`, `parts.tsx`,
+   `console-backdrop.tsx` and `launch-plate.ts` were not physically moved out of
+   `big-picture/`, and no old layout was deleted (that needs replacement
+   assertions in the same commit).
+2. **Menu order.** M2.5 fixed the order (Home, Library, Search, Downloads,
+   Notifications, Collections, Settings…), which puts Settings six Downs away.
+   M3.7(c) requires ≤ 3 presses, so Settings and Notifications moved to slots 2
+   and 3. The latest gate wins; the M2.5 order is superseded.
+3. **Tabs are the non-empty shelves.** With a library that has a single shelf
+   the tab strip renders nothing; a real library shows Recently played /
+   Installed / Bookmarks / All games.
+4. **The stage ring is a child span.** Chromium clipped the `[data-focused]`
+   pseudo-element of the transformed flex tile to its right edge once the cover
+   filled it; the tile draws the same geometry (2u inset, 3u border, same
+   tokens) as a child span, and the pseudo is suppressed for that element.
+5. **Rail after a shelf switch (fixed).** The `overflow: hidden` rail frame is
+   still programmatically scrollable: moving DOM focus to a tile made the
+   browser scroll that frame, which offset every tile without touching
+   `offsetLeft` or the transform (box.x went negative after RB + three Rights).
+   The rail now resets `scrollLeft/scrollTop` after every commit and once more
+   on the next frame. `13-console-stage.spec.ts` passes at 720p and 1080p.
+6. **Backdrop fade (fixed).** The entering plate is committed at opacity 0,
+   forced through a reflow, then faded on the next frame; setting both in the
+   same frame mounted it at opacity 1 and no transition ran.
+
+## M3 artifacts (for the owner's machine)
+
+- Desktop debug binary: `apps/desktop/src-tauri/target/debug/ludex` (built from
+  this branch; the web UI is `apps/web/dist`).
+- `docs/console/assets/m3/home-rest-1080.png` — Console home at rest, `?perf=1`.
+- `docs/console/assets/m3/home-hold-right-1080.png` — the same home during a
+  2 s held Right: the rail has travelled, the ring and title follow, the
+  overlay reports the rAF cadence.
+- `docs/console/assets/m3/library-rest-1080.png` — the global library at rest,
+  `?perf=1`.
