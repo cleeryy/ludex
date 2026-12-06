@@ -132,6 +132,32 @@ Reading a log:
 4. Check the header `tool:`/`GAMEID:`/`prefix:` lines against what you meant to
    run before editing anything.
 
+### Reading it in the app (#394)
+
+The desktop app shows the log on the game page, under **Launch → Launch log**,
+so a game that dies before its first frame is diagnosable without leaving
+Ludex: the log stays the same file described above, the card only reads it.
+
+- The card lists the game's retained `launch-<gameId>-*.log` files newest
+  first, reads the newest by default, and offers a session picker when more
+  than one is left (the file name, the age and the size are shown).
+- The tail is the last **400 lines** (UTF-8, invalid bytes replaced); the
+  desktop refuses a request above 2000. While the game runs, the card polls
+  every 2 s and follows the end of the file unless you scrolled up.
+- **Refresh**, **Copy** and **Open folder** act on the same file; the folder
+  button reveals `<appDataDir>/logs/` in the file manager.
+- One neutral sentence can sit above the log. It names a known signature
+  (video memory exhausted, `VK_ERROR_DEVICE_LOST`, no usable Vulkan device,
+  Steam client missing), or says the last lines contain an error when they
+  mention `error`, `failed` or `CRITICAL` — in the last 40 lines only. It never
+  replaces, hides or interprets the log, and it is not a diagnosis.
+- Only `launch-*.log` files inside the app data log folder can be read: a path
+  outside it, another name (`ludex.log` included) or a symlink leaving the
+  folder is refused.
+
+The same three reads are desktop commands (`docs/CONTRACT.md`):
+`launch_logs`, `launch_log_tail` and `open_launch_log_folder`.
+
 When a game binds the wheel instead of the pad, the header also carries the
 controller decision: a `controller:` line with `controller env:` entries
 (`SDL_GAMECONTROLLER_IGNORE_DEVICES`, `SDL_JOYSTICK_DEVICE`) or a
