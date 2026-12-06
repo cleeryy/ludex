@@ -112,3 +112,14 @@ actually does, and the choice that was applied.
 6. **Backdrop fade (fixed).** The entering plate is committed at opacity 0,
    forced through a reflow, then faded on the next frame; setting both in the
    same frame mounted it at opacity 1 and no transition ran.
+
+## M3 artifacts (for the owner's machine)
+
+- Desktop debug binary: `apps/desktop/src-tauri/target/debug/ludex` (built from
+  this branch; the web UI is `apps/web/dist`).
+- `docs/console/assets/m3/home-rest-1080.png` — Console home at rest, `?perf=1`.
+- `docs/console/assets/m3/home-hold-right-1080.png` — the same home during a
+  2 s held Right: the rail has travelled, the ring and title follow, the
+  overlay reports the rAF cadence.
+- `docs/console/assets/m3/library-rest-1080.png` — the global library at rest,
+  `?perf=1`.
