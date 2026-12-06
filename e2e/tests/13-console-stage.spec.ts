@@ -79,6 +79,10 @@ async function sample(page: Page, ms: number) {
   });
 }
 
+async function railSize(page: Page): Promise<number> {
+  return page.locator("[data-bp-stage-tile]").count();
+}
+
 async function seededGameId(request: APIRequestContext): Promise<number> {
   const token = process.env.LUDEX_E2E_TOKEN ?? "";
   const response = await request.get(`/api/games?q=${encodeURIComponent(gameTitle())}&limit=1`, {
@@ -282,6 +286,7 @@ test("a 2 s hold keeps the rail moving and the backdrop swaps once at rest", asy
   await page.waitForTimeout(900);
   await pad.tap("rb");
   await page.waitForTimeout(300);
+  test.skip((await railSize(page)) < 2, "needs a multi-game harness (rail travel)");
 
   const readRail = () =>
     page.evaluate(() => document.querySelector(".bp-stage-rail")?.style.transform ?? null);

@@ -51,7 +51,12 @@ export function Rail({
       element.appendChild(probe);
       const unit = probe.getBoundingClientRect().width / 1000 || 1;
       probe.remove();
-      setFrame({ width: element.clientWidth, unit });
+      // The transform origin is the frame's content box: the clamp must not
+      // count the horizontal padding, or the last tile can end on the frame's
+      // border and the 1.08 scale leaves the safe band.
+      const style = getComputedStyle(element);
+      const padX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+      setFrame({ width: element.clientWidth - padX, unit });
     };
     measure();
     if (typeof ResizeObserver === "undefined") {
@@ -74,7 +79,12 @@ export function Rail({
       element.appendChild(probe);
       const unit = probe.getBoundingClientRect().width / 1000 || 1;
       probe.remove();
-      setFrame({ width: element.clientWidth, unit });
+      // The transform origin is the frame's content box: the clamp must not
+      // count the horizontal padding, or the last tile can end on the frame's
+      // border and the 1.08 scale leaves the safe band.
+      const style = getComputedStyle(element);
+      const padX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+      setFrame({ width: element.clientWidth - padX, unit });
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -136,7 +146,10 @@ export function Rail({
   // first tile that means a positive translation, so the rail visibly moves
   // from the very first press (M3.1/M3.7b).
   const max = Math.max(0, (width - tile) / 2);
-  const min = Math.min(0, width - content);
+  // The focused tile scales 1.08 around its centre: the last one grows by half
+  // that overhang past its layout box, so the clamp keeps it inside the frame.
+  const overhang = tile * 0.04;
+  const min = Math.min(0, width - content - overhang);
   const railX = width === 0 ? max : Math.min(max, Math.max(min, centred));
 
   return (

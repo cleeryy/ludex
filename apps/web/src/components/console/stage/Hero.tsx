@@ -63,7 +63,10 @@ function CopyLayer({ copy, live }: { copy: Copy; live: boolean }) {
           </span>
         )}
       </p>
-      <div className="bp-stage-hero-action">{primary}</div>
+      <div className="bp-stage-hero-action">
+        {/* The shell's action zone addresses the buttons through this wrapper. */}
+        <span data-bp-action="true">{primary}</span>
+      </div>
     </div>
   );
 }
