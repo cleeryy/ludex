@@ -31,21 +31,23 @@ export interface CommandDefinition {
 }
 
 /**
- * Couch order: the two homes first, then the library tools, then device
- * settings, then the two entries nobody should hit by accident. Power is last
- * and never the first row, so Start-then-A can never quit the app.
+ * Couch order (M3.7 budgets): Home first, then the two destinations a player
+ * reaches most from the menu — Settings and Notifications — so each is at most
+ * three presses from anywhere (Menu, Down, A). The library tools follow, then
+ * the entries nobody should hit by accident. Power is last and never the first
+ * row, so Start-then-A can never quit the app.
  *
  * Diagnostics keeps its row because #298 made it pad-reachable; Wave 4 moves it
  * into Settings → System and this list shrinks to eight.
  */
 export const COMMAND_ITEMS: readonly CommandDefinition[] = [
   { id: "home", glyph: "home", label: () => t("Home") },
+  { id: "settings", glyph: "settings", label: () => t("Settings") },
+  { id: "notifications", glyph: "bell", label: () => t("Notifications") },
   { id: "library", glyph: "library", label: () => t("Library") },
   { id: "search", glyph: "search", label: () => t("Search") },
   { id: "downloads", glyph: "downloads", label: () => t("Downloads") },
-  { id: "notifications", glyph: "bell", label: () => t("Notifications") },
   { id: "collections", glyph: "collections", label: () => t("Collections") },
-  { id: "settings", glyph: "settings", label: () => t("Settings") },
   { id: "diagnostics", glyph: "bundle", label: () => t("Diagnostics") },
   { id: "exit", glyph: "power", label: () => t("Power") },
 ];

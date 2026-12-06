@@ -8,6 +8,15 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console home (M3): the Stage is one rail of portrait tiles (224×336u, 24u
+  gap) moved by a single `translate3d`, the focused tile is the same instance
+  that scales 1.08 under the one ring, the hero derives its action from install
+  state (Install / Play / Update) and crossfades in 180 ms, tabs sit at the
+  seam, and the backdrop crossfades two decoded layers in 280 ms. Settings and
+  Notifications are within three presses of the system menu.
+
+### Changed
+
 - Console shell (M2): one inset focus ring drawn from React state
   (`data-focused`) replaces the card rim, the selection bars and the double
   outline; every console scroller reserves the legend; empty Downloads and

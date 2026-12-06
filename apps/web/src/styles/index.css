@@ -1196,7 +1196,7 @@
   content: "";
   position: absolute;
   inset: var(--bp-ring-gap);
-  z-index: 6;
+  z-index: 9;
   border: var(--bp-ring-width) solid var(--bp-ring-color);
   border-radius: inherit;
   pointer-events: none;
@@ -2062,4 +2062,247 @@ a,
 [data-motion="calm"] [data-bp-zone-item] [data-bp-zone-underline],
 [data-motion="off"] [data-bp-zone-item] [data-bp-zone-underline] {
   transform: none;
+}
+
+/* ------------------------------- stage (M3) -------------------------------- */
+
+/*
+ * The console home: hero top-left, tabs at the seam, one rail of portrait
+ * tiles. Every movement is transform/opacity; the rail is a single track moved
+ * with translate3d and the focused tile is the same instance as the others.
+ */
+.bp-stage-new {
+  position: relative;
+}
+
+.bp-stage-hero {
+  position: absolute;
+  inset-inline-start: var(--bp-safe-x);
+  top: calc(var(--bp-u) * 28);
+  z-index: 2;
+  width: min(52vw, calc(var(--bp-u) * 900));
+  display: flex;
+  flex-direction: column;
+}
+
+.bp-stage-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.bp-stage-hero-copy[data-bp-hero-copy="leaving"] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: bp-hero-out var(--dur-2) var(--ease-out) both;
+}
+
+.bp-stage-hero-copy[data-bp-hero-copy="live"] {
+  animation: bp-hero-in var(--dur-2) var(--ease-out) both;
+}
+
+@keyframes bp-hero-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--bp-u) * 8));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes bp-hero-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--bp-u) * -8));
+  }
+}
+
+.bp-stage-hero-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 22ch;
+  font-size: var(--bp-text-hero);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+}
+
+.bp-stage-hero-meta {
+  margin-top: calc(var(--bp-u) * 12);
+  font-size: var(--bp-text-body);
+}
+
+.bp-stage-hero-state {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--bp-u) * 8);
+  margin-top: calc(var(--bp-u) * 8);
+  font-size: var(--bp-text-meta);
+  color: var(--stage-ink-2);
+}
+
+.bp-stage-hero-state-dot {
+  width: calc(var(--bp-u) * 8);
+  height: calc(var(--bp-u) * 8);
+  border-radius: 999px;
+  background: var(--stage-ink-2);
+}
+
+.bp-stage-hero-state-dot[data-installed="true"] {
+  background: var(--ok);
+}
+
+.bp-stage-hero-action {
+  margin-top: calc(var(--bp-u) * 24);
+}
+
+.bp-stage-bottom {
+  position: relative;
+  z-index: 2;
+}
+
+.bp-stage-tabs {
+  position: relative;
+}
+
+.bp-stage-tabs-underline {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  height: 2px;
+  background: var(--signal);
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+.bp-stage-rail-pad {
+  padding-inline: calc(var(--bp-safe-x) + var(--bp-u) * 16);
+  padding-block-end: calc(var(--bp-u) * 4);
+}
+
+.bp-stage-rail-frame {
+  width: 100%;
+  /* The focused tile scales 1.08 (≈9u of overhang on each side) and its title
+     sits below: the frame's own padding keeps the ring and the title inside the
+     clip, so `overflow: hidden` never eats three edges of the ring (M3.7a). */
+  padding: calc(var(--bp-u) * 16) calc(var(--bp-u) * 16) calc(var(--bp-u) * 56);
+}
+
+.bp-stage-rail {
+  gap: calc(var(--bp-u) * 24);
+  transition: transform var(--dur-3) var(--ease-out);
+  will-change: transform;
+}
+
+.bp-stage-tile {
+  width: calc(var(--bp-u) * 224);
+  height: calc(var(--bp-u) * 336);
+  border-radius: var(--bp-radius-cover);
+  transition: transform 140ms var(--ease-out);
+}
+
+.bp-stage-tile[data-focused="true"] {
+  transform: scale(1.08);
+  will-change: transform;
+}
+
+.bp-stage-tile-media {
+  border-radius: var(--bp-radius-cover);
+  background: var(--surface-2);
+}
+
+.bp-stage-tile-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--stage-ink);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-out);
+}
+
+.bp-stage-tile[data-focused="true"] .bp-stage-tile-veil {
+  opacity: 0.06;
+}
+
+.bp-stage-tile-title {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + var(--bp-u) * 8);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--bp-text-meta);
+  line-height: 1.2;
+  color: var(--stage-ink);
+  opacity: 0;
+  transform: translateY(calc(var(--bp-u) * 4));
+  transition:
+    opacity var(--dur-1) var(--ease-out),
+    transform var(--dur-1) var(--ease-out);
+}
+
+.bp-stage-tile-title.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+.bp-stage-tile-progress {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: calc(var(--bp-u) * 3);
+  background: color-mix(in oklab, var(--stage) 60%, transparent);
+}
+
+.bp-stage-tile-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--signal);
+  transform-origin: left;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+
+[data-bp-stage-tile][data-entrance="true"] {
+  animation: rise-in var(--dur-3) var(--ease-out) both;
+}
+
+[data-motion="calm"] .bp-stage-rail {
+  transition-duration: var(--dur-1);
+}
+
+[data-motion="calm"] [data-bp-stage-tile][data-entrance="true"] {
+  animation-delay: 0ms !important;
+  animation-duration: var(--dur-1);
+}
+
+[data-motion="calm"] .bp-stage-hero-copy {
+  animation-duration: var(--dur-1);
+}
+
+/*
+ * The stage tile draws the same ring geometry as `[data-focused]::after`, as a
+ * child span: Chromium clips the pseudo of a transformed flex button to its
+ * right edge once the cover fills it, while the child paints reliably. Same
+ * tokens, same inset, same width.
+ */
+.bp-stage-tile[data-focused="true"]::after {
+  content: none;
+}
+
+.bp-stage-ring {
+  position: absolute;
+  inset: var(--bp-ring-gap);
+  z-index: 9;
+  border: var(--bp-ring-width) solid var(--bp-ring-color);
+  border-radius: var(--bp-radius-cover);
+  pointer-events: none;
 }

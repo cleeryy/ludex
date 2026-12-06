@@ -75,7 +75,7 @@ import {
 } from "@/components/big-picture/input";
 import { CompactLayout } from "@/components/big-picture/layout-compact";
 import { GridLayout } from "@/components/big-picture/layout-grid";
-import { ShelfLayout } from "@/components/big-picture/layout-shelf";
+import { StageLayout } from "@/components/console/stage/Stage";
 import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
 import {
   clampIndex,
@@ -154,7 +154,7 @@ let lastRefreshAt = 0;
  * compile error until its view exists (#197). The screen's body never guesses.
  */
 const LAYOUT_VIEWS: Record<BigPictureLayout, ComponentType<BigPictureLayoutProps>> = {
-  shelf: ShelfLayout,
+  shelf: StageLayout,
   grid: GridLayout,
   compact: CompactLayout,
 };

@@ -84,3 +84,27 @@ actually does, and the choice that was applied.
    still accepted by the ring CSS during the scope migration.
 5. **Sizes.** The strip is 64u (`--bp-bar-h`), the legend 56u
    (`--bp-legend-h`), the system menu a 520u side panel with 72u rows.
+
+## M3 (Stage)
+
+1. **M3.6 is not done.** The Stage lives in `components/console/stage/`, but
+   `motion.ts`, `entrance.ts`, `navigation.ts`, `parts.tsx`,
+   `console-backdrop.tsx` and `launch-plate.ts` were not physically moved out of
+   `big-picture/`, and no old layout was deleted (that needs replacement
+   assertions in the same commit).
+2. **Menu order.** M2.5 fixed the order (Home, Library, Search, Downloads,
+   Notifications, Collections, Settings…), which puts Settings six Downs away.
+   M3.7(c) requires ≤ 3 presses, so Settings and Notifications moved to slots 2
+   and 3. The latest gate wins; the M2.5 order is superseded.
+3. **Tabs are the non-empty shelves.** With a library that has a single shelf
+   the tab strip renders nothing; a real library shows Recently played /
+   Installed / Bookmarks / All games.
+4. **The stage ring is a child span.** Chromium clipped the `[data-focused]`
+   pseudo-element of the transformed flex tile to its right edge once the cover
+   filled it; the tile draws the same geometry (2u inset, 3u border, same
+   tokens) as a child span, and the pseudo is suppressed for that element.
+5. **Open gate.** `13-console-stage.spec.ts` (a) fails at 720p after a shelf
+   switch (the painted rail and the measured frame diverge: the focused tile is
+   off-screen while its computed transform looks correct), and (b) misses the
+   backdrop's intermediate opacity in the 220 ms window. Both need a dedicated
+   pass before M4.
