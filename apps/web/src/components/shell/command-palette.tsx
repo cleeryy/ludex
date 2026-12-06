@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowRight,
   Dice5,
@@ -37,6 +37,7 @@ import { navGroupLabel, navLabel } from "@/components/shell/nav-copy";
 import { settingsSectionLabel } from "@/components/settings/settings-copy";
 import { SettingsIcon } from "@/components/settings/settings-icons";
 import { t } from "@/lib/i18n";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 import { qk } from "@/lib/query-keys";
 
 interface Item {
@@ -63,7 +64,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const isAdmin = useIsAdmin();
   const { resolved, setTheme } = useSettings();
   const { push } = useToast();
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -342,17 +343,26 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: reduce ? 0 : 0.14 }}
+          transition={{ duration: motionPref.none ? 0 : motionPref.reduce ? 0.12 : 0.14 }}
         >
           <div className="fixed inset-0 scrim" onClick={close} aria-hidden="true" />
           <motion.div
             role="dialog"
             aria-modal="true"
             aria-label={t("Search and commands")}
-            initial={reduce ? false : { opacity: 0, y: -6, scale: 0.995 }}
+            initial={
+              motionPref.none
+                ? false
+                : motionPref.reduce
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: -6, scale: 0.995 }
+            }
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
-            transition={{ duration: reduce ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
+            exit={motionPref.reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+            transition={{
+              duration: motionPref.none ? 0 : motionPref.reduce ? 0.12 : 0.18,
+              ease: [0.16, 1, 0.3, 1],
+            }}
             className="relative z-10 w-full max-w-[640px] overflow-hidden rounded-[var(--r-lg)] border border-line-2 bg-elevated shadow-palette"
             onKeyDown={onKeyDown}
           >

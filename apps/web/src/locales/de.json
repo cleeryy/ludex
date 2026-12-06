@@ -103,8 +103,6 @@
   "A real restore requires typing the archive name and creates a safety copy first.": "Eine echte Wiederherstellung erfordert die Eingabe des Archivnamens und erstellt zunächst eine Sicherheitskopie.",
   "A redacted report was saved locally. Review and send it from Settings → Help and about if you want to help fix this.": "Ein redigierter Bericht wurde lokal gespeichert. Überprüfen und senden Sie es über Einstellungen → Hilfe und darüber, ob Sie bei der Behebung dieses Problems helfen möchten.",
   "A request waits until the desktop app is open and signed in. Nothing launches or streams from this phone; installs land on the PC.": "Eine Anfrage wartet, bis die Desktop-App geöffnet und angemeldet ist. Von diesem Telefon wird nichts gestartet oder gestreamt; installiert Land auf dem PC.",
-  "A room and eight knobs. Everything applies immediately and stays on this device.": "Ein Raum und acht Regler. Alles wirkt sofort und bleibt auf diesem Gerät.",
-  "A room sets the wall, corners, density, motion, sound and haptics at once.": "Ein Raum legt Wand, Ecken, Dichte, Bewegung, Ton und Haptik auf einmal fest.",
   "A safety copy is written to the backup directory before the database is replaced. Restart the server afterwards.": "Vor dem Ersetzen der Datenbank wird eine Sicherheitskopie in das Backup-Verzeichnis geschrieben. Starten Sie anschließend den Server neu.",
   "A scan is already running": "Ein Scan läuft bereits",
   "A scan looks the archive SHA-256 up. It never uploads, extracts or runs a file.": "Ein Scan schlägt die SHA-256 des Archivs nach. Er lädt nichts hoch, entpackt nichts und führt nichts aus.",
@@ -363,7 +361,6 @@
   "Back to community": "Zurück zur Gemeinschaft",
   "Back to sign in": "Zurück zur Anmeldung",
   "Back to the library": "Zurück zur Bibliothek",
-  "Back to the room's own wall, corners, density, motion, sound and haptics.": "Zurück zu Wand, Ecken, Dichte, Bewegung, Ton und Haptik des Raums.",
   "Back up and restore": "Sichern und wiederherstellen",
   "Back up automatically": "Automatisch sichern",
   "Back up save folders to your server and teach Ludex where each game keeps its saves.": "Sichern Sie Speicherordner auf Ihrem Server und teilen Sie Ludex mit, wo jedes Spiel seine Speicherstände speichert.",
@@ -1467,7 +1464,6 @@
   "Host name or IP used when Ludex cannot read Moonlight's saved hosts. The Stream action still runs moonlight stream <host> <app>.": "Hostname oder IP wird verwendet, wenn Ludex die gespeicherten Hosts von Moonlight nicht lesen kann. Die Stream-Aktion führt weiterhin den Moonlight-Stream <host> <app> aus.",
   "Host order": "Host-Reihenfolge",
   "Host readiness": "Host-Bereitschaft",
-  "How Console mode looks on this device. A room sets eight knobs at once; each one can then be changed on its own. The desktop keeps the app theme.": "Wie der Konsolenmodus auf diesem Gerät aussieht. Ein Raum setzt acht Regler auf einmal; jeder lässt sich danach einzeln ändern. Der Desktop behält das App-Design.",
   "How a version reaches this device. Automatic picks the fastest path the server supports; Stream and Classic pin one path for troubleshooting.": "Wie eine Version auf dieses Gerät gelangt. Automatisch wählt den schnellsten vom Server unterstützten Weg; Stream und Klassisch erzwingen einen Weg zur Fehlersuche.",
   "How archives arrive, where they are kept, and how quiet installers run.": "Wie Archive ankommen, wo sie aufbewahrt werden und wie stille Installationsprogramme ausgeführt werden.",
   "How desktop updates work": "So funktionieren Desktop-Updates",
@@ -4662,5 +4658,10 @@
   "The game reported an error — the last lines are below.": "Das Spiel hat einen Fehler gemeldet — die letzten Zeilen stehen unten.",
   "The graphics driver reset while the game was running. Check the GPU temperature and driver version.": "Der Grafiktreiber wurde während des Spiels zurückgesetzt. Prüfe die GPU-Temperatur und die Treiberversion.",
   "The log is empty.": "Das Protokoll ist leer.",
-  "What the game printed when Ludex started it": "Was das Spiel ausgegeben hat, als Ludex es gestartet hat"
+  "What the game printed when Ludex started it": "Was das Spiel ausgegeben hat, als Ludex es gestartet hat",
+  "A room and seven knobs. Everything applies immediately and stays on this device.": "Ein Raum setzt sieben Regler. Alles wirkt sofort und bleibt auf diesem Gerät.",
+  "A room sets the wall, corners, density, sound and haptics at once.": "Ein Raum setzt Wand, Ecken, Dichte, Ton und Haptik auf einmal.",
+  "Back to the room's own wall, corners, density, sound and haptics.": "Zurück zu Wand, Ecken, Dichte, Ton und Haptik des Raums.",
+  "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "Voll behält alle Übergänge. Ruhig behält kurze Überblendungen und lässt Versatz, Federn und Staffelung weg. Aus setzt alles sofort.",
+  "Your system asks for less motion.": "Dein System bittet um weniger Bewegung."
 }

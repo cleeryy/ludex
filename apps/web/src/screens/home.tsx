@@ -419,7 +419,7 @@ export function HomeScreen() {
                       aria-label={entry.title}
                       onClick={() => setSpotlightIndex(idx)}
                       className={cn(
-                        "relative w-11 overflow-hidden rounded-[var(--r-xs)] border transition-all duration-[180ms]",
+                        "relative w-11 overflow-hidden rounded-[var(--r-xs)] border transition-[scale,opacity,border-color] duration-[var(--dur-2)]",
                         selected
                           ? "scale-105 border-signal opacity-100"
                           : "border-sheen/20 opacity-60 hover:border-sheen/45 hover:opacity-100",
@@ -547,7 +547,7 @@ export function HomeScreen() {
               return (
                 <article
                   key={entry.gameId}
-                  className="cover-host group relative flex flex-col overflow-hidden rounded-[var(--r-md)] border border-line bg-surface transition-all duration-[180ms] hover:border-line-2 hover:bg-surface-2"
+                  className="cover-host group relative flex flex-col overflow-hidden rounded-[var(--r-md)] border border-line bg-surface transition-colors duration-[var(--dur-2)] hover:border-line-2 hover:bg-surface-2"
                 >
                   <div className="relative">
                     <GameCover
@@ -695,7 +695,7 @@ export function HomeScreen() {
               <Link
                 key={collection.id}
                 to={`/collections/${collection.id}`}
-                className="group flex flex-col justify-between gap-4 rounded-[var(--r-md)] border border-line bg-surface p-4 transition-all duration-[180ms] hover:border-line-2 hover:bg-surface-2"
+                className="group flex flex-col justify-between gap-4 rounded-[var(--r-md)] border border-line bg-surface p-4 transition-colors duration-[var(--dur-2)] hover:border-line-2 hover:bg-surface-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-[var(--r-xs)] border border-line bg-bg-deep px-2 py-0.5 text-micro font-medium text-ink-2">

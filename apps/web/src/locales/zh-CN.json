@@ -103,8 +103,6 @@
   "A real restore requires typing the archive name and creates a safety copy first.": "真正的恢复需要输入存档名称并首先创建安全副本。",
   "A redacted report was saved locally. Review and send it from Settings → Help and about if you want to help fix this.": "一份经过编辑的报告已保存在本地。如果您想帮助解决此问题，请从“设置”→“帮助”查看并发送它。",
   "A request waits until the desktop app is open and signed in. Nothing launches or streams from this phone; installs land on the PC.": "请求会等待，直到桌面应用程序打开并登录。此手机不会启动或传输任何内容；在PC上安装土地。",
-  "A room and eight knobs. Everything applies immediately and stays on this device.": "一个房间和八项调节。更改立即生效，并保存在此设备上。",
-  "A room sets the wall, corners, density, motion, sound and haptics at once.": "选择房间会一次设定墙面、圆角、密度、动效、声音和振动。",
   "A safety copy is written to the backup directory before the database is replaced. Restart the server afterwards.": "在替换数据库之前，安全副本会写入备份目录。之后重新启动服务器。",
   "A scan is already running": "扫描已在进行中",
   "A scan looks the archive SHA-256 up. It never uploads, extracts or runs a file.": "扫描只查询压缩包的 SHA-256，绝不上传、解压或运行文件。",
@@ -363,7 +361,6 @@
   "Back to community": "返回社区",
   "Back to sign in": "返回登录",
   "Back to the library": "返回库",
-  "Back to the room's own wall, corners, density, motion, sound and haptics.": "恢复到该房间的墙面、圆角、密度、动效、声音和振动。",
   "Back up and restore": "备份并恢复",
   "Back up automatically": "自动备份",
   "Back up save folders to your server and teach Ludex where each game keeps its saves.": "将保存文件夹备份到您的服务器并教 Ludex 每个游戏保存其保存的位置。",
@@ -1467,7 +1464,6 @@
   "Host name or IP used when Ludex cannot read Moonlight's saved hosts. The Stream action still runs moonlight stream <host> <app>.": "当 Ludex 无法读取 Moonlight 保存的主机时使用的主机名或 IP。串流操作仍会运行 moonlight stream <host> <app>。",
   "Host order": "主机顺序",
   "Host readiness": "主机准备情况",
-  "How Console mode looks on this device. A room sets eight knobs at once; each one can then be changed on its own. The desktop keeps the app theme.": "此设备上的主机模式外观。选择房间会一次设定八项，之后可逐项更改。桌面端保持应用主题。",
   "How a version reaches this device. Automatic picks the fastest path the server supports; Stream and Classic pin one path for troubleshooting.": "版本如何到达此设备。自动会选择服务器支持的最快路径；流式与经典会固定单一路径以便排查问题。",
   "How archives arrive, where they are kept, and how quiet installers run.": "档案如何到达、保存在哪里以及安装程序运行的安静程度。",
   "How desktop updates work": "桌面更新的工作原理",
@@ -4662,5 +4658,10 @@
   "The game reported an error — the last lines are below.": "游戏报告了一个错误 — 最后几行如下。",
   "The graphics driver reset while the game was running. Check the GPU temperature and driver version.": "游戏运行时显卡驱动重置了。请检查 GPU 温度和驱动版本。",
   "The log is empty.": "日志为空。",
-  "What the game printed when Ludex started it": "Ludex 启动游戏时游戏输出的内容"
+  "What the game printed when Ludex started it": "Ludex 启动游戏时游戏输出的内容",
+  "A room and seven knobs. Everything applies immediately and stays on this device.": "一个房间包含七项设置。所有更改立即生效，并保留在此设备上。",
+  "A room sets the wall, corners, density, sound and haptics at once.": "一个房间会同时设置背景、圆角、密度、声音和触感。",
+  "Back to the room's own wall, corners, density, sound and haptics.": "恢复该房间自己的背景、圆角、密度、声音和触感。",
+  "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "完整保留所有过渡。平静只保留短暂淡入淡出，去掉位移、弹簧和错峰；离开则立即到位。",
+  "Your system asks for less motion.": "你的系统要求减少动画。"
 }

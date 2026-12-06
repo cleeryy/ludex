@@ -9,8 +9,10 @@ import type { ThemeMode, ThemeTokens } from "./types";
  *
  * The Console is a device room, not a second brand: colour still comes from the
  * app theme, and this module never ships a palette. A room answers the *material*
- * question — polarity, warmth, wall, corners, density, motion, sound, haptics —
- * and the eight knobs let a player override each answer. Switching a room
+ * question — polarity, warmth, wall, corners, density, sound, haptics — and
+ * the seven knobs let a player override each answer. Motion is not a room
+ * knob: it is the app-wide device preference (`lib/motion-preference.ts`).
+ * Switching a room
  * restores that room's bundle; every knob is then independent, applied live and
  * reset per section, with no Apply step anywhere.
  *
@@ -27,14 +29,13 @@ import type { ThemeMode, ThemeTokens } from "./types";
  *     clamped and lifted to 7:1, or it falls back to the theme's signal.
  */
 
-/** Four rooms. Each is a bundle of the eight knobs, not a colour picker. */
+/** Four rooms. Each is a bundle of the seven material knobs, not a colour picker. */
 export type ConsoleRoom = "night" | "projector" | "daylight" | "arcade";
 /** Theme follows the app accent; Signal keeps the theme's yellow; artwork derives one. */
 export type ConsoleAccentSource = "theme" | "signal" | "artwork";
 export type ConsoleWall = "artwork" | "solid" | "gradient";
 export type ConsoleCorners = "sharp" | "soft" | "round";
 export type ConsoleDensity = "comfortable" | "compact" | "dense";
-export type ConsoleMotion = "full" | "calm" | "off";
 export type ConsoleSound = "full" | "reduced" | "off";
 /** Mirrors the pad engine's own strength scale (`gamepad-core.ts`). */
 export type ConsoleHaptics = "off" | "standard" | "strong";
@@ -45,7 +46,6 @@ export interface ConsoleRoomSettings {
   wall: ConsoleWall;
   corners: ConsoleCorners;
   density: ConsoleDensity;
-  motion: ConsoleMotion;
   sound: ConsoleSound;
   haptics: ConsoleHaptics;
 }
@@ -55,7 +55,6 @@ export const CONSOLE_ACCENT_SOURCES: readonly ConsoleAccentSource[] = ["theme", 
 export const CONSOLE_WALLS: readonly ConsoleWall[] = ["artwork", "solid", "gradient"];
 export const CONSOLE_CORNERS: readonly ConsoleCorners[] = ["sharp", "soft", "round"];
 export const CONSOLE_DENSITIES: readonly ConsoleDensity[] = ["comfortable", "compact", "dense"];
-export const CONSOLE_MOTIONS: readonly ConsoleMotion[] = ["full", "calm", "off"];
 export const CONSOLE_SOUNDS: readonly ConsoleSound[] = ["full", "reduced", "off"];
 export const CONSOLE_HAPTICS: readonly ConsoleHaptics[] = ["off", "standard", "strong"];
 
@@ -66,13 +65,12 @@ export const DEFAULT_CONSOLE_ROOM: ConsoleRoomSettings = {
   wall: "artwork",
   corners: "soft",
   density: "comfortable",
-  motion: "full",
   sound: "full",
   haptics: "standard",
 };
 
 /**
- * The bundles. A room changes all eight knobs at once because that is what a
+ * The bundles. A room changes all seven material knobs at once because that is what a
  * room is: the answer to "where does this TV live". A player who then changes
  * one knob keeps the rest of the room, and `Reset section` restores the bundle.
  */
@@ -81,7 +79,6 @@ export const CONSOLE_ROOM_BUNDLES: Record<ConsoleRoom, Omit<ConsoleRoomSettings,
     wall: "artwork",
     corners: "soft",
     density: "comfortable",
-    motion: "full",
     sound: "full",
     haptics: "standard",
   },
@@ -90,7 +87,6 @@ export const CONSOLE_ROOM_BUNDLES: Record<ConsoleRoom, Omit<ConsoleRoomSettings,
     wall: "solid",
     corners: "sharp",
     density: "compact",
-    motion: "calm",
     sound: "reduced",
     haptics: "standard",
   },
@@ -99,7 +95,6 @@ export const CONSOLE_ROOM_BUNDLES: Record<ConsoleRoom, Omit<ConsoleRoomSettings,
     wall: "solid",
     corners: "soft",
     density: "comfortable",
-    motion: "full",
     sound: "full",
     haptics: "standard",
   },
@@ -108,7 +103,6 @@ export const CONSOLE_ROOM_BUNDLES: Record<ConsoleRoom, Omit<ConsoleRoomSettings,
     wall: "gradient",
     corners: "sharp",
     density: "dense",
-    motion: "full",
     sound: "full",
     haptics: "strong",
   },
@@ -291,7 +285,7 @@ export function cabinetTokens({
 /* ------------------------------- persistence ------------------------------ */
 
 export const CONSOLE_ROOM_KEY = "ludex.console.room";
-/** v3: rooms replaced presets, and the eight knobs replaced four. */
+/** v3: rooms replaced presets, and the seven knobs replaced four. */
 export const CONSOLE_ROOM_VERSION = 3;
 /* v2 was `console-appearance` (preset, curated accent, background, radius); v1
    was the same record without the version wrapper. Both are read below. */
@@ -323,7 +317,6 @@ export function sanitizeConsoleRoom(value: unknown): ConsoleRoomSettings {
     density: isOneOf(CONSOLE_DENSITIES, record.density)
       ? record.density
       : DEFAULT_CONSOLE_ROOM.density,
-    motion: isOneOf(CONSOLE_MOTIONS, record.motion) ? record.motion : DEFAULT_CONSOLE_ROOM.motion,
     sound: isOneOf(CONSOLE_SOUNDS, record.sound) ? record.sound : DEFAULT_CONSOLE_ROOM.sound,
     haptics: isOneOf(CONSOLE_HAPTICS, record.haptics)
       ? record.haptics
@@ -331,14 +324,13 @@ export function sanitizeConsoleRoom(value: unknown): ConsoleRoomSettings {
   };
 }
 
-/** The eight knobs, in Settings order. `room` first because it resets them. */
+/** The seven knobs, in Settings order. `room` first because it resets them. */
 export const CONSOLE_KNOBS = [
   "room",
   "accent",
   "wall",
   "corners",
   "density",
-  "motion",
   "sound",
   "haptics",
 ] as const;
@@ -446,7 +438,6 @@ export const KNOB_VALUES = {
   wall: CONSOLE_WALLS,
   corners: CONSOLE_CORNERS,
   density: CONSOLE_DENSITIES,
-  motion: CONSOLE_MOTIONS,
   sound: CONSOLE_SOUNDS,
   haptics: CONSOLE_HAPTICS,
 } as const;
@@ -469,11 +460,11 @@ export function resetConsoleRoom(settings: ConsoleRoomSettings): ConsoleRoomSett
 }
 
 /**
- * Switching rooms restores the room's bundle for the six material knobs and
- * keeps the two player-owned preferences that are not about materials: the
- * accent source and motion. A player who picked "from artwork" in Night keeps
- * it when the room changes; the room still decides the wall, corners, density,
- * sound and haptics.
+ * Switching rooms restores the room's bundle for the material knobs and keeps
+ * the accent source, the one player-owned preference that is not about
+ * materials. A player who picked "from artwork" in Night keeps it when the
+ * room changes; the room still decides the wall, corners, density, sound and
+ * haptics.
  */
 export function withConsoleRoom(
   settings: ConsoleRoomSettings,
@@ -484,7 +475,6 @@ export function withConsoleRoom(
     room,
     ...CONSOLE_ROOM_BUNDLES[room],
     accent: settings.accent,
-    motion: settings.motion,
   };
 }
 
@@ -495,14 +485,7 @@ export function consoleRoomAttributes(settings: ConsoleRoomSettings): Record<str
     "data-console-wall": settings.wall,
     "data-console-corners": settings.corners,
     "data-console-density": settings.density,
-    "data-console-motion": settings.motion,
   };
-}
-
-/** Motion, sound and haptics knobs mapped onto the engines that own them. */
-export function motionProfile(settings: ConsoleRoomSettings, prefersReduced: boolean | null) {
-  const reduced = prefersReduced === true || settings.motion !== "full";
-  return { reduced, instant: settings.motion === "off" };
 }
 
 export function soundEnabled(settings: ConsoleRoomSettings): boolean {

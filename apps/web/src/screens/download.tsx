@@ -36,7 +36,7 @@ import {
 import type { DesktopAsset, DesktopPlatform } from "@/lib/types";
 
 const PRIMARY_LINK =
-  "inline-flex h-12 select-none items-center justify-center gap-2 rounded-[var(--r-sm)] border border-signal bg-signal px-5 text-lead font-semibold text-on-signal transition-[filter] duration-[120ms] hover:brightness-[1.07] active:brightness-95";
+  "inline-flex h-12 select-none items-center justify-center gap-2 rounded-[var(--r-sm)] border border-signal bg-signal px-5 text-lead font-semibold text-on-signal hover:brightness-[1.07] active:brightness-95";
 const SECONDARY_LINK =
   "inline-flex h-12 select-none items-center justify-center gap-2 rounded-[var(--r-sm)] border border-line-2 bg-surface px-5 text-sm text-ink transition-colors duration-[120ms] hover:border-ink-3 hover:bg-surface-2";
 

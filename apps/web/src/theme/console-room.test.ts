@@ -5,7 +5,6 @@ import {
   CONSOLE_DENSITIES,
   CONSOLE_HAPTICS,
   CONSOLE_KNOBS,
-  CONSOLE_MOTIONS,
   CONSOLE_ROOM_BUNDLES,
   CONSOLE_ROOM_DESIGN,
   CONSOLE_ROOM_KEY,
@@ -17,7 +16,6 @@ import {
   cabinetTokens,
   consoleRoomAttributes,
   cycleChoice,
-  motionProfile,
   readConsoleRoom,
   resetConsoleRoom,
   resetKnob,
@@ -62,7 +60,7 @@ const storageLike = (storage: ReturnType<typeof memoryStorage>) => ({
 });
 
 describe("Cabinet rooms", () => {
-  it("ships four rooms and eight knobs, no more", () => {
+  it("ships four rooms and seven material knobs, no more", () => {
     expect(CONSOLE_ROOMS).toEqual(["night", "projector", "daylight", "arcade"]);
     expect(CONSOLE_KNOBS).toEqual([
       "room",
@@ -70,7 +68,6 @@ describe("Cabinet rooms", () => {
       "wall",
       "corners",
       "density",
-      "motion",
       "sound",
       "haptics",
     ]);
@@ -78,7 +75,6 @@ describe("Cabinet rooms", () => {
     expect(CONSOLE_WALLS).toEqual(["artwork", "solid", "gradient"]);
     expect(CONSOLE_CORNERS).toEqual(["sharp", "soft", "round"]);
     expect(CONSOLE_DENSITIES).toEqual(["comfortable", "compact", "dense"]);
-    expect(CONSOLE_MOTIONS).toEqual(["full", "calm", "off"]);
     expect(CONSOLE_SOUNDS).toEqual(["full", "reduced", "off"]);
     expect(CONSOLE_HAPTICS).toEqual(["off", "standard", "strong"]);
   });
@@ -87,7 +83,7 @@ describe("Cabinet rooms", () => {
     for (const room of CONSOLE_ROOMS) {
       const bundle = CONSOLE_ROOM_BUNDLES[room];
       expect(Object.keys(bundle).sort()).toEqual(
-        ["corners", "density", "haptics", "motion", "sound", "wall"].sort(),
+        ["corners", "density", "haptics", "sound", "wall"].sort(),
       );
       const design = CONSOLE_ROOM_DESIGN[room];
       expect(design.toBlack).toBeGreaterThanOrEqual(0);
@@ -105,18 +101,16 @@ describe("Cabinet rooms", () => {
     expect(CONSOLE_ROOM_DESIGN.daylight.polarity).toBe("light");
   });
 
-  it("switches room as a bundle and keeps the player's accent and motion", () => {
+  it("switches room as a bundle and keeps the player's accent", () => {
     const start: ConsoleRoomSettings = {
       ...DEFAULT_CONSOLE_ROOM,
       accent: "artwork",
-      motion: "calm",
     };
     const projector = withConsoleRoom(start, "projector");
     expect(projector.room).toBe("projector");
     expect(projector.wall).toBe(CONSOLE_ROOM_BUNDLES.projector.wall);
     expect(projector.corners).toBe("sharp");
     expect(projector.accent).toBe("artwork");
-    expect(projector.motion).toBe("calm");
   });
 
   it("resets one knob to the room's answer and the section as a whole", () => {
@@ -148,19 +142,7 @@ describe("Cabinet rooms", () => {
       "data-console-wall": "artwork",
       "data-console-corners": "soft",
       "data-console-density": "comfortable",
-      "data-console-motion": "full",
     });
-    // Calm and Off take the reduced path; Off also lands instantly.
-    expect(motionProfile(DEFAULT_CONSOLE_ROOM, false)).toEqual({ reduced: false, instant: false });
-    expect(motionProfile({ ...DEFAULT_CONSOLE_ROOM, motion: "calm" }, false)).toEqual({
-      reduced: true,
-      instant: false,
-    });
-    expect(motionProfile({ ...DEFAULT_CONSOLE_ROOM, motion: "off" }, false)).toEqual({
-      reduced: true,
-      instant: true,
-    });
-    expect(motionProfile({ ...DEFAULT_CONSOLE_ROOM, motion: "full" }, true).reduced).toBe(true);
     expect(soundEnabled({ ...DEFAULT_CONSOLE_ROOM, sound: "off" })).toBe(false);
     expect(soundReduced({ ...DEFAULT_CONSOLE_ROOM, sound: "reduced" })).toBe(true);
     expect(soundEnabled(DEFAULT_CONSOLE_ROOM)).toBe(true);

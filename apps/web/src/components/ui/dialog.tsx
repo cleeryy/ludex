@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/controls";
 import { t } from "@/lib/i18n";
+import { useMotionPreference } from "@/lib/use-motion-preference";
 
 const SIZES = {
   sm: "max-w-[420px]",
@@ -41,7 +42,7 @@ export function Dialog({
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
-  const reduce = useReducedMotion();
+  const motionPref = useMotionPreference();
   // Callers pass inline callbacks, so their identity changes on every parent
   // render (for example on each keystroke in a form). Reading them through a
   // ref keeps the open/close effect keyed to `open` only; otherwise its
@@ -109,7 +110,7 @@ export function Dialog({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: reduce ? 0 : 0.16 }}
+          transition={{ duration: motionPref.none ? 0 : motionPref.reduce ? 0.12 : 0.16 }}
         >
           <div
             className="fixed inset-0 scrim"
@@ -123,10 +124,19 @@ export function Dialog({
             aria-labelledby={titleId}
             aria-describedby={description ? descriptionId : undefined}
             tabIndex={-1}
-            initial={reduce ? false : { opacity: 0, y: 10, scale: 0.995 }}
+            initial={
+              motionPref.none
+                ? false
+                : motionPref.reduce
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 10, scale: 0.995 }
+            }
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.995 }}
-            transition={{ duration: reduce ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
+            exit={motionPref.reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.995 }}
+            transition={{
+              duration: motionPref.none ? 0 : motionPref.reduce ? 0.12 : 0.18,
+              ease: [0.16, 1, 0.3, 1],
+            }}
             className={cn(
               "relative z-10 w-full rounded-[var(--r-lg)] border border-line-2 bg-elevated outline-none",
               "shadow-dialog",
