@@ -137,11 +137,20 @@ actually does, and the choice that was applied.
 
   Captures and `webkitgtk-1080.json` in `docs/console/assets/m4/`. The CI host has
   no GPU: this is the software reference, not a hardware verdict.
-- **M4.1 prototype.** `components/console/library/LibraryGrid.tsx`: the Stage
-  Tile reused, 7 columns at ≥1600 px and 5 below, one vertical track moved by
-  `translate3d`, frame scroll reset + double-rAF re-measure, focused row ±2
-  rendered, LB/RB page the grid, nav switches to grid steps on the library.
-  Open: the second row's alignment/title placement after the first row, the X/Y
-  and Options sheets, and the explicit focus restore from a sheet.
-- **M4.2/M4.3/M4.4 not done**: the game-page redesign, the FLIP entrance and
-  the `14-console-library-game` gates are not implemented; no PR is open.
+- **M4.1 done (Palier A).** `components/console/library/LibraryGrid.tsx`:
+  Stage Tile reused, 7 columns at ≥1600 px and 5 below, fixed row height
+  (tile 2:3 + gap + title reserve; the focused title is absolute and cannot
+  reflow a row — the A.1 bug), one vertical track moved by `translate3d`, frame
+  scroll reset + double-rAF re-measure, focused row ±2 rendered, LB/RB page the
+  grid, nav grid steps, sort (title/last played/added/size) and filter
+  (all/installed/bookmarks) drive the shell's shelves, tile Options (primary,
+  Details, Collections, Hide/Show), and closing a sheet restores the ring on
+  the same tile because the index never moves.
+  - **Deviation:** X/Y/Options open with the keyboard X/Y/C. The controller map
+    (`lib/gamepad*`, off-limits) binds pad X to the system menu and pad Y to
+    Downloads, so the sheets cannot take those buttons without a new controller
+    action. Genre filtering is not offered (no genre picker in the console); the
+    filter sheet has All / Installed / Bookmarks.
+- **M4.2/M4.3/M4.4 not done**: the game-page redesign (Palier B), the
+  `14-console-library-game` gates and the baselines/PR (Palier C) are not
+  implemented; no PR is open. The branch stops after a green Palier A.
