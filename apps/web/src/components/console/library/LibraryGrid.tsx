@@ -96,10 +96,12 @@ export function LibraryGrid({ nav, focused, installed, job, percent }: LibraryGr
   const gap = GRID_GAP_U * unit;
   const tileW = width > 0 ? (width - gap * (columns - 1)) / columns : 0;
   const tileH = tileW * 1.5;
-  const rowH = tileH + gap + GRID_TITLE_U * unit;
+  // Fixed row height: the title is absolute, so the focus never reflows a row.
+  const rowGap = gap + GRID_TITLE_U * unit;
+  const rowH = tileH + rowGap;
   const row = Math.floor(nav.index / columns);
   const rows = Math.ceil(nav.games.length / columns);
-  const content = rows * rowH - gap;
+  const content = rows * rowH - rowGap;
   const centred = (height - tileH) / 2 - row * rowH;
   const max = Math.max(0, (height - tileH) / 2);
   const min = Math.min(0, height - content);
@@ -127,7 +129,7 @@ export function LibraryGrid({ nav, focused, installed, job, percent }: LibraryGr
         style={{ transform: `translate3d(0, ${gridY.toFixed(2)}px, 0)` }}
       >
         <div style={{ height: `${firstRow * rowH}px` }} aria-hidden="true" />
-        <div className="flex flex-col" style={{ gap: `${gap}px` }}>
+        <div className="flex flex-col" style={{ gap: `${rowGap}px` }}>
           {Array.from({ length: lastRow - firstRow + 1 }, (_, offset) => {
             const rowIndex = firstRow + offset;
             const start = rowIndex * columns;
