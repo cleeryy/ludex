@@ -123,3 +123,25 @@ actually does, and the choice that was applied.
   overlay reports the rAF cadence.
 - `docs/console/assets/m3/library-rest-1080.png` — the global library at rest,
   `?perf=1`.
+
+## M4 (library grid + game page) — in progress
+
+- **M4.0 done.** WebKitGTK 2.52.6 under Xvfb, 1920×1080, `?perf=1`:
+
+  | Surface | fps | p50 | p95 | running |
+  |---|---|---|---|---|
+  | console library, rest | 54.0 | 16.0 | 38.9 | 0 |
+  | console library, 2 s held Down | 48.5 | 16.0 | 19.1 | 0 |
+  | game page, rest | 61.0 | 16.0 | 17.0 | 0 |
+  | home, rest | 59.7 | 16.0 | 18.0 | 0 |
+
+  Captures and `webkitgtk-1080.json` in `docs/console/assets/m4/`. The CI host has
+  no GPU: this is the software reference, not a hardware verdict.
+- **M4.1 prototype.** `components/console/library/LibraryGrid.tsx`: the Stage
+  Tile reused, 7 columns at ≥1600 px and 5 below, one vertical track moved by
+  `translate3d`, frame scroll reset + double-rAF re-measure, focused row ±2
+  rendered, LB/RB page the grid, nav switches to grid steps on the library.
+  Open: the second row's alignment/title placement after the first row, the X/Y
+  and Options sheets, and the explicit focus restore from a sheet.
+- **M4.2/M4.3/M4.4 not done**: the game-page redesign, the FLIP entrance and
+  the `14-console-library-game` gates are not implemented; no PR is open.

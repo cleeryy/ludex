@@ -2306,3 +2306,23 @@ a,
   border-radius: var(--bp-radius-cover);
   pointer-events: none;
 }
+
+/* --------------------------- console library (M4) -------------------------- */
+
+.bp-library-grid-frame {
+  position: relative;
+  /* Inside the same 5 % band as everything else; the extra 16u is the ring and
+     scale allowance the clip must keep. */
+  padding: calc(var(--bp-u) * 16) calc(var(--bp-safe-x) + var(--bp-u) * 16)
+    calc(var(--bp-u) * 52);
+  overflow: hidden;
+}
+
+.bp-library-grid-track {
+  transition: transform var(--dur-3) var(--ease-out);
+  will-change: transform;
+}
+
+[data-motion="calm"] .bp-library-grid-track {
+  transition-duration: var(--dur-1);
+}

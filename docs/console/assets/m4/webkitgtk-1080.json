@@ -1,0 +1,46 @@
+{
+  "engine": "WebKitGTK",
+  "viewport": "1920x1080",
+  "surfaces": {
+    "library-rest": {
+      "route": "/console/library",
+      "frames": 106,
+      "fps": 54.0,
+      "p50": 16.0,
+      "p95": 38.9,
+      "max": 83,
+      "over33": 5,
+      "running": 0
+    },
+    "library-hold-down": {
+      "route": "/console/library",
+      "frames": 125,
+      "fps": 48.5,
+      "p50": 16.0,
+      "p95": 19.1,
+      "max": 473,
+      "over33": 5,
+      "running": 0
+    },
+    "game-rest": {
+      "route": "/console/game/1",
+      "frames": 121,
+      "fps": 61.0,
+      "p50": 16.0,
+      "p95": 17.0,
+      "max": 37,
+      "over33": 1,
+      "running": 0
+    },
+    "home-rest": {
+      "route": "/console",
+      "frames": 119,
+      "fps": 59.7,
+      "p50": 16.0,
+      "p95": 18.0,
+      "max": 55,
+      "over33": 3,
+      "running": 0
+    }
+  }
+}

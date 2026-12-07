@@ -76,6 +76,7 @@ import {
 import { CompactLayout } from "@/components/big-picture/layout-compact";
 import { GridLayout } from "@/components/big-picture/layout-grid";
 import { StageLayout } from "@/components/console/stage/Stage";
+import { LibraryGrid, libraryColumns } from "@/components/console/library/LibraryGrid";
 import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
 import {
   clampIndex,
@@ -275,7 +276,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // M1.1: the Console reads the app-wide motion budget, never the OS query.
   const motionPref = useMotionPreference();
   const reduceMotion = motionPref.reduce;
-  const columns = gridColumns(useViewportWidth());
+  const viewportWidth = useViewportWidth();
+  const columns = gridColumns(viewportWidth);
+  // The console library is a 7/5-column portrait grid (M4.1); the nav must use
+  // the same column count and grid steps while the library surface is up.
+  const libraryColumnCount = libraryColumns(viewportWidth);
+  const navLayout = surface === "library" ? ("grid" as const) : layout;
+  const navColumns = surface === "library" ? libraryColumnCount : columns;
 
   // #220: one motion hub for the whole screen. Every transition announces
   // itself here before the state change, so the next press can cut the old
@@ -473,8 +480,8 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
 
   const nav = useBigPictureNavigation({
     shelves,
-    layout,
-    columns,
+    layout: navLayout,
+    columns: navColumns,
     data: games,
     reduceMotion,
     instant: instantMotion,
@@ -1458,6 +1465,12 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         return;
       }
       case "shelf":
+        // On the library the shoulders page the grid by whole rows (M4.1);
+        // everywhere else they switch shelves.
+        if (surface === "library") {
+          nav.actions.page(command.delta);
+          return;
+        }
         if (command.delta < 0) nav.actions.prevShelf();
         else nav.actions.nextShelf();
         return;
@@ -2013,6 +2026,17 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     </div>
   ) : (
     (() => {
+      if (surface === "library") {
+        return (
+          <LibraryGrid
+            nav={nav}
+            focused={viewProps.focused}
+            installed={installed}
+            job={job}
+            percent={percent}
+          />
+        );
+      }
       const View = LAYOUT_VIEWS[layout];
       return <View {...viewProps} />;
     })()
