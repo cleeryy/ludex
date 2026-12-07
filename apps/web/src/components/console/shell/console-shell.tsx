@@ -240,6 +240,11 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const [entranceDone, setEntranceDone] = useState(false);
   const [layoutTouched, setLayoutTouched] = useState(false);
   const [artworkAccent, setArtworkAccent] = useState<string | null>(null);
+  // Library view state (M4.1): the grid's Y sort and X filter live here so the
+  // nav keeps one ordered list; hidden tiles are a device-local hide.
+  const [librarySort, setLibrarySort] = useState<"title" | "lastPlayed" | "added" | "size">("title");
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "installed" | "bookmarks">("all");
+  const [hiddenGames, setHiddenGames] = useState<ReadonlySet<number>>(() => new Set());
   // #196/#267: the shell level follows the route. Local state keeps the push
   // and pop animations honest while the URL stays the source of truth.
   const [level, setLevelState] = useState<ShellLevel>(() => levelForSurface(surface));
@@ -463,20 +468,36 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   }, []);
 
   const shelves = useMemo<BigPictureShelf[]>(() => {
-    const recent = games
-      .filter((game) => game.lastPlayedAt)
-      .sort((a, b) => Date.parse(b.lastPlayedAt ?? "") - Date.parse(a.lastPlayedAt ?? ""));
-    const installedGames = games
-      .filter((game) => installed.has(game.id))
-      .sort((a, b) => Date.parse(b.lastPlayedAt ?? "") - Date.parse(a.lastPlayedAt ?? ""));
-    const bookmarked = games.filter((game) => game.bookmarked);
+    const sortGames = (list: GameSummary[]) => {
+      const copy = [...list];
+      switch (librarySort) {
+        case "title":
+          return copy.sort((a, b) => (a.sortTitle ?? a.title).localeCompare(b.sortTitle ?? b.title));
+        case "lastPlayed":
+          return copy.sort((a, b) => Date.parse(b.lastPlayedAt ?? "") - Date.parse(a.lastPlayedAt ?? ""));
+        case "added":
+          // Ids grow with indexing; the newest added game has the highest id.
+          return copy.sort((a, b) => b.id - a.id);
+        case "size":
+          return copy.sort((a, b) => b.totalSize - a.totalSize);
+      }
+    };
+    const visible = games.filter((game) => {
+      if (hiddenGames.has(game.id)) return false;
+      if (libraryFilter === "installed") return installed.has(game.id);
+      if (libraryFilter === "bookmarks") return game.bookmarked;
+      return true;
+    });
+    const recent = sortGames(visible.filter((game) => game.lastPlayedAt));
+    const installedGames = sortGames(visible.filter((game) => installed.has(game.id)));
+    const bookmarked = sortGames(visible.filter((game) => game.bookmarked));
     return [
       { id: "recent", label: t("Recently played"), games: recent },
       { id: "installed", label: t("Installed"), games: installedGames },
       { id: "bookmarks", label: t("Bookmarks"), games: bookmarked },
-      { id: "all", label: t("All games"), games },
+      { id: "all", label: t("All games"), games: sortGames(visible) },
     ].filter((shelf) => shelf.games.length > 0);
-  }, [games, installed]);
+  }, [games, installed, librarySort, libraryFilter, hiddenGames]);
 
   const nav = useBigPictureNavigation({
     shelves,
@@ -2034,6 +2055,33 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
             installed={installed}
             job={job}
             percent={percent}
+            sort={librarySort}
+            onSort={setLibrarySort}
+            filter={libraryFilter}
+            onFilter={setLibraryFilter}
+            primaryLabel={
+              installedGame
+                ? t("Play")
+                : installAction.intent === "open-downloads" || installAction.intent === "resume-install"
+                  ? t("Downloads")
+                  : isNative()
+                    ? t("Install")
+                    : t("Download")
+            }
+            onPrimary={confirm}
+            onOpenGame={() => {
+              if (selected) navigate(consolePathFor("game", { gameId: selected.id }));
+            }}
+            onOpenCollections={() => openOverlay("collections")}
+            hidden={hiddenGames}
+            onToggleHidden={(gameId) =>
+              setHiddenGames((current) => {
+                const next = new Set(current);
+                if (next.has(gameId)) next.delete(gameId);
+                else next.add(gameId);
+                return next;
+              })
+            }
           />
         );
       }
