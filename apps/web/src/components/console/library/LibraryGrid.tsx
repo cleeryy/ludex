@@ -106,6 +106,21 @@ export function LibraryGrid({
     });
   };
 
+  // The frame is clipped, not a scroller, but DOM focus still scrolls it
+  // programmatically (the same trap as the Stage rail). Reset after every
+  // commit and once on the next frame.
+  useLayoutEffect(() => {
+    const element = frameRef.current;
+    if (!element) return;
+    const reset = () => {
+      if (element.scrollLeft !== 0) element.scrollLeft = 0;
+      if (element.scrollTop !== 0) element.scrollTop = 0;
+    };
+    reset();
+    const raf = window.requestAnimationFrame(reset);
+    return () => window.cancelAnimationFrame(raf);
+  });
+
   useLayoutEffect(() => {
     measure();
     if (typeof ResizeObserver === "undefined") {
@@ -277,10 +292,9 @@ export function LibraryGrid({
     },
   });
 
-  // X/Y/Options are keyboard X/Y/C here: the controller map (lib/gamepad*,
-  // off-limits) binds X to the system menu and Y to downloads, so the sheets
-  // cannot take those pad buttons without a new action. Documented in
-  // BUILD-NOTES.
+  // Keyboard X/Y/C open filter/sort/options. The pad's X/Y route here through
+  // `libraryPadIntent` (M4-A-R), which maps the menu/downloads actions to the
+  // filter/sort sheets on this surface only; `lib/gamepad*` is untouched.
   useEffect(() => {
     if (sheet) return;
     const onKey = (event: KeyboardEvent) => {
@@ -312,6 +326,12 @@ export function LibraryGrid({
       ref={frameRef}
       className="bp-library-grid-frame min-h-0 flex-1 overflow-hidden"
       data-bp-library-grid="true"
+      // Any programmatic scroll (focus, scrollIntoView) would offset the track;
+      // the frame is a clip, never a scroller.
+      onScroll={(event) => {
+        event.currentTarget.scrollLeft = 0;
+        event.currentTarget.scrollTop = 0;
+      }}
     >
       <div
         ref={trackRef}

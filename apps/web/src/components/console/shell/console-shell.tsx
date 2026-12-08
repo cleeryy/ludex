@@ -252,6 +252,10 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const [librarySheet, setLibrarySheet] = useState<null | "filter" | "sort" | "options">(null);
   // M4.2: the tile the game page FLIPs from. A deep link leaves it null.
   const [gameOrigin, setGameOrigin] = useState<FlipOrigin | null>(null);
+  // B.3: the shelf and index the game page was opened from, restored on return.
+  const gameReturn = useRef<{ shelfId: string; index: number } | null>(null);
+  /** True once the game surface has actually mounted for the pending slot. */
+  const gameReturnVisited = useRef(false);
   // #196/#267: the shell level follows the route. Local state keeps the push
   // and pop animations honest while the URL stays the source of truth.
   const [level, setLevelState] = useState<ShellLevel>(() => levelForSurface(surface));
@@ -576,6 +580,36 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     gameRouteApplied.current = gameId;
     if (target) nav.selectGame(target.shelf, target.index);
   }, [surface, gameId, games.length, shelves, nav]);
+
+  // B.3: B from the game page restores the exact tile. The game route moved the
+  // nav onto the "all" shelf; put the origin shelf and index back. The first
+  // library render after the route change can still have empty shelves while
+  // the query settles, so the slot is kept until the shelf exists — and
+  // dropped when the player goes anywhere else.
+  useEffect(() => {
+    if (surface === "game") {
+      if (gameReturn.current) gameReturnVisited.current = true;
+      return;
+    }
+    const saved = gameReturn.current;
+    if (!saved) {
+      gameReturnVisited.current = false;
+      return;
+    }
+    if (surface !== "home" && surface !== "library") {
+      gameReturn.current = null;
+      gameReturnVisited.current = false;
+      return;
+    }
+    // The slot is set in the same frame as `navigate`; without this guard the
+    // effect consumes it before the game surface ever mounts.
+    if (!gameReturnVisited.current) return;
+    const shelfIndex = nav.shelves.findIndex((shelf) => shelf.id === saved.shelfId);
+    if (shelfIndex === -1) return;
+    gameReturn.current = null;
+    gameReturnVisited.current = false;
+    nav.selectGame(shelfIndex, saved.index);
+  }, [surface, nav]);
 
   // #268: Cabinet resolves the app's rendered tokens through the room, then
   // through the TV-safe pass, so every pair the console paints clears 7:1.
@@ -967,10 +1001,17 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
    * before React re-renders, so the launch plate starts exactly on the cover the
    * player is looking at. `null` when the game is not the selected card (a
    * recent-game launch with no card on screen) — the plate then fades in.
+   *
+   * The console stage and the library grid both render the shared Tile, which
+   * carries `data-bp-stage-tile`; the desktop card (`data-bp-card`) is the
+   * fallback. Reading the tile is what makes the M4.2 FLIP real instead of a
+   * page fade.
    */
   const coverRectOfSelected = (gameId: number): PlateRect | null => {
     if (selected?.id !== gameId) return null;
-    const card = document.querySelector<HTMLElement>('[data-bp-card="true"][aria-current="true"]');
+    const card =
+      document.querySelector<HTMLElement>('[data-bp-stage-tile][data-focused="true"]') ??
+      document.querySelector<HTMLElement>('[data-bp-card="true"][aria-current="true"]');
     const cover = card?.querySelector<HTMLElement>(".cover") ?? card;
     if (!cover) return null;
     const box = cover.getBoundingClientRect();
@@ -978,9 +1019,16 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     return { left: box.left, top: box.top, width: box.width, height: box.height };
   };
 
-  /** Opens the game page with the pressed tile as the FLIP origin (M4.2). */
+  /**
+   * Opens the game page with the pressed tile as the FLIP origin (M4.2). The
+   * game route resolves the game on the "all" shelf (findGameShelf prefers it),
+   * which shifts the index whenever another shelf holds the same games in
+   * another order — so the origin shelf is remembered and restored on the way
+   * back (B.3).
+   */
   const openGamePage = (gameId: number) => {
     setGameOrigin(coverRectOfSelected(gameId));
+    gameReturn.current = { shelfId: nav.shelf?.id ?? "all", index: nav.index };
     navigate(consolePathFor("game", { gameId }));
   };
 

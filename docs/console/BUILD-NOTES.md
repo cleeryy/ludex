@@ -124,7 +124,7 @@ actually does, and the choice that was applied.
 - `docs/console/assets/m3/library-rest-1080.png` — the global library at rest,
   `?perf=1`.
 
-## M4 (library grid + game page) — in progress
+## M4 (library grid + game page) — done (A, A-R, B, C)
 
 - **M4.0 done.** WebKitGTK 2.52.6 under Xvfb, 1920×1080, `?perf=1`:
 
@@ -153,6 +153,100 @@ actually does, and the choice that was applied.
     X Filter / Y Sort (pad labels added per family). Keyboard X/Y/C still opens
     the same sheets. Genre filtering stays excluded (no genre picker in the
     console); the filter sheet has All / Installed / Bookmarks.
-- **M4.2/M4.3/M4.4 not done**: the game-page redesign (Palier B), the
-  `14-console-library-game` gates and the baselines/PR (Palier C) are not
-  implemented; no PR is open. The branch stops after a green Palier A.
+- **M4.2 done (Palier B).** Game page (`components/console/surfaces/
+  console-game-surface.tsx` + `components/console/game/game-surface-plan.ts`):
+  full-bleed hero with a 56u two-line title, one meta line, the install state
+  as a pill, one primary pill (Install + size / Play / Update — the M3.3
+  logic), two round secondaries at 48u (Controller, Details), then two tabs
+  below the fold (Overview · Your data). Removed: the Back button, the
+  duplicated Version/Size/Genres rows, the printed install folder and the
+  "Manage" label. The entrance is a real FLIP: the shell captures the pressed
+  tile's rect (`coverRectOfSelected`) into `gameOrigin`, `flipFromRect` turns
+  it into a translate/scale start frame, and the surface settles on the
+  `gameDetail` spring; a deep link with no tile gets the plain fade. B (pad or
+  Escape) leaves the page and the shell restores the origin surface, tile index
+  included; the origin clears as soon as the surface is no longer `game`.
+  Details is the pad-Y sheet on the game page (`controller.ts` grew a `game`
+  hint context: play / details / exit) and its rows are Your data, Controller
+  (with the active profile), Open folder when installed, Close.
+  - **The FLIP is real from the grid.** `coverRectOfSelected` (the #229 launch
+    helper) only looked at the desktop card, so a game opened from the library
+    fell back to the page fade while the gate still saw running animations.
+    It now prefers `[data-bp-stage-tile][data-focused="true"]` — the shared
+    console Tile — and `14` asserts a transform/scale keyframe, not just a
+    running animation.
+  - **B restores the origin shelf.** Opening the game page sets the nav to the
+    game's slot on the "all" shelf (`findGameShelf` prefers it). The harness
+    also ingests a second game whose title sorts before the seeded ones, so
+    coming back to `/console/library` shifted the ring by one. `openGamePage`
+    now records the origin shelf id and index in `gameReturn`, and returning to
+    home/library re-selects that exact slot (B.3). Two traps: the effect runs
+    once in the frame between setting the slot and the route commit (still
+    `surface === "library"`), so it only restores after the game surface has
+    actually mounted; and the first library render after the return can still
+    have empty shelves while the query settles, so the slot is kept until the
+    origin shelf exists.
+  - **Round secondary fix.** `.bp-root .bp-button` is a labelled pill: 24u
+    inline padding plus the object radius. Applied to a 48u circle it collapsed
+    the grid content box to 0 px (empty circles) and squared the radius. The
+    circle now carries `.bp-round`, which zeroes the padding, sets a 9999px
+    radius and gives the glyph 24u. Caught in the M4.3 Chromium capture, not
+    by a unit test; `game-*.png` baselines were approved after the fix.
+- **M4.3 done (Palier C).** `e2e/tests/14-console-library-game.spec.ts`:
+  - (a) the focused tile and its ring stay inside the 5 % band and above the
+    legend at 1280×720 and 1920×1080 after Down ×7, LB, RB. The first run
+    failed at 720p with `y=-234` because programmatic focus scrolling moves the
+    clipped frame (`scrollTop` 517 px) exactly like the M3 Stage rail; the
+    frame now resets `scrollLeft/scrollTop` on commit, on the next frame and on
+    every `scroll` event. The focused row is +2/−2 so Down ×7 lands at index 10
+    of 12 with the band intact.
+  - (b) a Down leaves a `transform` animation running on `.bp-library-grid-
+    track`, the game page runs three `motion` animations on FLIP, and
+    `motion=off` leaves zero on both.
+  - (c) pad X opens the Filters sheet in one press and B restores the same
+    tile index; the game page arrives on its primary action (one press).
+  - (d) B from the game page restores the exact tile index (7 in the run), and
+    from a sheet the ring comes back on the same tile.
+  - `watchConsole().assertClean()` guards every test.
+  - **Seeded shelf.** `scripts/e2e.sh` seeds one bookmarked archive, which is
+    exactly one tile and makes every Down a no-op. The M4 spec seeds 14
+    deterministic archives into `LUDEX_E2E_GAMES_DIR` through the shared
+    `shelf-fixtures.ts` (the same writer the #270 perf probe uses), runs the
+    real `/api/library/scan`, waits for the API to return them and bookmarks
+    them so they land on the library's default shelf. Gate (a) asserts the
+    ring moved to index ≥5, so a one-game shelf fails the gate instead of
+    passing it vacuously.
+- **Baselines.** `e2e/console-screenshots.mjs` gains `library` and `game` views
+  and gates them alongside stage/wall; the update run produced 21 captures
+  (…, 2160) with 0 overscan violations. Only the library and game PNGs are
+  re-approved in this PR; every other view's baseline was restored with
+  `git checkout`, so unrelated surfaces keep their old approval. The
+  regenerated `manifest.json` records the M4 run's measurement counts for all
+  views; the PNGs it describes for the five pre-M4 surfaces are still the old
+  approvals (the manifest carries no hash), so their counts and their pixels
+  come from different runs until the next full re-approval. Caught here
+  because the update run rebuilt every view, not just the two new ones. Reference
+  captures: `docs/console/assets/m4/library-grid-1080.png` and
+  `game-page-1080.png` (Chromium, 1920×1080, `?perf=1`).
+- **Deviations, all deliberate:**
+  1. **Pad X/Y on the library.** The console consumes the `menu` action (pad X)
+     as Filter and `downloads` (pad Y) as Sort on the library grid only;
+     `libraryPadIntent` is the pure rule, unit-tested. Pad Y on the game page
+     opens Details (the brief's Y = Détails). Every other scope keeps the
+     global action meaning and `lib/gamepad*` is untouched.
+  2. **Home → library ≤ 3 is unattainable.** The fixed menu order (M3) is home,
+     settings, notifications, library, … Forced Settings ≤ 3 requires Settings
+     second; home → library is then five presses. The brief asks for both, so
+     the test documents the fact and does not assert the impossible budget. All
+     other budgets (library → filter ≤ 2, arrival → primary ≤ 1) are asserted.
+  3. **No genre filter.** The console has no genre picker; the filter sheet is
+     All / Installed / Bookmarks, as in Palier A.
+  4. **The second round secondary is Details, not Settings.** B.1 lists
+     manette / réglages / état d'installation; M5 forbids settings work and
+     B.2 makes Y the Details sheet on this page, so Details is the second
+     circle and the installation state is the pill next to the primary. A
+     Settings circle would either leave the page or open a sheet that does not
+     exist yet. Revisit in M5.
+  5. **No new navigation abstraction.** The sheet state, the game origin and
+     the FLIP origin all live in the existing shell state; no route or
+     navigation module was added.

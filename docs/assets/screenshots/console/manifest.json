@@ -1,7 +1,7 @@
 {
   "generator": "e2e/console-screenshots.mjs",
-  "commit": "3d89f61",
-  "generatedAt": "2026-12-02T15:52:33.041Z",
+  "commit": "90f1e66",
+  "generatedAt": "2026-12-08T15:59:27.278Z",
   "overscan": 0.05,
   "notes": [
     "Captured from the web build compiled with VITE_USE_MOCKS=true (demo adapter, no server).",
@@ -18,7 +18,7 @@
       "file": "docs/assets/screenshots/console/stage-720.png",
       "overscanFile": "docs/assets/screenshots/console/stage-720-overscan.png",
       "safeArea": "64x36",
-      "measured": 9,
+      "measured": 8,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -33,7 +33,7 @@
       "file": "docs/assets/screenshots/console/wall-720.png",
       "overscanFile": "docs/assets/screenshots/console/wall-720-overscan.png",
       "safeArea": "64x36",
-      "measured": 10,
+      "measured": 8,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -48,7 +48,7 @@
       "file": "docs/assets/screenshots/console/list-720.png",
       "overscanFile": "docs/assets/screenshots/console/list-720-overscan.png",
       "safeArea": "64x36",
-      "measured": 12,
+      "measured": 10,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -63,7 +63,7 @@
       "file": "docs/assets/screenshots/console/settings-720.png",
       "overscanFile": "docs/assets/screenshots/console/settings-720-overscan.png",
       "safeArea": "64x36",
-      "measured": 14,
+      "measured": 15,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -78,7 +78,37 @@
       "file": "docs/assets/screenshots/console/power-720.png",
       "overscanFile": "docs/assets/screenshots/console/power-720-overscan.png",
       "safeArea": "64x36",
-      "measured": 13,
+      "measured": 14,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "library",
+      "label": "Library grid",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/library-720.png",
+      "overscanFile": "docs/assets/screenshots/console/library-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 8,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "game",
+      "label": "Game page",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/game-720.png",
+      "overscanFile": "docs/assets/screenshots/console/game-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 11,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -93,7 +123,7 @@
       "file": "docs/assets/screenshots/console/stage-1080.png",
       "overscanFile": "docs/assets/screenshots/console/stage-1080-overscan.png",
       "safeArea": "96x54",
-      "measured": 9,
+      "measured": 8,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -108,7 +138,7 @@
       "file": "docs/assets/screenshots/console/wall-1080.png",
       "overscanFile": "docs/assets/screenshots/console/wall-1080-overscan.png",
       "safeArea": "96x54",
-      "measured": 18,
+      "measured": 16,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -123,7 +153,7 @@
       "file": "docs/assets/screenshots/console/list-1080.png",
       "overscanFile": "docs/assets/screenshots/console/list-1080-overscan.png",
       "safeArea": "96x54",
-      "measured": 13,
+      "measured": 11,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -138,7 +168,7 @@
       "file": "docs/assets/screenshots/console/settings-1080.png",
       "overscanFile": "docs/assets/screenshots/console/settings-1080-overscan.png",
       "safeArea": "96x54",
-      "measured": 13,
+      "measured": 14,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -153,7 +183,37 @@
       "file": "docs/assets/screenshots/console/power-1080.png",
       "overscanFile": "docs/assets/screenshots/console/power-1080-overscan.png",
       "safeArea": "96x54",
-      "measured": 13,
+      "measured": 14,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "library",
+      "label": "Library grid",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/library-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/library-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 10,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "game",
+      "label": "Game page",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/game-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/game-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 11,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -168,7 +228,7 @@
       "file": "docs/assets/screenshots/console/stage-2160.png",
       "overscanFile": "docs/assets/screenshots/console/stage-2160-overscan.png",
       "safeArea": "192x108",
-      "measured": 9,
+      "measured": 8,
       "violations": [],
       "overscan": {
         "width": 3456,
@@ -183,7 +243,7 @@
       "file": "docs/assets/screenshots/console/wall-2160.png",
       "overscanFile": "docs/assets/screenshots/console/wall-2160-overscan.png",
       "safeArea": "192x108",
-      "measured": 19,
+      "measured": 17,
       "violations": [],
       "overscan": {
         "width": 3456,
@@ -198,7 +258,7 @@
       "file": "docs/assets/screenshots/console/list-2160.png",
       "overscanFile": "docs/assets/screenshots/console/list-2160-overscan.png",
       "safeArea": "192x108",
-      "measured": 13,
+      "measured": 11,
       "violations": [],
       "overscan": {
         "width": 3456,
@@ -213,7 +273,7 @@
       "file": "docs/assets/screenshots/console/settings-2160.png",
       "overscanFile": "docs/assets/screenshots/console/settings-2160-overscan.png",
       "safeArea": "192x108",
-      "measured": 14,
+      "measured": 15,
       "violations": [],
       "overscan": {
         "width": 3456,
@@ -228,7 +288,37 @@
       "file": "docs/assets/screenshots/console/power-2160.png",
       "overscanFile": "docs/assets/screenshots/console/power-2160-overscan.png",
       "safeArea": "192x108",
-      "measured": 13,
+      "measured": 14,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "library",
+      "label": "Library grid",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/library-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/library-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 10,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "game",
+      "label": "Game page",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/game-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/game-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 11,
       "violations": [],
       "overscan": {
         "width": 3456,

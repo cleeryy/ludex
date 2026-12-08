@@ -369,13 +369,13 @@ export function ConsoleGameSurface({
                     onClick={item.onClick}
                     aria-label={item.label}
                     className={cn(
-                      "bp-button grid size-[calc(var(--bp-u)*48)] place-items-center rounded-full border transition-colors",
+                      "bp-button bp-round grid place-items-center border transition-colors",
                       selected
                         ? "border-signal bg-surface-2/70 text-ink"
                         : "border-sheen/25 bg-stage/30 text-stage-ink-2",
                     )}
                   >
-                    <Glyph name={item.glyph} className="size-[calc(var(--bp-u)*24)]" aria-hidden="true" />
+                    <Glyph name={item.glyph} aria-hidden="true" />
                   </button>
                 );
               })}
