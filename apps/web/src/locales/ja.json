@@ -2543,7 +2543,6 @@
   "Post deleted": "投稿が削除されました",
   "Post-install warm starts. They never block the first launch.": "インストール後のウォームアップ。初回起動を妨げることはありません。",
   "Poster": "ポスター",
-  "Poster artwork is synced from the library server.": "ポスター画像はライブラリサーバーから同期されます。",
   "Posts appear on the News page for every account on this server.": "投稿は、このサーバー上のすべてのアカウントのニュース ページに表示されます。",
   "Power": "電源",
   "Power-user mode": "パワーユーザーモード",
@@ -4000,7 +3999,6 @@
   "Uses": "Uses",
   "Uses the configured archive storage; requires the S3 backend.": "構成されたアーカイブ ストレージを使用します。 S3 バックエンドが必要です。",
   "Using a colour from this cover.": "このジャケットの色を使っています。",
-  "Using the generated Ludex archive plate.": "生成された Ludex アーカイブ プレートを使用します。",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "まずはVPN。ダイレクト モードは高度です。Sunshine ポートをインターネットに公開し、このウィザードを閉じると削除されます。",
   "VPN or mesh (recommended)": "VPN またはメッシュ (推奨)",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "ルームは背景、角、密度、サウンド、触覚をまとめて設定します。",
   "Back to the room's own wall, corners, density, sound and haptics.": "そのルーム本来の背景、角、密度、サウンド、触覚に戻します。",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "フルはすべてのトランジションを残します。控えめは短いフェードだけを残し、移動・スプリング・段階表示を省きます。オフは即座に反映します。",
-  "Your system asks for less motion.": "システムはアニメーションを控えるよう要求しています。"
+  "Your system asks for less motion.": "システムはアニメーションを控えるよう要求しています。",
+  "Your data": "あなたのデータ"
 }

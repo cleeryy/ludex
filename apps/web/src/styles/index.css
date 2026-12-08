@@ -2306,3 +2306,38 @@ a,
   border-radius: var(--bp-radius-cover);
   pointer-events: none;
 }
+
+/* --------------------------- console library (M4) -------------------------- */
+
+.bp-library-grid-frame {
+  position: relative;
+  /* Inside the same 5 % band as everything else; the extra 16u is the ring and
+     scale allowance the clip must keep. */
+  padding: calc(var(--bp-u) * 16) calc(var(--bp-safe-x) + var(--bp-u) * 16)
+    calc(var(--bp-u) * 52);
+  overflow: hidden;
+}
+
+.bp-library-grid-track {
+  transition: transform var(--dur-3) var(--ease-out);
+  will-change: transform;
+}
+
+[data-motion="calm"] .bp-library-grid-track {
+  transition-duration: var(--dur-1);
+}
+
+/* The round secondary (game page, M4.2). `.bp-button` is a labelled pill:
+   24u inline padding and the object radius would collapse a circle into a
+   square with an invisible glyph, so the circle opts out of both. */
+.bp-root .bp-button.bp-round {
+  width: calc(var(--bp-u) * 48);
+  height: calc(var(--bp-u) * 48);
+  padding: 0;
+  border-radius: 9999px;
+}
+
+.bp-root .bp-button.bp-round svg {
+  width: calc(var(--bp-u) * 24);
+  height: calc(var(--bp-u) * 24);
+}

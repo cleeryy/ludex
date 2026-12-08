@@ -30,6 +30,9 @@ export interface TileProps {
   /** Boot cascade: the first eight tiles rise in, 22 ms apart (M3.5). */
   entrance?: boolean;
   delay?: number;
+  /** Grid mode: a computed size that fits the safe width (M4.1). */
+  width?: number;
+  height?: number;
 }
 
 function TileBase({
@@ -44,6 +47,8 @@ function TileBase({
   cardRef,
   entrance = false,
   delay = 0,
+  width,
+  height,
 }: TileProps) {
   const ring = selected && focused;
   return (
@@ -55,7 +60,10 @@ function TileBase({
       data-bp-stage-tile="true"
       data-entrance={entrance ? "true" : undefined}
       data-focused={ring ? "true" : undefined}
-      style={entrance ? { animationDelay: `${delay}ms` } : undefined}
+      style={{
+        ...(entrance ? { animationDelay: `${delay}ms` } : {}),
+        ...(width ? { width: `${width}px`, height: `${height ?? width * 1.5}px` } : {}),
+      }}
       aria-current={selected ? "true" : undefined}
       aria-label={game.title}
       onClick={() => onSelect(position)}

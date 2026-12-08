@@ -35,6 +35,16 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- Console library and game page (M4): the library is a grid of the same Stage
+  tile on one vertical `translate3d` track, with sort, filter and per-tile
+  options sheets reachable by keyboard (X/Y/C) or by pad (X filter, Y sort on
+  the library only); the game page opens with a FLIP from the pressed tile,
+  keeps one primary pill derived from install state, two round secondaries
+  (controller, details) and two tabs below the fold (Overview, Your data) — no
+  Back button, because B is the back and restores the exact tile and index.
+  Details is the pad-Y sheet on the game page. Screenshot baselines for the
+  library and the game page join the gated console views.
+
 - Diagnostics: `?perf=1` (or `LUDEX_PERF=1` for the desktop build) mounts a
   global runtime overlay: route, rAF fps and frame p95, running animations next
   to the raw `getAnimations()` count, reduced-motion, the Console motion

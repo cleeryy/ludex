@@ -7,6 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { installFakePad } from "../pad";
 import { consoleUrl } from "./console-helpers";
 import { signInAsAdmin } from "./helpers";
+import { seedShelf } from "./shelf-fixtures";
 
 /**
  * Console TV performance probe (#270 §3).
@@ -48,8 +49,6 @@ import { signInAsAdmin } from "./helpers";
  * names the cause instead of hiding it.
  */
 
-/** Above the scanner's 1 MiB minimum so every seeded archive indexes. */
-const PAYLOAD_BYTES = 1_200_000;
 const SEED_COUNT = Number(process.env.LUDEX_E2E_PERF_GAMES ?? "48");
 /** FHD by default; `LUDEX_E2E_PERF_WIDTH/HEIGHT=3840x2160` measures the TV budget. */
 const VIEWPORT = {
@@ -67,101 +66,6 @@ const HIDE_WALL = process.env.LUDEX_E2E_PERF_HIDE_WALL === "1";
 
 const gamesDir = process.env.LUDEX_E2E_GAMES_DIR;
 const enabled = process.env.LUDEX_E2E_PERF === "1";
-
-/* ------------------------------- fixtures -------------------------------- */
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let index = 0; index < 256; index += 1) {
-    let value = index;
-    for (let bit = 0; bit < 8; bit += 1) {
-      value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-    }
-    table[index] = value >>> 0;
-  }
-  return table;
-})();
-
-function crc32(data: Buffer): number {
-  let crc = 0xffffffff;
-  for (const byte of data) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-interface ZipEntry {
-  name: string;
-  data: Buffer;
-}
-
-/**
- * A STORED zip, written by hand: `scripts/e2e.sh` uses Python's zipfile, and
- * the perf spec must not add a zip dependency to the E2E package. STORED keeps
- * the archive above the scanner size floor even though the payload is zeros.
- */
-function storedZip(entries: ZipEntry[]): Buffer {
-  const locals: Buffer[] = [];
-  const centrals: Buffer[] = [];
-  let offset = 0;
-  for (const entry of entries) {
-    const name = Buffer.from(entry.name, "utf8");
-    const checksum = crc32(entry.data);
-    const local = Buffer.alloc(30 + name.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6); // UTF-8 names
-    local.writeUInt16LE(0, 8); // stored
-    local.writeUInt16LE(0, 10);
-    local.writeUInt16LE(0x21, 12); // 1980-01-01
-    local.writeUInt32LE(checksum, 14);
-    local.writeUInt32LE(entry.data.length, 18);
-    local.writeUInt32LE(entry.data.length, 22);
-    local.writeUInt16LE(name.length, 26);
-    local.writeUInt16LE(0, 28);
-    name.copy(local, 30);
-    locals.push(local, entry.data);
-
-    const central = Buffer.alloc(46 + name.length);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0x0800, 8);
-    central.writeUInt16LE(0, 10);
-    central.writeUInt16LE(0, 12);
-    central.writeUInt16LE(0x21, 14);
-    central.writeUInt32LE(checksum, 16);
-    central.writeUInt32LE(entry.data.length, 20);
-    central.writeUInt32LE(entry.data.length, 24);
-    central.writeUInt16LE(name.length, 28);
-    central.writeUInt16LE(0, 30); // extra
-    central.writeUInt16LE(0, 32); // comment
-    central.writeUInt16LE(0, 34); // disk
-    central.writeUInt16LE(0, 36); // internal attrs
-    central.writeUInt32LE(0, 38); // external attrs
-    central.writeUInt32LE(offset, 42);
-    name.copy(central, 46);
-    centrals.push(central);
-
-    offset += local.length + entry.data.length;
-  }
-
-  const directory = Buffer.concat(centrals);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(directory.length, 12);
-  end.writeUInt32LE(offset, 16);
-
-  return Buffer.concat([...locals, directory, end]);
-}
-
-function seedArchive(file: string, marker: string): void {
-  const zip = storedZip([
-    { name: "readme.txt", data: Buffer.from(marker, "utf8") },
-    { name: "payload.bin", data: Buffer.alloc(PAYLOAD_BYTES, 0x30) },
-  ]);
-  writeFileSync(file, zip);
-}
 
 /* -------------------------------- probes --------------------------------- */
 
@@ -353,31 +257,13 @@ test.describe("console performance", () => {
 
     // Seed a shelf the rail can actually scroll. The scan is the same path a
     // real library takes; nothing is injected through a test-only API.
-    const directory = gamesDir!;
-    mkdirSync(directory, { recursive: true });
-    for (let index = 1; index <= SEED_COUNT; index += 1) {
-      const file = path.join(directory, `Console Perf ${String(index).padStart(2, "0")}.zip`);
-      seedArchive(file, `ludex-console-perf-${index}`);
-    }
-    const scan = await request.post("/api/library/scan", {
-      headers: { Authorization: `Bearer ${token}` },
-      data: {},
+    await seedShelf(request, {
+      directory: gamesDir!,
+      token,
+      prefix: "Console Perf",
+      count: SEED_COUNT,
+      marker: "ludex-console-perf",
     });
-    expect(scan.ok()).toBe(true);
-
-    await expect
-      .poll(
-        async () => {
-          const response = await request.get(`/api/games?q=Console%20Perf&limit=1`, {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!response.ok()) return -1;
-          const payload = (await response.json()) as { total?: number };
-          return payload.total ?? 0;
-        },
-        { timeout: 120_000, message: "seeded console shelf was not indexed" },
-      )
-      .toBeGreaterThanOrEqual(SEED_COUNT);
 
     await signInAsAdmin(page);
     await page.addInitScript(perfProbeScript);

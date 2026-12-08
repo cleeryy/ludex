@@ -76,6 +76,9 @@ import {
 import { CompactLayout } from "@/components/big-picture/layout-compact";
 import { GridLayout } from "@/components/big-picture/layout-grid";
 import { StageLayout } from "@/components/console/stage/Stage";
+import { LibraryGrid, libraryColumns } from "@/components/console/library/LibraryGrid";
+import { libraryPadIntent } from "@/components/console/library/library-pad";
+import type { FlipOrigin } from "@/components/console/game/game-surface-plan";
 import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
 import {
   clampIndex,
@@ -239,6 +242,20 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const [entranceDone, setEntranceDone] = useState(false);
   const [layoutTouched, setLayoutTouched] = useState(false);
   const [artworkAccent, setArtworkAccent] = useState<string | null>(null);
+  // Library view state (M4.1): the grid's Y sort and X filter live here so the
+  // nav keeps one ordered list; hidden tiles are a device-local hide.
+  const [librarySort, setLibrarySort] = useState<"title" | "lastPlayed" | "added" | "size">("title");
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "installed" | "bookmarks">("all");
+  const [hiddenGames, setHiddenGames] = useState<ReadonlySet<number>>(() => new Set());
+  // The library's X/Y/Options sheets; the shell owns the state so pad X/Y can
+  // open them (M4-A-R), and the grid's own scope closes them on B.
+  const [librarySheet, setLibrarySheet] = useState<null | "filter" | "sort" | "options">(null);
+  // M4.2: the tile the game page FLIPs from. A deep link leaves it null.
+  const [gameOrigin, setGameOrigin] = useState<FlipOrigin | null>(null);
+  // B.3: the shelf and index the game page was opened from, restored on return.
+  const gameReturn = useRef<{ shelfId: string; index: number } | null>(null);
+  /** True once the game surface has actually mounted for the pending slot. */
+  const gameReturnVisited = useRef(false);
   // #196/#267: the shell level follows the route. Local state keeps the push
   // and pop animations honest while the URL stays the source of truth.
   const [level, setLevelState] = useState<ShellLevel>(() => levelForSurface(surface));
@@ -275,7 +292,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // M1.1: the Console reads the app-wide motion budget, never the OS query.
   const motionPref = useMotionPreference();
   const reduceMotion = motionPref.reduce;
-  const columns = gridColumns(useViewportWidth());
+  const viewportWidth = useViewportWidth();
+  const columns = gridColumns(viewportWidth);
+  // The console library is a 7/5-column portrait grid (M4.1); the nav must use
+  // the same column count and grid steps while the library surface is up.
+  const libraryColumnCount = libraryColumns(viewportWidth);
+  const navLayout = surface === "library" ? ("grid" as const) : layout;
+  const navColumns = surface === "library" ? libraryColumnCount : columns;
 
   // #220: one motion hub for the whole screen. Every transition announces
   // itself here before the state change, so the next press can cut the old
@@ -391,6 +414,14 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
 
   // #267: the route owns the shell level and the route-backed overlays. A
   // browser Back, a language remount and a cold deep link all arrive here.
+  useEffect(() => {
+    if (surface !== "library" && librarySheet) setLibrarySheet(null);
+  }, [surface, librarySheet]);
+
+  useEffect(() => {
+    if (surface !== "game") setGameOrigin(null);
+  }, [surface]);
+
   const routeLevel = useMemo(() => levelForSurface(surface), [surface]);
   useEffect(() => {
     setLevelState((current) => (sameLevel(current, routeLevel) ? current : routeLevel));
@@ -456,25 +487,41 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   }, []);
 
   const shelves = useMemo<BigPictureShelf[]>(() => {
-    const recent = games
-      .filter((game) => game.lastPlayedAt)
-      .sort((a, b) => Date.parse(b.lastPlayedAt ?? "") - Date.parse(a.lastPlayedAt ?? ""));
-    const installedGames = games
-      .filter((game) => installed.has(game.id))
-      .sort((a, b) => Date.parse(b.lastPlayedAt ?? "") - Date.parse(a.lastPlayedAt ?? ""));
-    const bookmarked = games.filter((game) => game.bookmarked);
+    const sortGames = (list: GameSummary[]) => {
+      const copy = [...list];
+      switch (librarySort) {
+        case "title":
+          return copy.sort((a, b) => (a.sortTitle ?? a.title).localeCompare(b.sortTitle ?? b.title));
+        case "lastPlayed":
+          return copy.sort((a, b) => Date.parse(b.lastPlayedAt ?? "") - Date.parse(a.lastPlayedAt ?? ""));
+        case "added":
+          // Ids grow with indexing; the newest added game has the highest id.
+          return copy.sort((a, b) => b.id - a.id);
+        case "size":
+          return copy.sort((a, b) => b.totalSize - a.totalSize);
+      }
+    };
+    const visible = games.filter((game) => {
+      if (hiddenGames.has(game.id)) return false;
+      if (libraryFilter === "installed") return installed.has(game.id);
+      if (libraryFilter === "bookmarks") return game.bookmarked;
+      return true;
+    });
+    const recent = sortGames(visible.filter((game) => game.lastPlayedAt));
+    const installedGames = sortGames(visible.filter((game) => installed.has(game.id)));
+    const bookmarked = sortGames(visible.filter((game) => game.bookmarked));
     return [
       { id: "recent", label: t("Recently played"), games: recent },
       { id: "installed", label: t("Installed"), games: installedGames },
       { id: "bookmarks", label: t("Bookmarks"), games: bookmarked },
-      { id: "all", label: t("All games"), games },
+      { id: "all", label: t("All games"), games: sortGames(visible) },
     ].filter((shelf) => shelf.games.length > 0);
-  }, [games, installed]);
+  }, [games, installed, librarySort, libraryFilter, hiddenGames]);
 
   const nav = useBigPictureNavigation({
     shelves,
-    layout,
-    columns,
+    layout: navLayout,
+    columns: navColumns,
     data: games,
     reduceMotion,
     instant: instantMotion,
@@ -533,6 +580,36 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     gameRouteApplied.current = gameId;
     if (target) nav.selectGame(target.shelf, target.index);
   }, [surface, gameId, games.length, shelves, nav]);
+
+  // B.3: B from the game page restores the exact tile. The game route moved the
+  // nav onto the "all" shelf; put the origin shelf and index back. The first
+  // library render after the route change can still have empty shelves while
+  // the query settles, so the slot is kept until the shelf exists — and
+  // dropped when the player goes anywhere else.
+  useEffect(() => {
+    if (surface === "game") {
+      if (gameReturn.current) gameReturnVisited.current = true;
+      return;
+    }
+    const saved = gameReturn.current;
+    if (!saved) {
+      gameReturnVisited.current = false;
+      return;
+    }
+    if (surface !== "home" && surface !== "library") {
+      gameReturn.current = null;
+      gameReturnVisited.current = false;
+      return;
+    }
+    // The slot is set in the same frame as `navigate`; without this guard the
+    // effect consumes it before the game surface ever mounts.
+    if (!gameReturnVisited.current) return;
+    const shelfIndex = nav.shelves.findIndex((shelf) => shelf.id === saved.shelfId);
+    if (shelfIndex === -1) return;
+    gameReturn.current = null;
+    gameReturnVisited.current = false;
+    nav.selectGame(shelfIndex, saved.index);
+  }, [surface, nav]);
 
   // #268: Cabinet resolves the app's rendered tokens through the room, then
   // through the TV-safe pass, so every pair the console paints clears 7:1.
@@ -924,15 +1001,35 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
    * before React re-renders, so the launch plate starts exactly on the cover the
    * player is looking at. `null` when the game is not the selected card (a
    * recent-game launch with no card on screen) — the plate then fades in.
+   *
+   * The console stage and the library grid both render the shared Tile, which
+   * carries `data-bp-stage-tile`; the desktop card (`data-bp-card`) is the
+   * fallback. Reading the tile is what makes the M4.2 FLIP real instead of a
+   * page fade.
    */
   const coverRectOfSelected = (gameId: number): PlateRect | null => {
     if (selected?.id !== gameId) return null;
-    const card = document.querySelector<HTMLElement>('[data-bp-card="true"][aria-current="true"]');
+    const card =
+      document.querySelector<HTMLElement>('[data-bp-stage-tile][data-focused="true"]') ??
+      document.querySelector<HTMLElement>('[data-bp-card="true"][aria-current="true"]');
     const cover = card?.querySelector<HTMLElement>(".cover") ?? card;
     if (!cover) return null;
     const box = cover.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return null;
     return { left: box.left, top: box.top, width: box.width, height: box.height };
+  };
+
+  /**
+   * Opens the game page with the pressed tile as the FLIP origin (M4.2). The
+   * game route resolves the game on the "all" shelf (findGameShelf prefers it),
+   * which shifts the index whenever another shelf holds the same games in
+   * another order — so the origin shelf is remembered and restored on the way
+   * back (B.3).
+   */
+  const openGamePage = (gameId: number) => {
+    setGameOrigin(coverRectOfSelected(gameId));
+    gameReturn.current = { shelfId: nav.shelf?.id ?? "all", index: nav.index };
+    navigate(consolePathFor("game", { gameId }));
   };
 
   const startGame = async (game: GameSummary, executable?: string | null) => {
@@ -1458,6 +1555,12 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         return;
       }
       case "shelf":
+        // On the library the shoulders page the grid by whole rows (M4.1);
+        // everywhere else they switch shelves.
+        if (surface === "library") {
+          nav.actions.page(command.delta);
+          return;
+        }
         if (command.delta < 0) nav.actions.prevShelf();
         else nav.actions.nextShelf();
         return;
@@ -1519,6 +1622,17 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // Gamepad: the same commands as the keyboard, resolved from the active pad
   // action and the physical input that produced it (#138).
   const handleGamepad = (action: GamepadAction, source: ActionSource | null) => {
+    const libraryIntent = libraryPadIntent(action, {
+      surface,
+      zone,
+      level,
+      overlay: Boolean(overlay),
+    });
+    if (libraryIntent && !librarySheet) {
+      emit("openGroup");
+      setLibrarySheet(libraryIntent);
+      return;
+    }
     // #229: the launch plate owns the pad while it is up. B closes it once the
     // launch has given up (the native call has no abort); everything else is
     // swallowed so a reflex A cannot start a second launch.
@@ -1979,7 +2093,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     job,
     percent,
     primary,
-    onOpenGame: (gameId) => navigate(consolePathFor("game", { gameId })),
+    onOpenGame: (gameId) => openGamePage(gameId),
     onOpenMenu: () => openOverlay("menu"),
     onOpenCollections: () => openOverlay("collections"),
   };
@@ -2013,6 +2127,46 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     </div>
   ) : (
     (() => {
+      if (surface === "library") {
+        return (
+          <LibraryGrid
+            nav={nav}
+            focused={viewProps.focused}
+            installed={installed}
+            job={job}
+            percent={percent}
+            sort={librarySort}
+            onSort={setLibrarySort}
+            filter={libraryFilter}
+            onFilter={setLibraryFilter}
+            primaryLabel={
+              installedGame
+                ? t("Play")
+                : installAction.intent === "open-downloads" || installAction.intent === "resume-install"
+                  ? t("Downloads")
+                  : isNative()
+                    ? t("Install")
+                    : t("Download")
+            }
+            onPrimary={confirm}
+            onOpenGame={() => {
+              if (selected) openGamePage(selected.id);
+            }}
+            onOpenCollections={() => openOverlay("collections")}
+            hidden={hiddenGames}
+            sheet={librarySheet}
+            onSheetChange={setLibrarySheet}
+            onToggleHidden={(gameId) =>
+              setHiddenGames((current) => {
+                const next = new Set(current);
+                if (next.has(gameId)) next.delete(gameId);
+                else next.add(gameId);
+                return next;
+              })
+            }
+          />
+        );
+      }
       const View = LAYOUT_VIEWS[layout];
       return <View {...viewProps} />;
     })()
@@ -2022,11 +2176,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     ? "exit"
     : overlay
       ? hintContextFor(overlay)
-      : level.kind === "app"
-        ? level.id
-        : zone === "actions"
-          ? "actions"
-          : "library";
+      : surface === "game"
+        ? "game"
+        : level.kind === "app"
+          ? level.id
+          : zone === "actions"
+            ? "actions"
+            : "library";
 
   const gameSurfaceTarget =
     surface === "game"
@@ -2190,6 +2346,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
                   profile={activeProfile}
                   padFamilyName={padFamilyLabel(padFamilyName)}
                   online={online}
+                  originRect={gameOrigin}
                 />
               </motion.div>
             )}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -6,16 +7,23 @@ import { formatBytes, formatMinutes, formatYear, stateLabel } from "@/lib/format
 import { t } from "@/lib/i18n";
 import { qk } from "@/lib/query-keys";
 import type { ControllerProfile, GameDetail, GameSummary, InstalledGame } from "@/lib/types";
-import { ArtPlate, GameCover } from "@/components/art/cover";
 import { StageArt } from "@/components/art/stage-art";
 import { Glyph } from "@/components/big-picture/glyphs";
 import { useInputScope } from "@/components/console/input/input-provider";
 import { revealFocus } from "@/components/console/input/focus-scroll";
 import { wrapIndex } from "@/components/big-picture/system-zones";
+import { OverlayRow } from "@/components/console/ui/Sheet";
+import { useMotionPreference } from "@/lib/use-motion-preference";
+import {
+  GAME_TABS,
+  flipFromRect,
+  type FlipOrigin,
+  type GameTab,
+} from "@/components/console/game/game-surface-plan";
 
-export type ConsoleGameTab = "overview" | "saves" | "artwork" | "controller";
+export type ConsoleGameTab = GameTab;
 
-const TABS: readonly ConsoleGameTab[] = ["overview", "saves", "artwork", "controller"];
+const TABS: readonly ConsoleGameTab[] = GAME_TABS;
 
 /** The one control wearing the ring right now (set by the render below). */
 const FOCUS_MARK = '[data-focused="true"]';
@@ -24,12 +32,8 @@ function tabLabel(tab: ConsoleGameTab): string {
   switch (tab) {
     case "overview":
       return t("Overview");
-    case "saves":
-      return t("Saves");
-    case "artwork":
-      return t("Artwork");
-    case "controller":
-      return t("Controller");
+    case "data":
+      return t("Your data");
   }
 }
 
@@ -58,6 +62,7 @@ export function ConsoleGameSurface({
   profile,
   padFamilyName,
   online = true,
+  originRect = null,
 }: {
   game: GameSummary;
   detail: GameDetail | undefined;
@@ -71,10 +76,15 @@ export function ConsoleGameSurface({
   profile: ControllerProfile;
   padFamilyName: string;
   online?: boolean;
+  /** The tile the page FLIPs from; null for a deep link. */
+  originRect?: FlipOrigin | null;
 }) {
   const [tab, setTab] = useState<ConsoleGameTab>("overview");
   const [focusArea, setFocusArea] = useState<"actions" | "tabs">("actions");
   const [actionIndex, setActionIndex] = useState(0);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailsIndex, setDetailsIndex] = useState(0);
+  const motionPref = useMotionPreference();
 
   /**
    * The page is taller than a 720p viewport, and the ring only ever visits two
@@ -100,24 +110,71 @@ export function ConsoleGameSurface({
   const savesQuery = useQuery({
     queryKey: qk.saves.forGame(game.id),
     queryFn: () => api.listSaves(game.id),
-    enabled: tab === "saves" && online,
+    enabled: tab === "data" && online,
     staleTime: 30_000,
     retry: 0,
   });
 
   const offlineBlocked = !online && !installed && primaryGlyph !== "downloads";
-  const secondaryActions: { id: string; label: string; onClick: () => void }[] = [
-    ...(installed && onOpenFolder
-      ? [{ id: "folder", label: t("Open folder"), onClick: onOpenFolder }]
-      : []),
-    { id: "controller", label: t("Controller"), onClick: onOpenProfiles },
-    { id: "back", label: t("Back"), onClick: onBack },
+  // M4.2: round secondaries (controller, details) — no Back button, B is the
+  // back. The folder lives in the details sheet, not on the hero.
+  const secondaryActions: { id: string; label: string; glyph: "pad" | "bundle"; onClick: () => void }[] = [
+    { id: "controller", label: t("Controller"), glyph: "pad", onClick: onOpenProfiles },
+    { id: "details", label: t("Details"), glyph: "bundle", onClick: () => setDetailsOpen(true) },
   ];
   const totalActions = 1 + secondaryActions.length;
+  const detailRows: { id: string; label: string; detail?: string; onClick: () => void }[] = [
+    {
+      id: "data",
+      label: t("Your data"),
+      onClick: () => {
+        setTab("data");
+        setFocusArea("tabs");
+      },
+    },
+    {
+      id: "controller",
+      label: t("Controller"),
+      detail: `${padFamilyName} · ${profile.name}`,
+      onClick: onOpenProfiles,
+    },
+    ...(installed?.installPath && onOpenFolder
+      ? [{ id: "folder", label: t("Open folder"), onClick: onOpenFolder }]
+      : []),
+    { id: "close", label: t("Close"), onClick: () => undefined },
+  ];
+  const activateDetail = (index: number) => {
+    const row = detailRows[index];
+    if (!row) return;
+    row.onClick();
+    setDetailsOpen(false);
+  };
 
   useInputScope({
     id: "console-game-surface",
     onAction: (action) => {
+      if (detailsOpen) {
+        if (action === "back" || action === "menu") {
+          setDetailsOpen(false);
+          return;
+        }
+        if (action === "confirm") {
+          activateDetail(detailsIndex);
+          return;
+        }
+        if (action === "down" || action === "right") {
+          setDetailsIndex((current) => Math.min(detailRows.length - 1, current + 1));
+        } else if (action === "up" || action === "left") {
+          setDetailsIndex((current) => Math.max(0, current - 1));
+        }
+        return;
+      }
+      // Pad Y (the `downloads` action) opens the details sheet here (M4.2).
+      if (action === "downloads") {
+        setDetailsOpen(true);
+        setDetailsIndex(0);
+        return;
+      }
       if (action === "back") {
         onBack();
         return;
@@ -153,12 +210,39 @@ export function ConsoleGameSurface({
         if (focusArea === "actions") {
           if (actionIndex === 0) onPrimary();
           else secondaryActions[actionIndex - 1]?.onClick();
-        } else if (tab === "controller") {
-          onOpenProfiles();
         }
       }
     },
     onKey: (event) => {
+      if (detailsOpen) {
+        if (event.key === "Escape" || event.key === "Backspace") {
+          event.preventDefault();
+          setDetailsOpen(false);
+          return true;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          activateDetail(detailsIndex);
+          return true;
+        }
+        if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+          event.preventDefault();
+          setDetailsIndex((current) => Math.min(detailRows.length - 1, current + 1));
+          return true;
+        }
+        if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+          event.preventDefault();
+          setDetailsIndex((current) => Math.max(0, current - 1));
+          return true;
+        }
+        return false;
+      }
+      if (event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        setDetailsOpen(true);
+        setDetailsIndex(0);
+        return true;
+      }
       if (event.key === "Escape" || event.key === "Backspace") {
         event.preventDefault();
         onBack();
@@ -191,8 +275,6 @@ export function ConsoleGameSurface({
         if (focusArea === "actions") {
           if (actionIndex === 0) onPrimary();
           else secondaryActions[actionIndex - 1]?.onClick();
-        } else if (tab === "controller") {
-          onOpenProfiles();
         }
         return true;
       }
@@ -202,9 +284,8 @@ export function ConsoleGameSurface({
 
   const year = formatYear(game.releaseDate);
   const playtime = formatMinutes(game.minutesPlayed);
-  const version = detail?.versions[0];
+  // One meta line; the install state is the pill below, never a duplicate word.
   const fact = [
-    installed ? t("Installed") : stateLabel(game.state),
     year,
     game.genres[0] ?? null,
     installed && playtime ? `${playtime} ${t("played")}` : null,
@@ -212,12 +293,32 @@ export function ConsoleGameSurface({
     .filter(Boolean)
     .join(" · ");
 
+  const flip = originRect
+    ? flipFromRect(originRect, {
+        width: typeof window === "undefined" ? 1920 : window.innerWidth,
+        height: typeof window === "undefined" ? 1080 : window.innerHeight,
+      })
+    : null;
+
   return (
-    <section
+    <motion.section
       ref={pageRef}
       className="bp-game relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
       aria-label={game.title}
       data-console-game={game.id}
+      initial={
+        motionPref.none
+          ? false
+          : flip
+            ? { x: flip.x, y: flip.y, scale: flip.scale, opacity: 0.55 }
+            : false
+      }
+      animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+      transition={
+        motionPref.reduce
+          ? { duration: 0.12 }
+          : { type: "spring", visualDuration: 0.4, bounce: 0.1 }
+      }
     >
       <header className="bp-game-hero">
         <div className="absolute inset-0">
@@ -266,18 +367,26 @@ export function ConsoleGameSurface({
                       setActionIndex(idx + 1);
                     }}
                     onClick={item.onClick}
+                    aria-label={item.label}
                     className={cn(
-                      "bp-button inline-flex items-center gap-2 rounded-[var(--bp-radius-object)] border px-6 text-bp-body font-medium transition-colors",
+                      "bp-button bp-round grid place-items-center border transition-colors",
                       selected
                         ? "border-signal bg-surface-2/70 text-ink"
                         : "border-sheen/25 bg-stage/30 text-stage-ink-2",
                     )}
                   >
-                    <span>{item.label}</span>
+                    <Glyph name={item.glyph} aria-hidden="true" />
                   </button>
                 );
               })}
             </div>
+            <span className="ms-1 inline-flex items-center gap-2 rounded-full border border-sheen/25 bg-stage/30 px-4 py-2 text-bp-meta text-stage-ink-2">
+              <span
+                className={cn("size-[calc(var(--bp-u)*8)] rounded-full", installed ? "bg-ok" : "bg-stage-ink-2")}
+                aria-hidden="true"
+              />
+              {installed ? t("Installed") : stateLabel(game.state)}
+            </span>
             {offlineBlocked && (
               <p className="mt-3 text-bp-meta text-warn">
                 {t("Offline · Connect to the server to install.")}
@@ -315,32 +424,11 @@ export function ConsoleGameSurface({
               <p className="text-bp-body leading-relaxed text-ink-2">
                 {detail?.description || t("No description available.")}
               </p>
-              {installed?.installPath && (
-                <p className="text-bp-meta text-ink-3">
-                  {t("Install folder")}: <span className="num text-ink-2">{installed.installPath}</span>
-                </p>
-              )}
             </div>
-            <dl className="grid w-full max-w-[calc(var(--bp-u)*760)] grid-cols-2 gap-x-10 gap-y-1 justify-self-start self-start">
-              {[
-                { label: t("Version"), value: version?.version ?? "—" },
-                { label: t("Size"), value: formatBytes(version?.size ?? game.totalSize) },
-                { label: t("Genres"), value: game.genres.join(", ") || "—" },
-                { label: t("Players"), value: String(game.maxPlayers ?? 1) },
-              ].map((row) => (
-                <div
-                  key={row.label}
-                  className="flex flex-col gap-1 border-b border-line pb-2"
-                >
-                  <dt className="text-bp-meta text-ink-3">{row.label}</dt>
-                  <dd className="num text-bp-body leading-snug text-ink-2">{row.value}</dd>
-                </div>
-              ))}
-            </dl>
           </div>
         )}
 
-        {tab === "saves" && (
+        {tab === "data" && (
           <div className="max-w-[70ch] pb-10">
             {!online ? (
               <p className="text-bp-body text-ink-2">
@@ -366,56 +454,38 @@ export function ConsoleGameSurface({
           </div>
         )}
 
-        {tab === "artwork" && (
-          <div className="flex flex-col gap-8 pb-10">
-            <div className="flex flex-wrap items-center gap-6">
-              <div className="w-[calc(var(--bp-u)*150)] shrink-0">
-                <GameCover title={game.title} coverUrl={game.coverUrl} showType={false} />
-              </div>
-              <div className="flex min-w-0 flex-col gap-2">
-                <p className="text-bp-title font-semibold text-ink">{game.title}</p>
-                <p className="text-bp-meta text-ink-2">
-                  {game.coverUrl
-                    ? t("Poster artwork is synced from the library server.")
-                    : t("Using the generated Ludex archive plate.")}
-                </p>
-              </div>
-            </div>
-            {(detail?.screenshots?.length ?? 0) > 0 && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                {detail!.screenshots
-                  .filter((shot) => !shot.startsWith("demo://"))
-                  .slice(0, 4)
-                  .map((shot, idx) => (
-                    <div
-                      key={`${shot}-${idx}`}
-                      className="aspect-video overflow-hidden rounded-[var(--bp-radius-object)] border border-line bg-bg-deep"
-                    >
-                      <ArtPlate title={game.title} artUrl={shot} className="h-full w-full" />
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === "controller" && (
-          <div className="flex flex-wrap items-center justify-between gap-6 pb-10">
-            <div>
-              <p className="text-bp-title font-semibold text-ink">{profile.name}</p>
-              <p className="mt-1 text-bp-meta text-ink-2">{padFamilyName}</p>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenProfiles}
-              className="bp-button inline-flex items-center gap-2 rounded-[var(--bp-radius-object)] border border-line-2 bg-surface-2 px-5 text-bp-body font-medium text-ink"
-            >
-              <Glyph name="pad" className="size-[calc(var(--bp-u)*24)]" />
-              <span>{t("Controller profile")}</span>
-            </button>
-          </div>
-        )}
       </div>
-    </section>
+      {detailsOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-scrim/70 px-[var(--bp-safe-x)] py-4 sm:items-center"
+          role="presentation"
+          onClick={() => setDetailsOpen(false)}
+        >
+          <section
+            className="bp-sheet flex max-h-[70dvh] w-full max-w-[520px] flex-col"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="shrink-0 border-b border-line px-5 py-3">
+              <h2 className="text-bp-title font-semibold text-ink">{t("Details")}</h2>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto p-2" data-bp-scroll-body="true">
+              <ul className="flex flex-col gap-0.5">
+                {detailRows.map((row, index) => (
+                  <li key={row.id}>
+                    <OverlayRow
+                      active={index === detailsIndex}
+                      onChoose={() => activateDetail(index)}
+                      onHighlight={() => setDetailsIndex(index)}
+                      label={row.label}
+                      detail={row.detail}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+        </div>
+      )}
+    </motion.section>
   );
 }

@@ -68,6 +68,9 @@ const VIEWS = [
   { id: "list", label: "List", layout: "compact", route: "/console" },
   { id: "settings", label: "Settings · Appearance", layout: "shelf", route: "/console/settings/appearance" },
   { id: "power", label: "Power", layout: "shelf", route: "/console/power" },
+  // M4: the library grid and the game page are part of the approved set.
+  { id: "library", label: "Library grid", layout: "shelf", route: "/console/library" },
+  { id: "game", label: "Game page", layout: "shelf", route: "/console/game/1" },
 ];
 
 /**
@@ -76,7 +79,7 @@ const VIEWS = [
  * version in the Settings footer) and stay capture-only, approved by a human
  * through #265. A gate that fails on every version bump stops being read.
  */
-const GATED_VIEWS = ["stage", "wall"];
+const GATED_VIEWS = ["stage", "wall", "library", "game"];
 
 /**
  * What the gate compares, and what it forgives (#303).
@@ -476,7 +479,7 @@ try {
       await settle(page, "main, h1", 300);
       await page.evaluate(seedRoom, { room: "night", layout: view.layout });
       await page.goto(`${base}/?view=${view.id}#${view.route}`, { waitUntil: "domcontentloaded" });
-      await settle(page, "[data-bp-band-item='true'], [data-bp-settings-row='true'], h1", 900);
+      await settle(page, "[data-bp-band-item='true'], [data-bp-settings-row='true'], [data-bp-library-grid], h1", 900);
 
       const measurement = await measureSafeArea(page);
       const raw = await stableScreenshot(page);

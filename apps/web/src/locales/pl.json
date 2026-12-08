@@ -2543,7 +2543,6 @@
   "Post deleted": "Post został usunięty",
   "Post-install warm starts. They never block the first launch.": "Rozgrzewanie po instalacji. Nigdy nie blokuje pierwszego uruchomienia.",
   "Poster": "Plakat",
-  "Poster artwork is synced from the library server.": "Okładka jest synchronizowana z serwera biblioteki.",
   "Posts appear on the News page for every account on this server.": "Posty pojawiają się na stronie Wiadomości dla każdego konta na tym serwerze.",
   "Power": "Zasilanie",
   "Power-user mode": "Tryb zaawansowany",
@@ -4000,7 +3999,6 @@
   "Uses": "Uses",
   "Uses the configured archive storage; requires the S3 backend.": "Korzysta ze skonfigurowanej pamięci archiwalnej; wymaga backendu S3.",
   "Using a colour from this cover.": "Używany jest kolor z tej okładki.",
-  "Using the generated Ludex archive plate.": "Używana jest wygenerowana tabliczka archiwum Ludex.",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "Najpierw VPN. Tryb bezpośredni jest zaawansowany: udostępnia porty Sunshine dostępowi do Internetu i jest usuwany po zamknięciu tego kreatora.",
   "VPN or mesh (recommended)": "VPN lub siatka (zalecane)",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "Pokój naraz ustawia tło, narożniki, gęstość, dźwięk i wibracje.",
   "Back to the room's own wall, corners, density, sound and haptics.": "Przywraca własne tło, narożniki, gęstość, dźwięk i wibracje pokoju.",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "Pełny zachowuje wszystkie przejścia. Spokojny zostawia krótkie przenikania i usuwa przesunięcia, sprężyny i opóźnienia. Wyłączone stosuje wszystko natychmiast.",
-  "Your system asks for less motion.": "System prosi o mniej animacji."
+  "Your system asks for less motion.": "System prosi o mniej animacji.",
+  "Your data": "Twoje dane"
 }

@@ -2543,7 +2543,6 @@
   "Post deleted": "Postagem excluída",
   "Post-install warm starts. They never block the first launch.": "Aquecimentos após a instalação. Eles nunca bloqueiam a primeira inicialização.",
   "Poster": "Pôster",
-  "Poster artwork is synced from the library server.": "A arte do pôster é sincronizada do servidor da biblioteca.",
   "Posts appear on the News page for every account on this server.": "As postagens aparecem na página Notícias de todas as contas neste servidor.",
   "Power": "Energia",
   "Power-user mode": "Modo avançado",
@@ -4000,7 +3999,6 @@
   "Uses": "Uses",
   "Uses the configured archive storage; requires the S3 backend.": "Usa o armazenamento de arquivo configurado; requer o back-end S3.",
   "Using a colour from this cover.": "Usando uma cor desta capa.",
-  "Using the generated Ludex archive plate.": "Usando a placa de arquivo gerada do Ludex.",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "VPN primeiro. O modo direto é avançado: expõe as portas Sunshine à Internet e é removido quando você fecha este assistente.",
   "VPN or mesh (recommended)": "VPN ou mesh (recomendado)",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "Uma sala ajusta de uma vez o fundo, os cantos, a densidade, o som e a vibração.",
   "Back to the room's own wall, corners, density, sound and haptics.": "Volta ao fundo, aos cantos, à densidade, ao som e à vibração da própria sala.",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "Completo mantém todas as transições. Calmo mantém fades curtos e remove deslocamentos, molas e escalonamento. Desligado aplica tudo na hora.",
-  "Your system asks for less motion.": "Seu sistema pede menos animação."
+  "Your system asks for less motion.": "Seu sistema pede menos animação.",
+  "Your data": "Seus dados"
 }

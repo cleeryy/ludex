@@ -2543,7 +2543,6 @@
   "Post deleted": "Beitrag gelöscht",
   "Post-install warm starts. They never block the first launch.": "Warmstarts nach der Installation. Sie blockieren den ersten Start nie.",
   "Poster": "Poster",
-  "Poster artwork is synced from the library server.": "Das Poster-Artwork wird vom Bibliotheksserver synchronisiert.",
   "Posts appear on the News page for every account on this server.": "Beiträge werden auf der News-Seite für jedes Konto auf diesem Server angezeigt.",
   "Power": "Energie",
   "Power-user mode": "Expertenmodus",
@@ -4000,7 +3999,6 @@
   "Uses": "Uses",
   "Uses the configured archive storage; requires the S3 backend.": "Verwendet den konfigurierten Archivspeicher; erfordert das S3-Backend.",
   "Using a colour from this cover.": "Eine Farbe aus diesem Cover wird verwendet.",
-  "Using the generated Ludex archive plate.": "Die generierte Ludex-Archivplatte wird verwendet.",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "VPN zuerst. Der Direktmodus ist erweitert: Er stellt die Sunshine-Ports dem Internet zur Verfügung und wird entfernt, wenn Sie diesen Assistenten schließen.",
   "VPN or mesh (recommended)": "VPN oder Mesh (empfohlen)",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "Ein Raum setzt Wand, Ecken, Dichte, Ton und Haptik auf einmal.",
   "Back to the room's own wall, corners, density, sound and haptics.": "Zurück zu Wand, Ecken, Dichte, Ton und Haptik des Raums.",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "Voll behält alle Übergänge. Ruhig behält kurze Überblendungen und lässt Versatz, Federn und Staffelung weg. Aus setzt alles sofort.",
-  "Your system asks for less motion.": "Dein System bittet um weniger Bewegung."
+  "Your system asks for less motion.": "Dein System bittet um weniger Bewegung.",
+  "Your data": "Deine Daten"
 }
