@@ -49,7 +49,12 @@ const BUDGETS = [
   // Console overscan evidence is a full-resolution 4K crop, not a documentation
   // illustration: the point is to show the 5 % band at native resolution, and
   // the site never serves it. Everything else keeps the 300 KB screenshot cap.
+  { pattern: /^docs\/assets\/screenshots\/console\/library-.*-overscan\.png$/, limit: 1152 * 1024, label: "console library overscan" },
+  { pattern: /^docs\/assets\/screenshots\/console\/library-.*\.png$/, limit: 420 * 1024, label: "console library screenshot" },
   { pattern: /^docs\/assets\/screenshots\/console\/.*-overscan\.png$/, limit: 1024 * 1024, label: "console overscan evidence" },
+  // The M4 library grid packs seven covers into one 1080p frame; a lossless
+  // PNG lands at ~385 KB and the 4K overscan crop at ~1066 KB. Narrow
+  // exception, reviewed with the M4 baselines; every other view keeps the caps.
   { pattern: /^docs\/assets\/screenshots\//, limit: 300 * 1024, label: "screenshot" },
   { pattern: /^docs\/assets\//, limit: 400 * 1024, label: "artwork" },
 ];
