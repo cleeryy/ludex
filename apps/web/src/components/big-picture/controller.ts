@@ -66,7 +66,9 @@ export type HintInput =
   | "vertical"
   | "horizontal"
   | "prevTab"
-  | "nextTab";
+  | "nextTab"
+  | "filter"
+  | "sort";
 
 export type HintId =
   | "navigate"
@@ -77,6 +79,8 @@ export type HintId =
   | "search"
   | "downloads"
   | "menu"
+  | "filter"
+  | "sort"
   | "exit"
   | "choose"
   | "apply"
@@ -126,6 +130,8 @@ const PAD_LABELS: Record<PadFamily, Record<HintInput, string[]>> = {
     back: ["B"],
     search: ["X"],
     downloads: ["Y"],
+    filter: ["X"],
+    sort: ["Y"],
     shelf: ["LB", "RB"],
     page: ["LT", "RT"],
     menu: ["Menu", "Guide"],
@@ -140,6 +146,8 @@ const PAD_LABELS: Record<PadFamily, Record<HintInput, string[]>> = {
     back: ["Circle"],
     search: ["Square"],
     downloads: ["Triangle"],
+    filter: ["Square"],
+    sort: ["Triangle"],
     shelf: ["L1", "R1"],
     page: ["L2", "R2"],
     menu: ["Options", "PS"],
@@ -154,6 +162,8 @@ const PAD_LABELS: Record<PadFamily, Record<HintInput, string[]>> = {
     back: ["B"],
     search: ["X"],
     downloads: ["Y"],
+    filter: ["X"],
+    sort: ["Y"],
     shelf: ["L1", "R1"],
     page: ["L2", "R2"],
     menu: ["Menu", "Steam"],
@@ -168,6 +178,8 @@ const PAD_LABELS: Record<PadFamily, Record<HintInput, string[]>> = {
     back: ["B"],
     search: ["X"],
     downloads: ["Y"],
+    filter: ["X"],
+    sort: ["Y"],
     shelf: ["L1", "R1"],
     page: ["L2", "R2"],
     menu: ["Start", "Guide"],
@@ -185,6 +197,8 @@ const PAD_LABELS: Record<PadFamily, Record<HintInput, string[]>> = {
     back: ["A"],
     search: ["Y"],
     downloads: ["X"],
+    filter: ["Y"],
+    sort: ["X"],
     shelf: ["L", "R"],
     page: ["ZL", "ZR"],
     menu: ["+", "Home"],
@@ -200,6 +214,8 @@ const PAD_LABELS: Record<PadFamily, Record<HintInput, string[]>> = {
     back: ["2"],
     search: ["3"],
     downloads: ["4"],
+    filter: ["3"],
+    sort: ["4"],
     shelf: ["5", "6"],
     page: ["7", "8"],
     menu: ["9", "10"],
@@ -217,6 +233,8 @@ const KEYBOARD_LABELS: Record<HintInput, string[]> = {
   back: ["esc"],
   search: ["/"],
   downloads: ["D"],
+  filter: ["X"],
+  sort: ["Y"],
   shelf: ["[", "]"],
   page: ["PgUp", "PgDn"],
   menu: ["M"],
@@ -254,14 +272,16 @@ export function hintsFor(context: HintContext, { layout, family, connected, swap
   switch (context) {
     case "library":
       // The strip shows the first three; A is the primary action when there is
-      // one, never a second "move" hint competing with the d-pad.
+      // one, never a second "move" hint competing with the d-pad. On the
+      // library grid X filters and Y sorts (M4-A-R), so the pad's menu and
+      // downloads buttons name those verbs instead of the system menu.
       return [
         { id: "play", keys: keys("confirm") },
+        { id: "filter", keys: keys("filter") },
+        { id: "sort", keys: keys("sort") },
         { id: "shelf", keys: keys("shelf") },
-        { id: "menu", keys: keys("menu") },
         { id: "select", keys: keys("navigate") },
         { id: "search", keys: keys("search") },
-        { id: "downloads", keys: keys("downloads") },
         { id: "exit", keys: keys("back") },
       ];
     case "home":

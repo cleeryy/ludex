@@ -93,10 +93,11 @@ describe("contextual button hints", () => {
     const hints = hintsFor("library", base);
     const ids = hints.map((hint) => hint.id);
     // #268: A is the primary action, not a second movement hint.
-    expect(ids).toEqual(["play", "shelf", "menu", "select", "search", "downloads", "exit"]);
+    expect(ids).toEqual(["play", "filter", "sort", "shelf", "select", "search", "exit"]);
     expect(hints.find((hint) => hint.id === "play")?.keys).toEqual(["A"]);
     expect(hints.find((hint) => hint.id === "search")?.keys).toEqual(["X"]);
-    expect(hints.find((hint) => hint.id === "menu")?.keys).toEqual(["Menu", "Guide"]);
+    expect(hints.find((hint) => hint.id === "filter")?.keys).toEqual(["X"]);
+    expect(hints.find((hint) => hint.id === "sort")?.keys).toEqual(["Y"]);
   });
 
   it("renames the same actions on a DualSense", () => {
@@ -104,14 +105,16 @@ describe("contextual button hints", () => {
     expect(hints.find((hint) => hint.id === "play")?.keys).toEqual(["Cross"]);
     expect(hints.find((hint) => hint.id === "search")?.keys).toEqual(["Square"]);
     expect(hints.find((hint) => hint.id === "shelf")?.keys).toEqual(["L1", "R1"]);
-    expect(hints.find((hint) => hint.id === "menu")?.keys).toEqual(["Options", "PS"]);
+    expect(hints.find((hint) => hint.id === "filter")?.keys).toEqual(["Square"]);
+    expect(hints.find((hint) => hint.id === "sort")?.keys).toEqual(["Triangle"]);
   });
 
   it("falls back to keyboard labels without a pad", () => {
     const hints = hintsFor("library", { ...base, connected: false });
     expect(hints.find((hint) => hint.id === "play")?.keys).toEqual(["↵"]);
     expect(hints.find((hint) => hint.id === "search")?.keys).toEqual(["/"]);
-    expect(hints.find((hint) => hint.id === "menu")?.keys).toEqual(["M"]);
+    expect(hints.find((hint) => hint.id === "filter")?.keys).toEqual(["X"]);
+    expect(hints.find((hint) => hint.id === "sort")?.keys).toEqual(["Y"]);
     expect(hints.find((hint) => hint.id === "exit")?.keys).toEqual(["esc"]);
   });
 
@@ -432,12 +435,15 @@ describe("glyph families added by the controller manager", () => {
     expect(switchHints.find((hint) => hint.id === "play")?.keys).toEqual(["B"]);
     expect(switchHints.find((hint) => hint.id === "exit")?.keys).toEqual(["A"]);
     expect(switchHints.find((hint) => hint.id === "shelf")?.keys).toEqual(["L", "R"]);
+    expect(switchHints.find((hint) => hint.id === "filter")?.keys).toEqual(["Y"]);
+    expect(switchHints.find((hint) => hint.id === "sort")?.keys).toEqual(["X"]);
 
     const numbered = hintsFor("library", { ...base, family: "numbers" });
     expect(numbered.find((hint) => hint.id === "play")?.keys).toEqual(["1"]);
     expect(numbered.find((hint) => hint.id === "exit")?.keys).toEqual(["2"]);
     expect(numbered.find((hint) => hint.id === "search")?.keys).toEqual(["3"]);
-    expect(numbered.find((hint) => hint.id === "downloads")?.keys).toEqual(["4"]);
+    expect(numbered.find((hint) => hint.id === "filter")?.keys).toEqual(["3"]);
+    expect(numbered.find((hint) => hint.id === "sort")?.keys).toEqual(["4"]);
   });
 
   it("swaps confirm and back labels with the A/B toggle, never leaving a lie", () => {

@@ -390,6 +390,8 @@ const HINT_COPY: Record<HintId, () => string> = {
   search: () => t("search"),
   downloads: () => t("downloads"),
   menu: () => t("menu"),
+  filter: () => t("Filters"),
+  sort: () => t("Sort by"),
   exit: () => t("exit"),
   choose: () => t("choose"),
   apply: () => t("apply"),

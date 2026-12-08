@@ -77,6 +77,7 @@ import { CompactLayout } from "@/components/big-picture/layout-compact";
 import { GridLayout } from "@/components/big-picture/layout-grid";
 import { StageLayout } from "@/components/console/stage/Stage";
 import { LibraryGrid, libraryColumns } from "@/components/console/library/LibraryGrid";
+import { libraryPadIntent } from "@/components/console/library/library-pad";
 import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
 import {
   clampIndex,
@@ -245,6 +246,9 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   const [librarySort, setLibrarySort] = useState<"title" | "lastPlayed" | "added" | "size">("title");
   const [libraryFilter, setLibraryFilter] = useState<"all" | "installed" | "bookmarks">("all");
   const [hiddenGames, setHiddenGames] = useState<ReadonlySet<number>>(() => new Set());
+  // The library's X/Y/Options sheets; the shell owns the state so pad X/Y can
+  // open them (M4-A-R), and the grid's own scope closes them on B.
+  const [librarySheet, setLibrarySheet] = useState<null | "filter" | "sort" | "options">(null);
   // #196/#267: the shell level follows the route. Local state keeps the push
   // and pop animations honest while the URL stays the source of truth.
   const [level, setLevelState] = useState<ShellLevel>(() => levelForSurface(surface));
@@ -403,6 +407,10 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
 
   // #267: the route owns the shell level and the route-backed overlays. A
   // browser Back, a language remount and a cold deep link all arrive here.
+  useEffect(() => {
+    if (surface !== "library" && librarySheet) setLibrarySheet(null);
+  }, [surface, librarySheet]);
+
   const routeLevel = useMemo(() => levelForSurface(surface), [surface]);
   useEffect(() => {
     setLevelState((current) => (sameLevel(current, routeLevel) ? current : routeLevel));
@@ -1553,6 +1561,17 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // Gamepad: the same commands as the keyboard, resolved from the active pad
   // action and the physical input that produced it (#138).
   const handleGamepad = (action: GamepadAction, source: ActionSource | null) => {
+    const libraryIntent = libraryPadIntent(action, {
+      surface,
+      zone,
+      level,
+      overlay: Boolean(overlay),
+    });
+    if (libraryIntent && !librarySheet) {
+      emit("openGroup");
+      setLibrarySheet(libraryIntent);
+      return;
+    }
     // #229: the launch plate owns the pad while it is up. B closes it once the
     // launch has given up (the native call has no abort); everything else is
     // swallowed so a reflex A cannot start a second launch.
@@ -2074,6 +2093,8 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
             }}
             onOpenCollections={() => openOverlay("collections")}
             hidden={hiddenGames}
+            sheet={librarySheet}
+            onSheetChange={setLibrarySheet}
             onToggleHidden={(gameId) =>
               setHiddenGames((current) => {
                 const next = new Set(current);

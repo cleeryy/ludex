@@ -146,11 +146,13 @@ actually does, and the choice that was applied.
   (all/installed/bookmarks) drive the shell's shelves, tile Options (primary,
   Details, Collections, Hide/Show), and closing a sheet restores the ring on
   the same tile because the index never moves.
-  - **Deviation:** X/Y/Options open with the keyboard X/Y/C. The controller map
-    (`lib/gamepad*`, off-limits) binds pad X to the system menu and pad Y to
-    Downloads, so the sheets cannot take those buttons without a new controller
-    action. Genre filtering is not offered (no genre picker in the console); the
-    filter sheet has All / Installed / Bookmarks.
+  - **Pad X/Y (M4-A-R):** the console routing consumes the `menu` action (pad
+    X) as Filter and the `downloads` action (pad Y) as Sort on the library grid
+    only; every other scope keeps the global meaning. `libraryPadIntent` is the
+    pure routing rule and has unit tests. The legend for the library now names
+    X Filter / Y Sort (pad labels added per family). Keyboard X/Y/C still opens
+    the same sheets. Genre filtering stays excluded (no genre picker in the
+    console); the filter sheet has All / Installed / Bookmarks.
 - **M4.2/M4.3/M4.4 not done**: the game-page redesign (Palier B), the
   `14-console-library-game` gates and the baselines/PR (Palier C) are not
   implemented; no PR is open. The branch stops after a green Palier A.

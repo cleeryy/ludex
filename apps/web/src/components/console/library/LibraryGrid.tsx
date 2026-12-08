@@ -34,6 +34,7 @@ export function libraryRowHeight(tileWidth: number, unit: number): number {
 
 export type LibrarySort = "title" | "lastPlayed" | "added" | "size";
 export type LibraryFilter = "all" | "installed" | "bookmarks";
+export type LibrarySheet = "filter" | "sort" | "options";
 
 interface LibraryGridProps {
   nav: BigPictureNavigation;
@@ -51,6 +52,9 @@ interface LibraryGridProps {
   onOpenCollections: () => void;
   hidden: ReadonlySet<number>;
   onToggleHidden: (gameId: number) => void;
+  /** The shell owns the sheet so pad X/Y can open it (M4-A-R). */
+  sheet: LibrarySheet | null;
+  onSheetChange: (sheet: LibrarySheet | null) => void;
 }
 
 interface Frame {
@@ -75,8 +79,9 @@ export function LibraryGrid({
   onOpenCollections,
   hidden,
   onToggleHidden,
+  sheet,
+  onSheetChange,
 }: LibraryGridProps) {
-  const [sheet, setSheet] = useState<null | "filter" | "sort" | "options">(null);
   const [sheetIndex, setSheetIndex] = useState(0);
   const frameRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -188,7 +193,7 @@ export function LibraryGrid({
   })();
 
   const closeSheet = () => {
-    setSheet(null);
+    onSheetChange(null);
     setSheetIndex(0);
   };
 
@@ -284,21 +289,21 @@ export function LibraryGrid({
       const key = event.key.toLowerCase();
       if (key === "x") {
         event.preventDefault();
-        setSheet("filter");
+        onSheetChange("filter");
         setSheetIndex(0);
       } else if (key === "y") {
         event.preventDefault();
-        setSheet("sort");
+        onSheetChange("sort");
         setSheetIndex(0);
       } else if (key === "c") {
         event.preventDefault();
-        setSheet("options");
+        onSheetChange("options");
         setSheetIndex(0);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sheet]);
+  }, [sheet, onSheetChange]);
 
   const sheetTitle = sheet === "filter" ? t("Filters") : sheet === "sort" ? t("Sort by") : nav.selected?.title ?? t("View");
 
