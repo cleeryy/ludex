@@ -78,6 +78,7 @@ import { GridLayout } from "@/components/big-picture/layout-grid";
 import { StageLayout } from "@/components/console/stage/Stage";
 import { LibraryGrid, libraryColumns } from "@/components/console/library/LibraryGrid";
 import { libraryPadIntent } from "@/components/console/library/library-pad";
+import type { FlipOrigin } from "@/components/console/game/game-surface-plan";
 import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
 import {
   clampIndex,
@@ -249,6 +250,8 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   // The library's X/Y/Options sheets; the shell owns the state so pad X/Y can
   // open them (M4-A-R), and the grid's own scope closes them on B.
   const [librarySheet, setLibrarySheet] = useState<null | "filter" | "sort" | "options">(null);
+  // M4.2: the tile the game page FLIPs from. A deep link leaves it null.
+  const [gameOrigin, setGameOrigin] = useState<FlipOrigin | null>(null);
   // #196/#267: the shell level follows the route. Local state keeps the push
   // and pop animations honest while the URL stays the source of truth.
   const [level, setLevelState] = useState<ShellLevel>(() => levelForSurface(surface));
@@ -410,6 +413,10 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
   useEffect(() => {
     if (surface !== "library" && librarySheet) setLibrarySheet(null);
   }, [surface, librarySheet]);
+
+  useEffect(() => {
+    if (surface !== "game") setGameOrigin(null);
+  }, [surface]);
 
   const routeLevel = useMemo(() => levelForSurface(surface), [surface]);
   useEffect(() => {
@@ -969,6 +976,12 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     const box = cover.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return null;
     return { left: box.left, top: box.top, width: box.width, height: box.height };
+  };
+
+  /** Opens the game page with the pressed tile as the FLIP origin (M4.2). */
+  const openGamePage = (gameId: number) => {
+    setGameOrigin(coverRectOfSelected(gameId));
+    navigate(consolePathFor("game", { gameId }));
   };
 
   const startGame = async (game: GameSummary, executable?: string | null) => {
@@ -2032,7 +2045,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     job,
     percent,
     primary,
-    onOpenGame: (gameId) => navigate(consolePathFor("game", { gameId })),
+    onOpenGame: (gameId) => openGamePage(gameId),
     onOpenMenu: () => openOverlay("menu"),
     onOpenCollections: () => openOverlay("collections"),
   };
@@ -2089,7 +2102,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
             }
             onPrimary={confirm}
             onOpenGame={() => {
-              if (selected) navigate(consolePathFor("game", { gameId: selected.id }));
+              if (selected) openGamePage(selected.id);
             }}
             onOpenCollections={() => openOverlay("collections")}
             hidden={hiddenGames}
@@ -2115,11 +2128,13 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     ? "exit"
     : overlay
       ? hintContextFor(overlay)
-      : level.kind === "app"
-        ? level.id
-        : zone === "actions"
-          ? "actions"
-          : "library";
+      : surface === "game"
+        ? "game"
+        : level.kind === "app"
+          ? level.id
+          : zone === "actions"
+            ? "actions"
+            : "library";
 
   const gameSurfaceTarget =
     surface === "game"
@@ -2283,6 +2298,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
                   profile={activeProfile}
                   padFamilyName={padFamilyLabel(padFamilyName)}
                   online={online}
+                  originRect={gameOrigin}
                 />
               </motion.div>
             )}

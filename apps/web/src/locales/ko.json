@@ -2543,7 +2543,6 @@
   "Post deleted": "게시물이 삭제되었습니다.",
   "Post-install warm starts. They never block the first launch.": "설치 후 워밍업. 첫 실행을 절대 차단하지 않습니다.",
   "Poster": "포스터",
-  "Poster artwork is synced from the library server.": "포스터 이미지는 라이브러리 서버에서 동기화됩니다.",
   "Posts appear on the News page for every account on this server.": "게시물은 이 서버의 모든 계정에 대한 뉴스 페이지에 나타납니다.",
   "Power": "전원",
   "Power-user mode": "파워 유저 모드",
@@ -3999,7 +3998,6 @@
   "Uses": "Uses",
   "Uses the configured archive storage; requires the S3 backend.": "구성된 아카이브 스토리지를 사용합니다. S3 백엔드가 필요합니다.",
   "Using a colour from this cover.": "이 표지의 색을 사용합니다.",
-  "Using the generated Ludex archive plate.": "생성된 Ludex 아카이브 플레이트를 사용합니다.",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "먼저 VPN을 사용하세요. 직접 모드는 고급입니다. Sunshine 포트를 인터넷에 노출하고 이 마법사를 닫으면 제거됩니다.",
   "VPN or mesh (recommended)": "VPN 또는 메시(권장)",
@@ -4662,5 +4660,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "룸은 배경, 모서리, 밀도, 사운드, 햅틱을 한 번에 설정합니다.",
   "Back to the room's own wall, corners, density, sound and haptics.": "해당 룸의 배경, 모서리, 밀도, 사운드, 햅틱으로 되돌립니다.",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "전체는 모든 전환을 유지합니다. 차분하게는 짧은 페이드만 남기고 이동, 스프링, 순차 표시를 뺍니다. 끄다는 즉시 적용합니다.",
-  "Your system asks for less motion.": "시스템이 더 적은 애니메이션을 요청합니다."
+  "Your system asks for less motion.": "시스템이 더 적은 애니메이션을 요청합니다.",
+  "Your data": "내 데이터"
 }

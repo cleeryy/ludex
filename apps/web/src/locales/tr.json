@@ -2543,7 +2543,6 @@
   "Post deleted": "Gönderi silindi",
   "Post-install warm starts. They never block the first launch.": "Kurulum sonrası ısınmalar. İlk başlatmayı asla engellemez.",
   "Poster": "Poster",
-  "Poster artwork is synced from the library server.": "Afiş görseli kütüphane sunucusundan eşitlenir.",
   "Posts appear on the News page for every account on this server.": "Gönderiler bu sunucudaki her hesap için Haberler sayfasında görünür.",
   "Power": "Güç",
   "Power-user mode": "Uzman modu",
@@ -4000,7 +3999,6 @@
   "Uses": "Kullanım Alanları",
   "Uses the configured archive storage; requires the S3 backend.": "Yapılandırılmış arşiv depolama alanını kullanır; S3 arka ucunu gerektirir.",
   "Using a colour from this cover.": "Bu kapaktan bir renk kullanılıyor.",
-  "Using the generated Ludex archive plate.": "Oluşturulan Ludex arşiv plakası kullanılıyor.",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "İlk önce VPN. Doğrudan mod gelişmiştir: Sunshine bağlantı noktalarını internete açar ve bu sihirbazı kapattığınızda kaldırılır.",
   "VPN or mesh (recommended)": "VPN veya ağ (önerilir)",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "Bir oda arka planı, köşeleri, yoğunluğu, sesi ve titreşimi birlikte ayarlar.",
   "Back to the room's own wall, corners, density, sound and haptics.": "Odanın kendi arka planına, köşelerine, yoğunluğuna, sesine ve titreşimine döner.",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "Tam tüm geçişleri korur. Sakin kısa solmaları korur; kayma, yay ve kademeli girişi kaldırır. Kapalı her şeyi anında uygular.",
-  "Your system asks for less motion.": "Sisteminiz daha az hareket istiyor."
+  "Your system asks for less motion.": "Sisteminiz daha az hareket istiyor.",
+  "Your data": "Verileriniz"
 }

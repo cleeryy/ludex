@@ -2543,7 +2543,6 @@
   "Post deleted": "Сообщение удалено",
   "Post-install warm starts. They never block the first launch.": "Прогрев после установки. Он никогда не блокирует первый запуск.",
   "Poster": "Постер",
-  "Poster artwork is synced from the library server.": "Обложки синхронизируются с сервера библиотеки.",
   "Posts appear on the News page for every account on this server.": "Сообщения появляются на странице новостей для каждой учетной записи на этом сервере.",
   "Power": "Питание",
   "Power-user mode": "Режим опытного пользователя",
@@ -4000,7 +3999,6 @@
   "Uses": "Использование",
   "Uses the configured archive storage; requires the S3 backend.": "Использует настроенное архивное хранилище; требуется серверная часть S3.",
   "Using a colour from this cover.": "Используется цвет с этой обложки.",
-  "Using the generated Ludex archive plate.": "Используется сгенерированная архивная плашка Ludex.",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "VPN в первую очередь. Расширенный режим Direct: он открывает порты Sunshine для доступа в Интернет и удаляется при закрытии мастера.",
   "VPN or mesh (recommended)": "VPN или ячеистая сеть (рекомендуется)",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "Комната сразу задаёт фон, скругления, плотность, звук и вибрацию.",
   "Back to the room's own wall, corners, density, sound and haptics.": "Вернуть собственные фон, скругления, плотность, звук и вибрацию комнаты.",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "Полный сохраняет все переходы. Спокойно оставляет короткие затухания и убирает смещение, пружины и каскад. Выключенный применяет всё сразу.",
-  "Your system asks for less motion.": "Ваша система просит меньше анимации."
+  "Your system asks for less motion.": "Ваша система просит меньше анимации.",
+  "Your data": "Ваши данные"
 }

@@ -2543,7 +2543,6 @@
   "Post deleted": "帖子已删除",
   "Post-install warm starts. They never block the first launch.": "安装后预热。它们永远不会阻塞首次启动。",
   "Poster": "海报",
-  "Poster artwork is synced from the library server.": "海报图片从库服务器同步。",
   "Posts appear on the News page for every account on this server.": "帖子显示在该服务器上每个账号的新闻页面上。",
   "Power": "电源",
   "Power-user mode": "高级用户模式",
@@ -4000,7 +3999,6 @@
   "Uses": "Uses",
   "Uses the configured archive storage; requires the S3 backend.": "使用配置的归档存储；需要 S3 后端。",
   "Using a colour from this cover.": "使用这张封面的颜色。",
-  "Using the generated Ludex archive plate.": "使用生成的 Ludex 存档牌。",
   "VPN": "VPN",
   "VPN first. Direct mode is advanced: it exposes the Sunshine ports to the internet and is removed when you close this wizard.": "首先是VPN。直接模式是高级的：它将 Sunshine 端口公开到 Internet，并在您关闭此向导时将其删除。",
   "VPN or mesh (recommended)": "VPN 或网状网络（推荐）",
@@ -4663,5 +4661,6 @@
   "A room sets the wall, corners, density, sound and haptics at once.": "一个房间会同时设置背景、圆角、密度、声音和触感。",
   "Back to the room's own wall, corners, density, sound and haptics.": "恢复该房间自己的背景、圆角、密度、声音和触感。",
   "Full keeps every transition. Calm keeps short fades and drops travel, springs and stagger. Off lands instantly.": "完整保留所有过渡。平静只保留短暂淡入淡出，去掉位移、弹簧和错峰；离开则立即到位。",
-  "Your system asks for less motion.": "你的系统要求减少动画。"
+  "Your system asks for less motion.": "你的系统要求减少动画。",
+  "Your data": "你的数据"
 }

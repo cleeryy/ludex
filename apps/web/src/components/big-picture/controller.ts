@@ -81,6 +81,7 @@ export type HintId =
   | "menu"
   | "filter"
   | "sort"
+  | "details"
   | "exit"
   | "choose"
   | "apply"
@@ -105,6 +106,7 @@ export type HintContext =
   | "library"
   | "home"
   | "actions"
+  | "game"
   | "settings"
   | "power"
   | "menu"
@@ -295,6 +297,13 @@ export function hintsFor(context: HintContext, { layout, family, connected, swap
         { id: "navigate", keys: keys("horizontal") },
         { id: "select", keys: keys("confirm") },
         { id: "back", keys: keys("back") },
+      ];
+    case "game":
+      // The game page: one primary action, Y details, B back (M4.2).
+      return [
+        { id: "play", keys: keys("confirm") },
+        { id: "details", keys: keys("downloads") },
+        { id: "exit", keys: keys("back") },
       ];
     case "settings":
       return [
