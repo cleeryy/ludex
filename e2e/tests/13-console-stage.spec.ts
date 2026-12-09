@@ -256,7 +256,7 @@ test("motion=off has no stage animation and swaps the backdrop instantly", async
   errors.assertClean();
 });
 
-test("press budgets: last played 1, next tab 2, menu Settings 3", async ({ page, request }) => {
+test("press budgets: last played 1, next tab 2, menu Library 3, Settings 4", async ({ page, request }) => {
   const errors = watchConsole(page);
   await signInAsAdmin(page);
   // A second shelf (Bookmarks) so the tab budget is measurable.
@@ -282,9 +282,19 @@ test("press budgets: last played 1, next tab 2, menu Settings 3", async ({ page,
   const shelfAfter = await page.locator(".bp-stage-tabs [aria-selected='true']").textContent();
   expect(shelfAfter).not.toBe(shelfBefore);
 
-  // 3: Menu, one Down, A opens Settings.
+  // 3: Menu, one Down, A opens the Library (usage-frequency order, M5.1).
   await pad.tap("start");
   await page.waitForTimeout(250);
+  await pad.tap("down");
+  await pad.tap("a");
+  await expect(page).toHaveURL(/\/console\/library/);
+
+  // 4: Menu, two Downs, A opens Settings.
+  await page.goto(consoleUrl("/"));
+  await page.waitForTimeout(500);
+  await pad.tap("start");
+  await page.waitForTimeout(250);
+  await pad.tap("down");
   await pad.tap("down");
   await pad.tap("a");
   await expect(page).toHaveURL(/\/console\/settings/);

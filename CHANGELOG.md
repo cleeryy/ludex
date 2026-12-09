@@ -8,6 +8,11 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console menu (M5.1): the System menu now follows usage frequency — Home,
+  Library, Settings, Search, Downloads, Notifications, Collections,
+  Diagnostics, Power. Library is three presses from the home screen, Settings
+  four.
+
 - Console home (M3): the Stage is one rail of portrait tiles (224×336u, 24u
   gap) moved by a single `translate3d`, the focused tile is the same instance
   that scales 1.08 under the one ring, the hero derives its action from install

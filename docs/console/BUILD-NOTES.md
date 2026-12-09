@@ -92,10 +92,12 @@ actually does, and the choice that was applied.
    `console-backdrop.tsx` and `launch-plate.ts` were not physically moved out of
    `big-picture/`, and no old layout was deleted (that needs replacement
    assertions in the same commit).
-2. **Menu order.** M2.5 fixed the order (Home, Library, Search, Downloads,
-   Notifications, Collections, Settings…), which puts Settings six Downs away.
-   M3.7(c) requires ≤ 3 presses, so Settings and Notifications moved to slots 2
-   and 3. The latest gate wins; the M2.5 order is superseded.
+2. **Menu order (superseded by M5.1).** M2.5 fixed the order (Home, Library,
+   Search, Downloads, Notifications, Collections, Settings…), which puts
+   Settings six Downs away. M3.7(c) required ≤ 3 presses, so Settings and
+   Notifications moved to slots 2 and 3. M5.1 then chose usage frequency —
+   Home, Library, Settings — which restores the Library to slot 2 and budgets
+   Settings at four presses; the M3 order is obsolete.
 3. **Tabs are the non-empty shelves.** With a library that has a single shelf
    the tab strip renders nothing; a real library shows Recently played /
    Installed / Bookmarks / All games.
@@ -234,11 +236,11 @@ actually does, and the choice that was applied.
      `libraryPadIntent` is the pure rule, unit-tested. Pad Y on the game page
      opens Details (the brief's Y = Détails). Every other scope keeps the
      global action meaning and `lib/gamepad*` is untouched.
-  2. **Home → library ≤ 3 is unattainable.** The fixed menu order (M3) is home,
-     settings, notifications, library, … Forced Settings ≤ 3 requires Settings
-     second; home → library is then five presses. The brief asks for both, so
-     the test documents the fact and does not assert the impossible budget. All
-     other budgets (library → filter ≤ 2, arrival → primary ≤ 1) are asserted.
+  2. **Home → library ≤ 3 (resolved by M5.1).** Under the M3 order (home,
+     settings, notifications, library, …) the budget was unattainable and the
+     M4 test documented it instead of asserting it. M5.1 puts the Library
+     second again (home, library, settings, …), so `15-console-settings`
+     asserts home → library = 3 and home → settings = 4.
   3. **No genre filter.** The console has no genre picker; the filter sheet is
      All / Installed / Bookmarks, as in Palier A.
   4. **The second round secondary is Details, not Settings.** B.1 lists

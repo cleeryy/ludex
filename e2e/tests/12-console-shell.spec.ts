@@ -41,8 +41,8 @@ const SURFACES: Surface[] = [
   { id: "downloads", path: "/downloads", walk: "down" },
   { id: "power", path: "/power", walk: "down" },
   { id: "menu", path: "/", walk: "down", open: ["start"] },
-  // Menu order (M3-R): home, settings, notifications, library, search, downloads…
-  { id: "notifications", path: "/", walk: "down", open: ["start", "down", "down", "a"] },
+  // Menu order (M5.1): home, library, settings, search, downloads, notifications…
+  { id: "notifications", path: "/", walk: "down", open: ["start", "down", "down", "down", "down", "down", "a"] },
 ];
 
 async function seededGameId(request: APIRequestContext): Promise<number> {
@@ -182,7 +182,7 @@ test("B restores focus after a sheet push and pop", async ({ page }) => {
 
   const before = await focusedLabel(page);
   await pad.tap("start");
-  // Menu order (M3-R): home, settings, notifications, library, search, downloads.
+  // Menu order (M5.1): home, library, settings, search, downloads, notifications.
   for (let step = 0; step < 5; step += 1) await pad.tap("down");
   await pad.tap("a");
   await page.waitForTimeout(350);
