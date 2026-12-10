@@ -166,7 +166,6 @@ test("About owns the version and the server; player surfaces carry no stale copy
 }) => {
   const errors = watchConsole(page);
   await signInAsAdmin(page);
-  const pad = await installFakePad(page);
   await openSettings(page);
   await selectSection(page, "system");
 
