@@ -35,6 +35,9 @@ import { ConsoleOverlayInputScope } from "@/components/console/input/overlay-sco
 import { consolePathFor, type ConsoleSurface } from "@/components/console/routes/surface";
 import { useConsoleSession } from "@/components/console/shell/use-console-session";
 import { useConsoleSettings } from "@/components/console/shell/use-console-settings";
+import { useConsoleDisplay } from "@/components/console/shell/use-console-display";
+import { SettingsAbout } from "@/components/console/settings/SettingsAbout";
+import { DisplayPreview } from "@/components/console/settings/DisplayPreview";
 import { useConsoleAudio } from "@/components/console/shell/use-console-audio";
 import { ConsoleVolumeOsd } from "@/components/console/surfaces/console-volume";
 import { ENTRANCE_MS } from "@/components/big-picture/entrance";
@@ -87,7 +90,6 @@ import {
   type MoveDirection,
 } from "@/components/big-picture/layout";
 import { Backdrop } from "@/components/console/ui/Backdrop";
-import { RoomPreview } from "@/components/big-picture/room-preview";
 import { useConsoleRoom } from "@/components/big-picture/use-console-room";
 import {
   cabinetTokens,
@@ -682,14 +684,14 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
 
   const notificationsQuery = useQuery({
     queryKey: qk.notifications.bell(),
-    queryFn: () => api.notifications(10),
+    queryFn: () => api.notifications(20),
     enabled: online && Boolean(user),
     staleTime: 60_000,
     retry: false,
   });
   const notifications = notificationsQuery.data?.items ?? [];
   const unreadNotifications = notificationsQuery.data?.unreadCount ?? 0;
-  const visibleNotifications = notifications.slice(0, 3);
+  const visibleNotifications = notifications;
 
   // The controller profiles (#51) that drive navigation. The automatic choice
   // is what the library screen resolves (account, then per-game override); an
@@ -1787,6 +1789,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
 
   // #267: the settings app's model is a module now (shell/use-console-settings).
   const audio = useConsoleAudio();
+  const consoleDisplay = useConsoleDisplay();
   const settings = useConsoleSettings({
     section: settingsSection,
     layout,
@@ -1811,12 +1814,14 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     emit,
     pulse: (cue) => pulseRef.current(cue),
     openProfiles: () => openOverlay("profiles"),
-    openRemotePlay: () =>
-      push({
-        title: t("Remote play"),
-        description: t("Manage Sunshine and Moonlight pairing from the desktop host settings."),
-      }),
     audio,
+    hiddenCount: hiddenGames.size,
+    clearHidden: () => setHiddenGames(new Set()),
+    rescan: () => {
+      void api.startScan().catch(() => undefined);
+      push({ title: t("Library scan started") });
+    },
+    display: consoleDisplay,
   });
   const settingsRows = settings.rows;
   const activateSetting = settings.activate;
@@ -2210,7 +2215,7 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
     <div
       ref={rootRef}
       className="bp-root relative flex h-dvh flex-col overflow-hidden text-ink"
-      style={cssVarsFor(cabinet)}
+      style={{ ...cssVarsFor(cabinet), ...consoleDisplay.style }}
       {...consoleRoomAttributes(room)}
     >
       {((overlay && overlay !== "downloads") || pendingPower || launchPlate) && (
@@ -2365,21 +2370,30 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
                     section={settingsSection}
                     rows={settingsRows}
                     active={appIndex}
-                    accountName={user?.username ?? null}
-                    serverLabel={serverLabel}
-                    version={__APP_VERSION__}
-                    padLabel={
-                      gamepad.connected
-                        ? `${padFamilyLabel(padFamilyName)} · ${activeProfile.name}`
-                        : t("No controller detected.")
-                    }
                     preview={
-                      settingsSection === "appearance" ? (
-                        <RoomPreview settings={room} layout={layout} artUrl={backdropArt} />
+                      settingsSection === "display" ? (
+                        <DisplayPreview
+                          uiScale={consoleDisplay.display.uiScale}
+                          underscan={consoleDisplay.display.underscan}
+                        />
                       ) : undefined
                     }
-                    reduceMotion={reduceMotion}
-                    instant={instantMotion}
+                    about={
+                      settingsSection === "system" ? (
+                        <SettingsAbout
+                          version={__APP_VERSION__}
+                          serverLabel={serverLabel}
+                          accountName={user?.username ?? null}
+                          installDir={settings.desktop?.installDir ?? null}
+                          libraryDir={
+                            settings.desktop?.gamesDir ??
+                            settings.desktop?.downloadDir ??
+                            null
+                          }
+                          unavailable={t("Unavailable")}
+                        />
+                      ) : undefined
+                    }
                     focused={!overlay && !pendingPower && !launchPlate}
                     onSelectSection={selectSettingsSection}
                     onHighlight={setAppIndex}

@@ -73,11 +73,11 @@ describe("the kill list", () => {
   it("keeps global destinations in the system menu, not a permanent nav bar", () => {
     expect(COMMAND_ITEMS.map((item) => item.id)).toEqual([
       "home",
-      "settings",
-      "notifications",
       "library",
+      "settings",
       "search",
       "downloads",
+      "notifications",
       "collections",
       "diagnostics",
       "exit",

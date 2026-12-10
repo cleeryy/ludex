@@ -1,10 +1,21 @@
-import { formatRelative } from "@/lib/format";
-import { t } from "@/lib/i18n";
+import { formatDate } from "@/lib/format";
+import { formatRelativeTime, t } from "@/lib/i18n";
 import type { AppNotification } from "@/lib/types";
 import { Glyph } from "@/components/big-picture/glyphs";
 import { OverlayRow, OverlayShell } from "@/components/big-picture/overlays";
 
-const MAX_VISIBLE = 3;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Console time label (M5 C.2): relative while it is fresh ("2 h ago"), an
+ * absolute date once it is a week old. At ten feet nobody should have to divide
+ * "43 days ago" by seven to place an update.
+ */
+export function notificationTime(iso: string, now = Date.now()): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return "—";
+  return now - then >= WEEK_MS ? formatDate(iso) : formatRelativeTime(iso, now);
+}
 
 export function notificationCopy(item: AppNotification): { title: string; detail: string } {
   const actor = item.actor?.username ?? t("Someone");
@@ -37,9 +48,10 @@ export function notificationCopy(item: AppNotification): { title: string; detail
 /**
  * Console-native Notifications sheet.
  *
- * Accessible from the SystemBar avatar or Quick Actions. Shows at most 3
- * recent updates at ten feet; `A` marks read and jumps to the related Console
- * surface (never a desktop route), `B` closes and restores exact focus.
+ * Accessible from the SystemBar avatar or Quick Actions. One scrolling list, no
+ * cap and no "showing x of y": a ten-foot reader scrolls with the pad. Titles
+ * take two lines, details stay one. `A` marks read and jumps to the related
+ * Console surface (never a desktop route), `B` closes and restores exact focus.
  */
 export function ConsoleNotificationsSheet({
   active,
@@ -63,19 +75,13 @@ export function ConsoleNotificationsSheet({
   error: string | null;
   onRetry: () => void;
 } & Omit<Parameters<typeof OverlayShell>[0], "children" | "title" | "subtitle">) {
-  const visible = notifications.slice(0, MAX_VISIBLE);
-  const subtitle = !online
-    ? t("Offline · Connect to check notifications.")
-    : notifications.length > MAX_VISIBLE
-      ? t("Showing {shown} of {total} recent updates.", {
-          shown: MAX_VISIBLE,
-          total: notifications.length,
-        })
-      : t("Recent activity from your library and friends.");
+  const subtitle = online
+    ? t("Recent activity from your library and friends.")
+    : t("Offline · Connect to check notifications.");
 
   return (
     <OverlayShell title={t("Notifications")} subtitle={subtitle} {...shell}>
-      {!online && visible.length === 0 ? (
+      {!online && notifications.length === 0 ? (
         <div className="flex flex-col gap-2 px-1 py-1">
           <p className="px-3 py-4 text-center text-bp-body text-ink-3">
             {t("Notifications need a connection to the server.")}
@@ -106,7 +112,7 @@ export function ConsoleNotificationsSheet({
             detail={t("Unavailable")}
           />
         </div>
-      ) : visible.length === 0 ? (
+      ) : notifications.length === 0 ? (
         <div className="flex flex-col gap-2 px-1 py-1">
           <p className="px-3 py-4 text-center text-bp-body text-ink-3">{t("No notifications yet.")}</p>
           <OverlayRow
@@ -120,7 +126,7 @@ export function ConsoleNotificationsSheet({
       ) : (
         <>
           <ul className="flex flex-col gap-0.5">
-            {visible.map((item, index) => {
+            {notifications.map((item, index) => {
               const copy = notificationCopy(item);
               const unread = item.readAt === null;
               return (
@@ -137,8 +143,9 @@ export function ConsoleNotificationsSheet({
                       )
                     }
                     label={copy.title}
+                    labelLines={2}
                     detail={copy.detail}
-                    trailing={<span className="num">{formatRelative(item.createdAt)}</span>}
+                    trailing={<span className="num">{notificationTime(item.createdAt)}</span>}
                   />
                 </li>
               );
@@ -147,9 +154,9 @@ export function ConsoleNotificationsSheet({
           {unreadCount > 0 && (
             <div className="mt-2 border-t border-line pt-2">
               <OverlayRow
-                active={active === visible.length}
-                onChoose={() => onChoose(visible.length)}
-                onHighlight={() => onHighlight(visible.length)}
+                active={active === notifications.length}
+                onChoose={() => onChoose(notifications.length)}
+                onHighlight={() => onHighlight(notifications.length)}
                 icon={<Glyph name="check" className="size-[calc(var(--bp-u)*24)]" />}
                 label={t("Mark all as read")}
                 detail={t("{count} unread", { count: unreadCount })}

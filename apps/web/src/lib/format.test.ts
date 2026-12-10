@@ -10,8 +10,6 @@ import {
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
-/** A decimal megabyte, the unit a link rate is quoted in. */
-const MB = 1_000_000;
 
 describe("formatBytes", () => {
   // #199 must not touch file sizes.
@@ -26,20 +24,32 @@ describe("formatBytes", () => {
 });
 
 describe("formatSpeed", () => {
-  it("converts bytes per second to decimal bits per second", () => {
+  it("reads an install rate in megabytes per second, with a space", () => {
     expect(formatSpeed(0)).toBe("—");
     expect(formatSpeed(null)).toBe("—");
     expect(formatSpeed(undefined)).toBe("—");
-    expect(formatSpeed(36 * MB)).toBe("288 Mb/s");
-    expect(formatSpeed(MB)).toBe("8 Mb/s");
-    expect(formatSpeed(1000 * MB)).toBe("8 Gb/s");
-    expect(formatSpeed(62_500)).toBe("500 Kb/s");
-    expect(formatSpeed(1)).toBe("8 b/s");
+    expect(formatSpeed(8 * MiB)).toBe("8 MB/s");
+    expect(formatSpeed(36 * MiB)).toBe("36 MB/s");
+    expect(formatSpeed(38 * MiB)).toBe("38 MB/s");
   });
 
-  it("keeps one decimal below 100 units and none above", () => {
-    expect(formatSpeed(1_562_500)).toBe("12.5 Mb/s");
-    expect(formatSpeed(2_000_000)).toBe("16 Mb/s");
+  it("keeps one decimal above 1 MB/s and two below", () => {
+    expect(formatSpeed(1.5 * MiB)).toBe("1.5 MB/s");
+    expect(formatSpeed(1_562_500)).toBe("1.5 MB/s");
+    expect(formatSpeed(2_000_000)).toBe("1.9 MB/s");
+    expect(formatSpeed(500 * 1024)).toBe("0.49 MB/s");
+    expect(formatSpeed(62_500)).toBe("0.06 MB/s");
+    // A handful of bytes never rounds down to a bare "0 MB/s".
+    expect(formatSpeed(10)).toBe("< 0.01 MB/s");
+  });
+
+  it("drops the decimal once the rate reaches three digits", () => {
+    expect(formatSpeed(123.4 * MiB)).toBe("123 MB/s");
+    expect(formatSpeed(1_000 * MiB)).toBe("1,000 MB/s");
+  });
+
+  it("takes the translated unit id", () => {
+    expect(formatSpeed(8 * MiB, "Mo/s")).toBe("8 Mo/s");
   });
 });
 

@@ -276,6 +276,13 @@ pub struct LocalSettings {
     /// system window menu. Ignored on macOS, which always keeps its native
     /// traffic lights.
     pub native_title_bar: bool,
+    /// Linux webview rendering mode (M5 B.4). `compatible` disables WebKitGTK's
+    /// DMA-BUF renderer on the next launch, for drivers where it paints a black
+    /// or frozen window; `auto` keeps the stock renderer and never touches the
+    /// environment. Stored on every platform so the web form round-trips it
+    /// unchanged.
+    #[serde(default)]
+    pub graphics_mode: GraphicsMode,
     /// Launch Ludex when the user signs in to this computer (#393). Off by
     /// default. The OS entry is written by `set_launch_at_login`; this flag
     /// only records the choice (`docs/STARTUP.md`).
@@ -832,6 +839,132 @@ pub fn default_console_exit_shortcut() -> String {
     crate::console::DEFAULT_EXIT_SHORTCUT.to_string()
 }
 
+/// How the desktop webview renders on Linux (M5 B.4).
+///
+/// The value is persisted on every platform so the settings form round-trips
+/// it, but only the Linux build acts on it: `compatible` sets
+/// `WEBKIT_DISABLE_DMABUF_RENDERER=1` before the WebView exists, the
+/// documented workaround when the DMA-BUF renderer paints a black or frozen
+/// window. `auto` keeps WebKitGTK's default and writes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum GraphicsMode {
+    #[default]
+    Auto,
+    Compatible,
+}
+
+impl GraphicsMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            GraphicsMode::Auto => "auto",
+            GraphicsMode::Compatible => "compatible",
+        }
+    }
+
+    /// Parse the setting, falling back to `auto` for anything unknown so a
+    /// newer web bundle or a hand-edited file never fails the whole document.
+    pub fn parse(raw: &str) -> Self {
+        if raw
+            .trim()
+            .eq_ignore_ascii_case(GraphicsMode::Compatible.as_str())
+        {
+            GraphicsMode::Compatible
+        } else {
+            GraphicsMode::Auto
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for GraphicsMode {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        // `null` and an unknown string both mean "not chosen": auto.
+        let raw = Option::<String>::deserialize(deserializer)?;
+        Ok(raw.as_deref().map(GraphicsMode::parse).unwrap_or_default())
+    }
+}
+
+/// Environment override a graphics mode needs (M5 B.4), if any.
+///
+/// Pure on purpose: the startup decision is tested without touching the real
+/// process environment, which the rest of the test binary shares.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub const fn graphics_env_override(mode: GraphicsMode) -> Option<(&'static str, &'static str)> {
+    match mode {
+        // `auto` writes nothing: a value the user exported stays exactly as it
+        // is and is never forced to `0`.
+        GraphicsMode::Auto => None,
+        GraphicsMode::Compatible => Some((crate::graphics::DMABUF_RENDERER, "1")),
+    }
+}
+
+/// Apply [`graphics_env_override`] to this process.
+///
+/// Called from `run()` before `tauri::Builder`, while the process is still
+/// single-threaded: WebKitGTK reads the variable when the first WebView is
+/// created.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn apply_graphics_env(mode: GraphicsMode) {
+    if let Some((key, value)) = graphics_env_override(mode) {
+        std::env::set_var(key, value);
+    }
+}
+
+/// Read the persisted graphics mode before the first window exists (M5 B.4).
+///
+/// Runs next to `webview_profile::maybe_reset`, before `tauri::Builder`: the
+/// builder creates the WebView, and WebKitGTK reads
+/// `WEBKIT_DISABLE_DMABUF_RENDERER` at creation time, so the variable has to be
+/// in the environment first. A missing or unreadable settings file means
+/// `Auto`, which never touches the environment.
+///
+/// There is no app handle yet, so the folder is resolved from the bundle
+/// identifier the way Tauri's `app_data_dir()` does. WebKitGTK only exists in
+/// the Linux build; the other platforms keep the setting without acting on it.
+#[cfg(target_os = "linux")]
+pub fn apply_persisted_graphics_mode<R: tauri::Runtime>(context: &tauri::Context<R>) {
+    let Some(app_data) = app_data_dir_from(
+        std::env::var_os("XDG_DATA_HOME").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+        context.config().identifier.as_str(),
+    ) else {
+        tracing::debug!("no data folder before startup; leaving the graphics environment as is");
+        return;
+    };
+    let mode = load(&app_data.join(SETTINGS_FILE), &app_data).graphics_mode;
+    tracing::info!(
+        mode = mode.as_str(),
+        "graphics rendering mode from settings"
+    );
+    apply_graphics_env(mode);
+}
+
+/// WebKitGTK only exists on Linux; the setting is stored everywhere but only
+/// the Linux build acts on it.
+#[cfg(not(target_os = "linux"))]
+pub fn apply_persisted_graphics_mode<R: tauri::Runtime>(_context: &tauri::Context<R>) {}
+
+/// App data folder Tauri resolves for `identifier` on Linux: `$XDG_DATA_HOME`,
+/// falling back to `~/.local/share`. An empty value counts as unset.
+#[cfg(target_os = "linux")]
+fn app_data_dir_from(
+    xdg_data_home: Option<&std::ffi::OsStr>,
+    home: Option<&std::ffi::OsStr>,
+    identifier: &str,
+) -> Option<PathBuf> {
+    let base = xdg_data_home
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            home.filter(|value| !value.is_empty())
+                .map(|home| PathBuf::from(home).join(".local").join("share"))
+        })?;
+    Some(base.join(identifier))
+}
+
 impl Default for LocalSettings {
     fn default() -> Self {
         Self {
@@ -861,6 +994,7 @@ impl Default for LocalSettings {
             install_transport: None,
             close_to_tray: true,
             native_title_bar: false,
+            graphics_mode: GraphicsMode::Auto,
             launch_at_login: false,
             start_minimized: false,
             update_channel: UpdateChannel::Stable,
@@ -1684,6 +1818,9 @@ pub fn ensure_dirs(settings: &LocalSettings) -> Result<(), String> {
 pub fn backup_path(path: &Path) -> PathBuf {
     path.with_extension("json.bak")
 }
+
+/// Settings document name inside the app data folder.
+pub const SETTINGS_FILE: &str = "settings.json";
 
 /// Load settings, falling back to the backup, then to defaults.
 ///
@@ -3303,5 +3440,123 @@ mod tests {
             legacy.shader_prep_budget_secs,
             crate::shader_prep::DEFAULT_BUDGET_SECS
         );
+    }
+
+    #[test]
+    fn graphics_mode_defaults_to_auto_and_clamps_unknown_values() {
+        // M5 B.4: the stock renderer is the default. The setting only exists so
+        // a broken DMA-BUF path can opt out without editing a launch script.
+        assert_eq!(GraphicsMode::default(), GraphicsMode::Auto);
+        assert_eq!(LocalSettings::default().graphics_mode, GraphicsMode::Auto);
+
+        assert_eq!(GraphicsMode::parse("compatible"), GraphicsMode::Compatible);
+        assert_eq!(
+            GraphicsMode::parse(" COMPATIBLE "),
+            GraphicsMode::Compatible
+        );
+        assert_eq!(GraphicsMode::parse("auto"), GraphicsMode::Auto);
+        // Unknown and empty values clamp to auto instead of failing the file.
+        assert_eq!(GraphicsMode::parse("degraded"), GraphicsMode::Auto);
+        assert_eq!(GraphicsMode::parse(""), GraphicsMode::Auto);
+        assert_eq!(GraphicsMode::parse("0"), GraphicsMode::Auto);
+
+        // The wire form is camelCase and matches what `parse` accepts.
+        for (mode, expected) in [
+            (GraphicsMode::Auto, "auto"),
+            (GraphicsMode::Compatible, "compatible"),
+        ] {
+            let json = serde_json::to_value(mode).unwrap();
+            assert_eq!(json, expected);
+            let restored: GraphicsMode = serde_json::from_value(json).unwrap();
+            assert_eq!(restored, mode);
+        }
+
+        // A hand-edited file or a newer web bundle never breaks startup.
+        for raw in [
+            serde_json::json!({ "graphicsMode": "degraded" }),
+            serde_json::json!({ "graphicsMode": null }),
+            serde_json::json!({ "installDir": "/games" }),
+        ] {
+            let settings: LocalSettings = serde_json::from_value(raw).unwrap();
+            assert_eq!(settings.graphics_mode, GraphicsMode::Auto);
+        }
+        let settings: LocalSettings =
+            serde_json::from_value(serde_json::json!({ "graphicsMode": "compatible" })).unwrap();
+        assert_eq!(settings.graphics_mode, GraphicsMode::Compatible);
+    }
+
+    #[test]
+    fn graphics_mode_round_trips_through_the_settings_file() {
+        let dir = temp_dir("graphics-mode");
+        let path = dir.join(SETTINGS_FILE);
+        let mut settings = LocalSettings::for_app_data(&dir);
+        settings.graphics_mode = GraphicsMode::Compatible;
+        save(&path, &settings).expect("save");
+
+        let stored: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("settings file")).unwrap();
+        assert_eq!(stored["graphicsMode"], "compatible");
+
+        let loaded = load(&path, &dir);
+        assert_eq!(loaded.graphics_mode, GraphicsMode::Compatible);
+    }
+
+    #[test]
+    fn a_partial_graphics_patch_keeps_the_other_settings() {
+        // `save_settings` deep-merges the web payload onto the stored document:
+        // `{ graphicsMode: "compatible" }` alone must not reset anything else.
+        let mut stored = serde_json::to_value(LocalSettings {
+            native_title_bar: true,
+            ..LocalSettings::default()
+        })
+        .unwrap();
+        crate::util::merge_json(
+            &mut stored,
+            serde_json::json!({ "graphicsMode": "compatible" }),
+        );
+        let merged: LocalSettings = serde_json::from_value(stored).unwrap();
+        assert_eq!(merged.graphics_mode, GraphicsMode::Compatible);
+        assert!(merged.native_title_bar);
+        assert_eq!(merged.update_channel, UpdateChannel::Stable);
+    }
+
+    #[test]
+    fn only_compatible_writes_the_dmabuf_environment() {
+        // `auto` must never set the variable, and never force it to `0`: a
+        // value the user exported stays exactly as it is.
+        assert_eq!(graphics_env_override(GraphicsMode::Auto), None);
+        assert_eq!(
+            graphics_env_override(GraphicsMode::Compatible),
+            Some((crate::graphics::DMABUF_RENDERER, "1"))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn app_data_dir_follows_the_xdg_variables() {
+        use std::ffi::OsStr;
+        let home = OsStr::new("/home/cleeryy");
+        assert_eq!(
+            app_data_dir_from(
+                Some(OsStr::new("/xdg/data")),
+                Some(home),
+                "cloud.cleeryy.ludex"
+            ),
+            Some(PathBuf::from("/xdg/data/cloud.cleeryy.ludex"))
+        );
+        // An empty or missing XDG_DATA_HOME falls back to ~/.local/share.
+        assert_eq!(
+            app_data_dir_from(Some(OsStr::new("")), Some(home), "cloud.cleeryy.ludex"),
+            Some(PathBuf::from(
+                "/home/cleeryy/.local/share/cloud.cleeryy.ludex"
+            ))
+        );
+        assert_eq!(
+            app_data_dir_from(None, Some(home), "cloud.cleeryy.ludex"),
+            Some(PathBuf::from(
+                "/home/cleeryy/.local/share/cloud.cleeryy.ludex"
+            ))
+        );
+        assert_eq!(app_data_dir_from(None, None, "cloud.cleeryy.ludex"), None);
     }
 }

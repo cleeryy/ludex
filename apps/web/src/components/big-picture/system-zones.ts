@@ -85,13 +85,20 @@ export function restoreZone(layout: BigPictureLayout, zone: FocusZone): FocusZon
  * Collections remains a shelf inside Library.
  */
 
-/** The shoulder order of the in-shell Settings app. */
+/**
+ * The Settings rail order (M5.2). General first, then the surfaces a player
+ * tunes most, and System last because it holds the About facts and the one
+ * restart-class switch (graphics rendering).
+ */
 export const SETTINGS_SECTIONS = [
-  "language",
-  "appearance",
-  "controllers",
+  "general",
+  "display",
   "audio",
-  "streaming",
+  "controllers",
+  "library",
+  "home",
+  "downloads",
+  "system",
 ] as const;
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number];

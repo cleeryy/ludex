@@ -92,10 +92,12 @@ actually does, and the choice that was applied.
    `console-backdrop.tsx` and `launch-plate.ts` were not physically moved out of
    `big-picture/`, and no old layout was deleted (that needs replacement
    assertions in the same commit).
-2. **Menu order.** M2.5 fixed the order (Home, Library, Search, Downloads,
-   Notifications, Collections, Settings…), which puts Settings six Downs away.
-   M3.7(c) requires ≤ 3 presses, so Settings and Notifications moved to slots 2
-   and 3. The latest gate wins; the M2.5 order is superseded.
+2. **Menu order (superseded by M5.1).** M2.5 fixed the order (Home, Library,
+   Search, Downloads, Notifications, Collections, Settings…), which puts
+   Settings six Downs away. M3.7(c) required ≤ 3 presses, so Settings and
+   Notifications moved to slots 2 and 3. M5.1 then chose usage frequency —
+   Home, Library, Settings — which restores the Library to slot 2 and budgets
+   Settings at four presses; the M3 order is obsolete.
 3. **Tabs are the non-empty shelves.** With a library that has a single shelf
    the tab strip renders nothing; a real library shows Recently played /
    Installed / Bookmarks / All games.
@@ -234,11 +236,11 @@ actually does, and the choice that was applied.
      `libraryPadIntent` is the pure rule, unit-tested. Pad Y on the game page
      opens Details (the brief's Y = Détails). Every other scope keeps the
      global action meaning and `lib/gamepad*` is untouched.
-  2. **Home → library ≤ 3 is unattainable.** The fixed menu order (M3) is home,
-     settings, notifications, library, … Forced Settings ≤ 3 requires Settings
-     second; home → library is then five presses. The brief asks for both, so
-     the test documents the fact and does not assert the impossible budget. All
-     other budgets (library → filter ≤ 2, arrival → primary ≤ 1) are asserted.
+  2. **Home → library ≤ 3 (resolved by M5.1).** Under the M3 order (home,
+     settings, notifications, library, …) the budget was unattainable and the
+     M4 test documented it instead of asserting it. M5.1 puts the Library
+     second again (home, library, settings, …), so `15-console-settings`
+     asserts home → library = 3 and home → settings = 4.
   3. **No genre filter.** The console has no genre picker; the filter sheet is
      All / Installed / Bookmarks, as in Palier A.
   4. **The second round secondary is Details, not Settings.** B.1 lists
@@ -250,3 +252,66 @@ actually does, and the choice that was applied.
   5. **No new navigation abstraction.** The sheet state, the game origin and
      the FLIP origin all live in the existing shell state; no route or
      navigation module was added.
+
+## M5 (settings, downloads, notifications) — done
+
+- **M5.1 menu order.** Home · Library · Settings · Search · Downloads ·
+  Notifications · Collections · Diagnostics · Power. Usage frequency decided it:
+  Library is three presses from home, Settings four. The M3 "Settings second"
+  order is obsolete; `13-console-stage` and `12-console-shell` follow the new
+  positions.
+- **M5.2 settings rail.** 440u rail + 1000u pane; each row's value sits next to
+  its label (the audit #9 complaint about a value at the far edge). Eight
+  sections; the last row of every section is reachable above the legend at
+  720p and 1080p (`15-console-settings` asserts it), which closes audit P0.
+  The old footer table (Version / Server / Account / Controllers) is deleted;
+  System → About is the only place those facts and the install folders appear.
+  Display adds device-local **UI scale** (90/100/110 %) and **safe area**
+  (5/7/9 %) with a live 16:9 preview, applied as `--bp-ui-scale` and
+  `--bp-overscan` on the console root; defaults are the shipped ones. Copy that
+  still said "room", "eight knobs" or described materials in player terms was
+  rewritten (Style / Background / Accent / Corners / Spacing).
+- **M5.4 graphics rendering.** `LocalSettings.graphicsMode` (`auto` |
+  `compatible`) persists in the desktop settings file. Before `tauri::Builder`
+  creates the window, `settings::apply_persisted_graphics_mode` loads that file
+  (identifier + XDG/HOME, the `webview_profile` seam) and sets
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` only for Compatible; Auto never writes the
+  variable and never forces it to 0. Linux-only in effect; the enum round-trips
+  on every platform. About prints the `runtime_graphics_info` values instead of
+  duplicating a probe.
+- **M5.3 downloads.** Active → Queue → History, one bar per task filled by
+  `transform: scaleX(percent)` (no width animation), opacity-only breathing when
+  the percent is unknown. Phases read Preparing / Downloading / Installing /
+  Space required; a percent is printed only when the bar is determinate, so
+  "Queued 100 %" and "Waiting for disk space 0 %" cannot occur. Speed is bytes
+  with a space (`38 MB/s`, `t("MB/s")` → `Mo/s` in French) instead of bits.
+- **M5.3 notifications.** One list (no 3-item cap, no "Showing x of y"),
+  unread dot, titles clamp at two lines, details one line, relative time below
+  seven days and an absolute date after.
+- **Baselines.** Settings, Downloads and Notifications join the gated console
+  views; the update run made 27 captures with 0 overscan violations. Stills seed
+  `ludex.motion=off` so an indeterminate download bar cannot repaint forever and
+  block `stableScreenshot`; this changes no geometry. Other views keep their
+  previous approvals (their PNGs were restored).
+- **13-console-stage flake (fixed).** The animation recorder started 300 ms
+  after RB, inside the shelf's own 140 ms debounce + 280 ms crossfade, so a slow
+  frame could attribute both plates to the Right press. The test now waits for
+  the RB top plate to detach before sampling; the Right measurement is
+  unchanged. Green locally and on CI.
+
+### Deviations, all deliberate
+
+1. **Section fade is CSS, not a Motion child.** The Settings fade used a keyed
+   `motion.div`, but the app screen's `AnimatePresence initial={false}` context
+   suppressed its `initial`, so no fade ran. It is now a 160 ms CSS keyframe
+   (same numbers as `MOTION.settings`, opacity only) driven by `data-motion`:
+   Calm 90 ms, Off none. The gate samples computed opacity across frames.
+2. **Downloads keeps an aggregate bar** above the rows, in addition to the one
+   bar per task; the per-task rule is asserted.
+3. **Library section is scan + hidden.** It exposes "Rescan library" and brings
+   hidden games back; it does not persist the grid sort/filter (those stay
+   session surfaces, not device settings).
+4. **Downloads section needs the desktop bridge.** Download method, keep
+   archives and parallel downloads are the Rust settings; in a browser they are
+   disabled with "Available in the desktop app.", like Graphics rendering.
+5. **No first-launch/pairing/empty-library work** (M6) and no module split (M7).

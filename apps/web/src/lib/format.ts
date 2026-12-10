@@ -29,16 +29,29 @@ export function formatBitsPerSecond(bitsPerSecond: number | null | undefined): s
   return `${formatNumber(value, { maximumFractionDigits: decimals })} ${BIT_UNITS[exponent]}`;
 }
 
+/** Binary megabytes: the unit a download reads with, next to `formatBytes`. */
+const SPEED_BYTES_PER_MEGABYTE = 1024 ** 2;
+
 /**
- * A download rate for the UI. The argument is **bytes per second** (the
- * backend's `speedBps`); the label is bits per second. File sizes keep
- * `formatBytes`, so a 36 MB/s transfer shows as `288 Mb/s` (#199).
+ * A download rate for the UI (M5 C.1). The argument is **bytes per second**
+ * (the backend's `speedBps`); the label is megabytes per second, scaled the way
+ * file sizes are, so an 8 MiB/s transfer reads `8 MB/s` next to a 36 MB file
+ * (#199). Bytes, not bits: a player compares a speed with a file size, not with
+ * a link rate — `formatBitsPerSecond` still serves the network figures.
+ *
+ * `unit` is the translated unit id (`MB/s`, `Mo/s`); the English id is the
+ * default so every desktop caller reads correctly without a provider.
  */
-export function formatSpeed(bytesPerSecond: number | null | undefined): string {
+export function formatSpeed(bytesPerSecond: number | null | undefined, unit = "MB/s"): string {
   if (bytesPerSecond === null || bytesPerSecond === undefined || Number.isNaN(bytesPerSecond) || bytesPerSecond <= 0) {
     return "—";
   }
-  return formatBitsPerSecond(bytesPerSecond * 8);
+  const megabytes = bytesPerSecond / SPEED_BYTES_PER_MEGABYTE;
+  // Two decimals below 1 MB/s keeps a slow transfer readable (0.06 MB/s)
+  // without turning a live rate into a bare zero.
+  if (megabytes < 0.01) return `< 0.01 ${unit}`;
+  const decimals = megabytes >= 100 ? 0 : megabytes >= 1 ? 1 : 2;
+  return `${formatNumber(megabytes, { maximumFractionDigits: decimals })} ${unit}`;
 }
 
 /**

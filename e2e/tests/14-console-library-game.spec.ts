@@ -13,8 +13,8 @@ import { seedShelf } from "./shelf-fixtures";
  * (b) a Down moves the grid track and the game page FLIPs with a transform;
  *     `motion=off` has neither;
  * (c) budgets: library → filter with one pad X; game arrival → primary in one
- *     press. (Home → library cannot be three presses with the fixed menu order
- *     and the M3 Settings budget; documented in BUILD-NOTES, not asserted here.)
+ *     press. The home → library budget moved to `15-console-settings` when
+ *     M5.1 restored the usage-frequency menu order.
  * (d) B restores the exact tile from the game page and from a sheet.
  *
  * The harness seeds one game, which cannot fill a grid. This file seeds its

@@ -8,6 +8,11 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console menu (M5.1): the System menu now follows usage frequency — Home,
+  Library, Settings, Search, Downloads, Notifications, Collections,
+  Diagnostics, Power. Library is three presses from the home screen, Settings
+  four.
+
 - Console home (M3): the Stage is one rail of portrait tiles (224×336u, 24u
   gap) moved by a single `translate3d`, the focused tile is the same instance
   that scales 1.08 under the one ring, the hero derives its action from install
@@ -34,6 +39,18 @@ All notable changes to Ludex are documented here. The format is based on
   progress bars no longer animate width.
 
 ### Added
+
+- Console settings, downloads and notifications (M5): a 440u section rail
+  (General, Display, Audio, Controller, Library, Home, Downloads, System) with
+  a 1000u pane whose values sit next to their labels; Display gets a live UI
+  scale / safe-area preview and the global Motion control; System is the only
+  place with the version, the server and the install folders, plus the
+  persisted **Graphics rendering** choice (Auto / Compatible — Compatible sets
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` before the next window is created and only
+  for that launch). Downloads groups Active / Queue / History, draws one
+  `scaleX` bar per task, names the honest phases (Preparing, Downloading,
+  Installing, Space required) and quotes `MB/s`; Notifications is one list with
+  unread dots, two-line titles and relative-under-a-week / absolute-after time.
 
 - Console library and game page (M4): the library is a grid of the same Stage
   tile on one vertical `translate3d` track, with sort, filter and per-tile

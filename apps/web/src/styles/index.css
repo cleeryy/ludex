@@ -118,7 +118,10 @@
    * at 1280 and 2 at 4K: the bar, the band, the rail and their gutters grow
    * with the display instead of staying tuned to a 1080p desktop window.
    */
-  --bp-u: clamp(0.72px, 0.0521vw, 2.2px);
+  /* M5.2: the Display rail scales the whole console by overriding this one
+     multiplier on the root; 1 is the shipped look. */
+  --bp-ui-scale: 1;
+  --bp-u: calc(clamp(0.72px, 0.0521vw, 2.2px) * var(--bp-ui-scale));
   --bp-bar-h: max(48px, calc(var(--bp-u) * 64));
   /* The bottom legend strip; the notice and the OSD sit above it. */
   --bp-legend-h: max(44px, calc(var(--bp-u) * 56));
@@ -277,11 +280,6 @@
   .bp-root {
     --bp-text-stage: calc(var(--bp-u) * 76);
     --bp-text-hero: calc(var(--bp-u) * 48);
-  }
-
-  /* A 720p panel needs its rows more than a 180px preview of itself. */
-  .bp-root [data-bp-preview="true"] {
-    display: none;
   }
 }
 
@@ -2340,4 +2338,79 @@ a,
 .bp-root .bp-button.bp-round svg {
   width: calc(var(--bp-u) * 24);
   height: calc(var(--bp-u) * 24);
+}
+
+/* ------------------------ M5 downloads (Console) --------------------------- */
+/*
+ * One thin bar per task (M5 C.1). The fill is a compositor layer scaled from the
+ * left edge, so a 1 Hz progress tick never triggers layout or paint. Work with
+ * no honest percent (verifying, finalizing, queued, waiting for room) breathes
+ * with opacity only — never a fake 0 % or 100 %.
+ */
+.bp-download-bar {
+  position: relative;
+  height: calc(var(--bp-u) * 4);
+  overflow: hidden;
+  border-radius: var(--bp-radius-pill);
+  background: color-mix(in oklab, var(--ink-3) 24%, transparent);
+}
+
+.bp-download-bar-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--signal);
+  transform-origin: left center;
+  transition: transform 160ms linear;
+}
+
+.bp-download-bar[data-bp-download-bar="indeterminate"] .bp-download-bar-fill {
+  transform: none;
+  animation: bp-download-breathe 1.3s ease-in-out infinite;
+}
+
+@keyframes bp-download-breathe {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+
+  50% {
+    opacity: 0.75;
+  }
+}
+
+/* Calm motion keeps the state legible with a static opacity. */
+[data-motion="calm"] .bp-download-bar-fill {
+  transition-duration: 1ms;
+  animation: none;
+}
+
+[data-motion="calm"] .bp-download-bar[data-bp-download-bar="indeterminate"] .bp-download-bar-fill {
+  opacity: 0.55;
+}
+
+/* --------------------------- console settings (M5) ------------------------- */
+
+/* The section fade (M5.2). A CSS keyframe, not a Motion child: the app screen's
+   AnimatePresence sets `initial={false}` on its descendants, which suppressed
+   the keyed fade entirely. 160 ms mirrors MOTION.settings; opacity only. */
+@keyframes bp-settings-fade {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.bp-settings-fade {
+  animation: bp-settings-fade 160ms var(--ease-out);
+}
+
+[data-motion="calm"] .bp-settings-fade {
+  animation-duration: 90ms;
+}
+
+[data-motion="off"] .bp-settings-fade {
+  animation: none;
 }

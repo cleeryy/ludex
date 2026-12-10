@@ -61,16 +61,26 @@ const RESOLUTIONS = [
   { height: 2160, width: 3840 },
 ];
 
-/** The five Cabinet views, captured at every TV resolution (#267 routes). */
+/** The Cabinet views, captured at every TV resolution (#267 routes). */
 const VIEWS = [
   { id: "stage", label: "Stage", layout: "shelf", route: "/console" },
   { id: "wall", label: "Wall", layout: "grid", route: "/console" },
   { id: "list", label: "List", layout: "compact", route: "/console" },
-  { id: "settings", label: "Settings · Appearance", layout: "shelf", route: "/console/settings/appearance" },
+  { id: "settings", label: "Settings", layout: "shelf", route: "/console/settings" },
   { id: "power", label: "Power", layout: "shelf", route: "/console/power" },
   // M4: the library grid and the game page are part of the approved set.
   { id: "library", label: "Library grid", layout: "shelf", route: "/console/library" },
   { id: "game", label: "Game page", layout: "shelf", route: "/console/game/1" },
+  // M5: settings rail, downloads and notifications are player surfaces now.
+  { id: "downloads", label: "Downloads", layout: "shelf", route: "/console/downloads" },
+  {
+    id: "notifications",
+    label: "Notifications",
+    layout: "shelf",
+    route: "/console",
+    open: "button[aria-label^='Notifications']",
+    waitFor: "[data-big-picture-overlay='notifications']",
+  },
 ];
 
 /**
@@ -79,7 +89,7 @@ const VIEWS = [
  * version in the Settings footer) and stay capture-only, approved by a human
  * through #265. A gate that fails on every version bump stops being read.
  */
-const GATED_VIEWS = ["stage", "wall", "library", "game"];
+const GATED_VIEWS = ["stage", "wall", "library", "game", "settings", "downloads", "notifications"];
 
 /**
  * What the gate compares, and what it forgives (#303).
@@ -165,6 +175,9 @@ function seedRoom({ room = "night", layout = "shelf" } = {}) {
   }
   localStorage.setItem("ludex.token", "mock.1.0");
   localStorage.setItem("ludex.locale", "en");
+  // Stills, not motion evidence: an indeterminate download bar otherwise
+  // repaints forever and `stableScreenshot` refuses to capture.
+  localStorage.setItem("ludex.motion", "off");
   localStorage.setItem("ludex.pwa.installDismissedAt", "1");
   localStorage.setItem("ludex.onboarding.gettingStartedDismissed", "1");
   sessionStorage.setItem("ludex.onboarding.skipped", "1");
@@ -480,6 +493,10 @@ try {
       await page.evaluate(seedRoom, { room: "night", layout: view.layout });
       await page.goto(`${base}/?view=${view.id}#${view.route}`, { waitUntil: "domcontentloaded" });
       await settle(page, "[data-bp-band-item='true'], [data-bp-settings-row='true'], [data-bp-library-grid], h1", 900);
+      if (view.open) {
+        await page.click(view.open);
+        await settle(page, view.waitFor ?? "[data-bp-band-item='true'], h1", 500);
+      }
 
       const measurement = await measureSafeArea(page);
       const raw = await stableScreenshot(page);

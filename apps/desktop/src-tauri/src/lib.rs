@@ -123,6 +123,12 @@ pub fn run() {
     let context = tauri::generate_context!();
     webview_profile::maybe_reset(&context);
 
+    // M5 B.4: the persisted graphics mode must reach the environment before the
+    // first window exists — WebKitGTK reads `WEBKIT_DISABLE_DMABUF_RENDERER`
+    // when the WebView is created. `auto` writes nothing, so a value the user
+    // exported survives untouched.
+    settings::apply_persisted_graphics_mode(&context);
+
     // #393: the OS login entry owns `--autostart`; the plugin writes the entry
     // (LaunchAgent / XDG autostart / current-user Run key) and is the only
     // owner of it, so disabling the setting removes exactly what enabling wrote.

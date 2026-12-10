@@ -104,14 +104,23 @@ describe("console app level", () => {
 });
 
 describe("settings sections", () => {
-  it("keeps the four categories in shoulder order", () => {
-    expect([...SETTINGS_SECTIONS]).toEqual(["language", "appearance", "controllers", "audio", "streaming"]);
+  it("keeps the eight sections in rail order (M5.2)", () => {
+    expect([...SETTINGS_SECTIONS]).toEqual([
+      "general",
+      "display",
+      "audio",
+      "controllers",
+      "library",
+      "home",
+      "downloads",
+      "system",
+    ]);
   });
 
   it("wraps with LB/RB", () => {
-    expect(stepSettingsSection("language", -1)).toBe("streaming");
-    expect(stepSettingsSection("streaming", 1)).toBe("language");
-    expect(stepSettingsSection("appearance", 1)).toBe("controllers");
+    expect(stepSettingsSection("general", -1)).toBe("system");
+    expect(stepSettingsSection("system", 1)).toBe("general");
+    expect(stepSettingsSection("display", 1)).toBe("audio");
   });
 });
 

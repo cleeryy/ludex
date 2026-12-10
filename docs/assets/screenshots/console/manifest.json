@@ -1,7 +1,7 @@
 {
   "generator": "e2e/console-screenshots.mjs",
-  "commit": "90f1e66",
-  "generatedAt": "2026-12-08T15:59:27.278Z",
+  "commit": "3f0bf87",
+  "generatedAt": "2026-12-10T00:36:17.282Z",
   "overscan": 0.05,
   "notes": [
     "Captured from the web build compiled with VITE_USE_MOCKS=true (demo adapter, no server).",
@@ -58,12 +58,12 @@
     },
     {
       "view": "settings",
-      "label": "Settings · Appearance",
+      "label": "Settings",
       "resolution": "1280x720",
       "file": "docs/assets/screenshots/console/settings-720.png",
       "overscanFile": "docs/assets/screenshots/console/settings-720-overscan.png",
       "safeArea": "64x36",
-      "measured": 15,
+      "measured": 13,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -109,6 +109,36 @@
       "overscanFile": "docs/assets/screenshots/console/game-720-overscan.png",
       "safeArea": "64x36",
       "measured": 11,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "downloads",
+      "label": "Downloads",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/downloads-720.png",
+      "overscanFile": "docs/assets/screenshots/console/downloads-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "notifications",
+      "label": "Notifications",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/notifications-720.png",
+      "overscanFile": "docs/assets/screenshots/console/notifications-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 5,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -163,12 +193,12 @@
     },
     {
       "view": "settings",
-      "label": "Settings · Appearance",
+      "label": "Settings",
       "resolution": "1920x1080",
       "file": "docs/assets/screenshots/console/settings-1080.png",
       "overscanFile": "docs/assets/screenshots/console/settings-1080-overscan.png",
       "safeArea": "96x54",
-      "measured": 14,
+      "measured": 13,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -214,6 +244,36 @@
       "overscanFile": "docs/assets/screenshots/console/game-1080-overscan.png",
       "safeArea": "96x54",
       "measured": 11,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "downloads",
+      "label": "Downloads",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/downloads-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/downloads-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "notifications",
+      "label": "Notifications",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/notifications-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/notifications-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 5,
       "violations": [],
       "overscan": {
         "width": 1728,
@@ -268,12 +328,12 @@
     },
     {
       "view": "settings",
-      "label": "Settings · Appearance",
+      "label": "Settings",
       "resolution": "3840x2160",
       "file": "docs/assets/screenshots/console/settings-2160.png",
       "overscanFile": "docs/assets/screenshots/console/settings-2160-overscan.png",
       "safeArea": "192x108",
-      "measured": 15,
+      "measured": 13,
       "violations": [],
       "overscan": {
         "width": 3456,
@@ -319,6 +379,36 @@
       "overscanFile": "docs/assets/screenshots/console/game-2160-overscan.png",
       "safeArea": "192x108",
       "measured": 11,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "downloads",
+      "label": "Downloads",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/downloads-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/downloads-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "notifications",
+      "label": "Notifications",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/notifications-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/notifications-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 5,
       "violations": [],
       "overscan": {
         "width": 3456,

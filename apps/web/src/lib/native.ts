@@ -2289,6 +2289,7 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = {
   serverPort: 0,
   streamInstall: true,
   downloadPolicy: "automatic",
+  graphicsMode: "auto",
   serverFileCache: true,
   serverFileCacheBudgetGb: 50,
   downloadStaging: "installVolume",
