@@ -24,15 +24,9 @@ const rows: SettingsRow[] = [
 function renderSettings(active: number, focused = true) {
   return render(
     <SettingsApp
-      section="language"
+      section="general"
       rows={rows}
       active={active}
-      accountName="admin"
-      serverLabel="Ludex"
-      version="0.6.2"
-      padLabel="Xbox"
-      reduceMotion={false}
-      instant={false}
       focused={focused}
       onSelectSection={vi.fn()}
       onHighlight={vi.fn()}
@@ -61,15 +55,9 @@ describe("one ring per scope", () => {
     expect(rings()).toHaveLength(1);
     rerender(
       <SettingsApp
-        section="language"
+        section="general"
         rows={rows}
         active={2}
-        accountName="admin"
-        serverLabel="Ludex"
-        version="0.6.2"
-        padLabel="Xbox"
-        reduceMotion={false}
-        instant={false}
         focused
         onSelectSection={vi.fn()}
         onHighlight={vi.fn()}

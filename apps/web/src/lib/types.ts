@@ -1431,6 +1431,9 @@ export interface LocalSettings {
    * `classic` pin one path for troubleshooting. Absent means `automatic`.
    */
   downloadPolicy: DownloadPolicy;
+  /** Graphics renderer choice (M5.4): auto, or the compatible fallback that
+      sets WEBKIT_DISABLE_DMABUF_RENDERER=1 before the next window is created. */
+  graphicsMode: "auto" | "compatible";
   /**
    * Serve the embedded server's extracted files to installs from this device
    * (#241). On by default in local mode: the server runs on the same machine

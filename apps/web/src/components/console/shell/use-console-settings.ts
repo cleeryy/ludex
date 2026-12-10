@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { localeMeta, selectableLocales, t } from "@/lib/i18n";
 import { uiSound } from "@/lib/ui-sound";
 import { clampVolume, stepVolume, type CueId } from "@/lib/ui-sound-specs";
@@ -6,21 +7,7 @@ import { useAuth } from "@/state/auth";
 import { useI18n } from "@/lib/i18n";
 import type { SettingsRow } from "@/components/big-picture/settings-app";
 import { hapticsStrengthLabel, type BigPictureControllerPrefs } from "@/components/big-picture/controller";
-import {
-  artworkAccentNote,
-  consoleAccentLabel,
-  consoleCornersLabel,
-  consoleDensityLabel,
-  consoleHapticsLabel,
-  consoleKnobDescription,
-  consoleMotionLabel,
-  consoleRoomDescription,
-  consoleRoomLabel,
-  consoleSoundLabel,
-  consoleWallLabel,
-  layoutDescription,
-  layoutLabel,
-} from "@/components/big-picture/labels";
+import { layoutLabel } from "@/components/big-picture/labels";
 import { wrapIndex, type SettingsSectionId } from "@/components/big-picture/system-zones";
 import { MOTION_MODES, type MotionMode } from "@/lib/motion-preference";
 import { BIG_PICTURE_LAYOUTS, type BigPictureLayout } from "@/components/big-picture/layout";
@@ -31,18 +18,23 @@ import {
   withConsoleRoom,
   type ConsoleRoomSettings,
 } from "@/theme/console-room";
-import type { ControllerProfile } from "@/lib/types";
+import type { ControllerProfile, LocalSettings } from "@/lib/types";
 import { BUILTIN_THEMES } from "@/theme/registry";
 import type { BuiltinThemeId, ThemeSelection } from "@/theme/types";
 import type { ConsoleAudioModel } from "@/components/console/shell/use-console-audio";
+import { installBridge, installsAvailable } from "@/lib/install";
+import { qk } from "@/lib/query-keys";
+import { useConsoleDisplay, type UiScale, type Underscan } from "@/components/console/shell/use-console-display";
+import { activateSettingsRow, adjustSettingsRow } from "@/components/console/settings/settings-actions";
+import { buildSettingsRows, type SettingsContext } from "@/components/console/settings/settings-model";
 
 /**
- * The Console settings app's model (#267, #268).
+ * The Console settings app's model (M5.2).
  *
- * Four sections — language, appearance, controllers, streaming — one row per
- * knob, no Apply: every change lands immediately and is read back by the shell.
- * Appearance is the Cabinet room: four rooms and eight knobs, with the
- * composition toggle and a reset that restores the room's own answers.
+ * Eight sections, one row per control, no Apply: every change lands immediately
+ * and is read back by the shell. The rows live in `settings/settings-model`, the
+ * verbs in `settings/settings-actions`; this hook only wires state, queries and
+ * the input cue.
  */
 export interface ConsoleSettingsInput {
   section: SettingsSectionId;
@@ -71,10 +63,13 @@ export interface ConsoleSettingsInput {
   pulse: (cue: CueId) => void;
   /** Opens the controller profile sheet, owned by the shell. */
   openProfiles: () => void;
-  /** Leaves for the desktop remote-play page. */
-  openRemotePlay: () => void;
   /** Output device and volume (#289); the OSD lives in the shell. */
   audio: ConsoleAudioModel;
+  hiddenCount: number;
+  clearHidden: () => void;
+  rescan: () => void;
+  /** Display settings, applied by the shell on the console root. */
+  display: ReturnType<typeof useConsoleDisplay>;
 }
 
 export interface ConsoleSettingsModel {
@@ -83,11 +78,17 @@ export interface ConsoleSettingsModel {
   adjust: (index: number, delta: -1 | 1) => void;
   /** The code of the account/device language, for the shell's own header. */
   localeLabel: string;
+  /** Auto / Compatible, for the System About block. */
+  graphicsMode: "auto" | "compatible";
+  /** The saved desktop settings, for the About panel. */
+  desktop: LocalSettings | null;
+  desktopAvailable: boolean;
 }
 
 export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettingsModel {
   const { user, updateLocale } = useAuth();
   const { locale, deviceOverride, setLocale, clearDeviceOverride } = useI18n();
+  const queryClient = useQueryClient();
   const {
     section,
     layout,
@@ -112,9 +113,35 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
     emit,
     pulse,
     openProfiles,
-    openRemotePlay,
     audio,
+    hiddenCount,
+    clearHidden,
+    rescan,
+    display,
   } = input;
+
+  const desktopAvailable = installsAvailable();
+  const desktopQuery = useQuery({
+    queryKey: qk.desktopSettings,
+    queryFn: () => installBridge.settings(),
+    enabled: desktopAvailable,
+    staleTime: 30_000,
+  });
+  const desktop = desktopQuery.data ?? null;
+
+  const saveDesktop = (patch: Partial<LocalSettings>) => {
+    if (!desktopAvailable) return;
+    const next = { ...(desktop ?? ({} as LocalSettings)), ...patch };
+    queryClient.setQueryData(qk.desktopSettings, next);
+    void installBridge
+      .saveSettings(next)
+      .then((saved) => {
+        if (saved) queryClient.setQueryData(qk.desktopSettings, saved);
+      })
+      .catch(() => {
+        void queryClient.invalidateQueries({ queryKey: qk.desktopSettings });
+      });
+  };
 
   const localeChoices = useMemo(() => selectableLocales(), []);
 
@@ -156,245 +183,98 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
     const next = themeChoices[wrapIndex(idx, delta, themeChoices.length)] ?? "system";
     setTheme(next);
   };
+  const activeBuiltin = BUILTIN_THEMES.find((entry) => entry.id === currentThemeId);
+  const themeLabel =
+    currentThemeId === "system" ? t("Follow the system") : (activeBuiltin?.label ?? t("Dark"));
+
+  const soundVolume = clampVolume(prefs.sound.volume);
+  const soundOn = room.sound !== "off";
+  const cycleSound = (delta: -1 | 1) => {
+    const next = cycleChoice(KNOB_VALUES.sound, room.sound, delta);
+    uiSound.setPrefs({ enabled: next !== "off", volume: soundVolume });
+    setRoom({ ...room, sound: next });
+  };
+  const stepSoundVolume = (delta: -1 | 1) => {
+    const next = { ...prefs.sound, volume: stepVolume(prefs.sound.volume, delta) };
+    uiSound.setPrefs({ ...next, enabled: soundOn });
+    updatePrefs({ sound: next });
+  };
 
   const cycleLayout = (delta: -1 | 1) => {
-    const next = BIG_PICTURE_LAYOUTS[wrapIndex(BIG_PICTURE_LAYOUTS.indexOf(layout), delta, BIG_PICTURE_LAYOUTS.length)];
+    const next =
+      BIG_PICTURE_LAYOUTS[
+        wrapIndex(BIG_PICTURE_LAYOUTS.indexOf(layout), delta, BIG_PICTURE_LAYOUTS.length)
+      ];
     if (!next || next === layout) return;
     setLayout(next);
     markLayoutTouched();
   };
 
-  const rows: SettingsRow[] = (() => {
-    if (section === "language") {
-      const entries: SettingsRow[] = [
-        {
-          id: "language",
-          label: t("Language"),
-          detail: t("Applies to your account on every device. A device override stays on this device."),
-          value: localeMeta(locale).label,
-          kind: "choice",
-        },
-        {
-          id: "device-only",
-          label: t("Only this device"),
-          detail: t("Changes apply immediately."),
-          value: deviceOnly ? t("On") : t("Off"),
-          kind: "toggle",
-        },
-      ];
-      if (deviceOverride) {
-        entries.push({
-          id: "account-default",
-          label: t("Use account default"),
-          detail: t("Applies to your account on every device. A device override stays on this device."),
-          value: t("Select"),
-          kind: "action",
-        });
-      }
-      return entries;
-    }
-    if (section === "appearance") {
-      const activeBuiltin = BUILTIN_THEMES.find((entry) => entry.id === currentThemeId);
-      const themeValue =
-        currentThemeId === "system" ? t("Follow the system") : activeBuiltin ? activeBuiltin.label : t("Dark");
-      const accentNote =
-        room.accent === "artwork" && artworkAccent !== null
-          ? artworkAccentNote(true)
-          : room.accent === "artwork"
-            ? artworkAccentNote(false)
-            : null;
-      return [
-        {
-          id: "layout",
-          label: t("Composition"),
-          detail: layoutDescription(layout),
-          value: layoutLabel(layout),
-          kind: "choice",
-        },
-        {
-          id: "knob-room",
-          label: t("Room"),
-          detail: consoleRoomDescription(room.room),
-          value: consoleRoomLabel(room.room),
-          kind: "choice",
-        },
-        {
-          id: "knob-accent",
-          label: t("Accent"),
-          detail: accentNote ?? consoleKnobDescription("accent"),
-          value: consoleAccentLabel(room.accent),
-          kind: "choice",
-        },
-        {
-          id: "knob-wall",
-          label: t("Wall"),
-          detail: consoleKnobDescription("wall"),
-          value: consoleWallLabel(room.wall),
-          kind: "choice",
-        },
-        {
-          id: "knob-corners",
-          label: t("Corners"),
-          detail: consoleKnobDescription("corners"),
-          value: consoleCornersLabel(room.corners),
-          kind: "choice",
-        },
-        {
-          id: "knob-density",
-          label: t("Density"),
-          detail: consoleKnobDescription("density"),
-          value: consoleDensityLabel(room.density),
-          kind: "choice",
-        },
-        {
-          id: "motion",
-          label: t("Motion"),
-          detail: consoleKnobDescription("motion"),
-          value: consoleMotionLabel(motion),
-          kind: "choice",
-        },
-        {
-          id: "knob-sound",
-          label: t("Sound"),
-          detail: consoleKnobDescription("sound"),
-          value: consoleSoundLabel(room.sound),
-          kind: "choice",
-        },
-        {
-          id: "knob-haptics",
-          label: t("Haptics"),
-          detail: consoleKnobDescription("haptics"),
-          value: consoleHapticsLabel(room.haptics),
-          kind: "choice",
-        },
-        {
-          id: "theme",
-          label: t("Theme"),
-          detail: t("Theme applies to this browser; language is saved to your account."),
-          value: themeValue,
-          kind: "choice",
-        },
-        {
-          id: "console-reset",
-          label: t("Reset section"),
-          detail: t("Back to the room's own wall, corners, density, sound and haptics."),
-          value: t("Reset"),
-          kind: "action",
-        },
-      ];
-    }
-    if (section === "controllers") {
-      return [
-        {
-          id: "profile",
-          label: t("Controller profile"),
-          detail: padConnected ? `${padFamilyName} · ${activeProfile.name}` : t("No controller detected."),
-          value: activeProfile.name,
-          kind: "action",
-        },
-        {
-          id: "vibration",
-          label: t("Vibration"),
-          detail: t("Switch the pad setup and vibration."),
-          value: room.haptics !== "off" ? t("On") : t("Off"),
-          kind: "toggle",
-        },
-        {
-          id: "haptics-strength",
-          label: t("Haptics strength"),
-          detail: t("Standard or strong rumble on this device. Off silences the pad."),
-          value: hapticsStrengthLabel(room.haptics),
-          kind: "choice",
-        },
-        {
-          id: "sound",
-          label: t("UI sounds"),
-          detail: t("Short cues for movement, confirmations and launches. Silent while a game runs."),
-          value: room.sound !== "off" ? t("On") : t("Off"),
-          kind: "toggle",
-        },
-        {
-          id: "sound-volume",
-          label: t("Volume"),
-          detail: t("Applies to this device. 0 % is silent even when the cues are on."),
-          value: `${Math.round(clampVolume(prefs.sound.volume) * 100)}%`,
-          kind: "choice",
-        },
-        {
-          id: "sound-test",
-          label: t("Test sound"),
-          detail: t("Plays the confirm cue."),
-          value: t("Play"),
-          kind: "action",
-          disabled: room.sound === "off" || clampVolume(prefs.sound.volume) <= 0,
-          reason: room.sound === "off" ? t("UI sounds are off.") : t("Volume is at 0 %."),
-        },
-        {
-          id: "haptics-test",
-          label: t("Test pulse"),
-          detail: t("Rumbles once on the connected controller."),
-          value: t("Play"),
-          kind: "action",
-          disabled: !hapticsActive || !padConnected,
-          reason: padConnected ? t("Haptics are off.") : t("No controller detected."),
-        },
-      ];
-    }
-    if (section === "audio") {
-      const unsupported = t("Audio routing needs PipeWire or PulseAudio (pactl) on this Linux desktop.");
-      return [
-        {
-          id: "audio-device",
-          label: t("Output device"),
-          detail: audio.supported
-            ? t("Every game without its own device, and the console, play here.")
-            : unsupported,
-          value: audio.selectedLabel,
-          kind: "choice",
-          disabled: !audio.supported || audio.busy,
-          reason: unsupported,
-        },
-        {
-          id: "audio-volume",
-          label: t("Volume"),
-          detail: t("Steps by 5 %. The OSD shows the level the sound server reports."),
-          value: audio.muted ? t("Muted") : `${audio.volume}%`,
-          kind: "choice",
-          disabled: !audio.supported,
-          reason: unsupported,
-        },
-        {
-          id: "audio-mute",
-          label: t("Mute"),
-          detail: t("Silences the selected output until you unmute it."),
-          value: audio.muted ? t("On") : t("Off"),
-          kind: "toggle",
-          disabled: !audio.supported,
-          reason: unsupported,
-        },
-        {
-          id: "audio-test",
-          label: t("Test device"),
-          detail: t("Plays a short tone on the selected output."),
-          value: t("Play"),
-          kind: "action",
-          disabled: !audio.supported,
-          reason: unsupported,
-        },
-      ];
-    }
-    return [
-      {
-        id: "remote-play",
-        label: t("Remote play"),
-        detail: t(
-          "Publish the Ludex library as Sunshine apps and start streams from Moonlight. Ludex never bundles either application.",
-        ),
-        value: t("Set up remote play"),
-        kind: "action",
-      },
-    ];
-  })();
+  const cycleUiScale = (delta: -1 | 1) =>
+    display.setUiScale(
+      (["compact", "standard", "large"] as readonly UiScale[])[
+        wrapIndex(
+          (["compact", "standard", "large"] as readonly UiScale[]).indexOf(display.display.uiScale),
+          delta,
+          3,
+        )
+      ] ?? "standard",
+    );
+  const cycleUnderscan = (delta: -1 | 1) =>
+    display.setUnderscan(
+      (["standard", "wide", "max"] as readonly Underscan[])[
+        wrapIndex(
+          (["standard", "wide", "max"] as readonly Underscan[]).indexOf(display.display.underscan),
+          delta,
+          3,
+        )
+      ] ?? "standard",
+    );
+  const cycleMotion = (delta: -1 | 1) => setMotion(cycleChoice(MOTION_MODES, motion, delta));
+
+  const ctx: SettingsContext = {
+    localeLabel: localeMeta(locale).label,
+    deviceOnly,
+    hasDeviceOverride: Boolean(deviceOverride),
+    cycleLocale: (delta) => void cycleLocale(delta),
+    setDeviceOnly,
+    applyAccountDefault: () => void applyAccountDefault(),
+    uiScale: display.display.uiScale,
+    underscan: display.display.underscan,
+    cycleUiScale,
+    cycleUnderscan,
+    motion,
+    cycleMotion,
+    themeLabel,
+    cycleTheme,
+    room,
+    setRoom: (next) =>
+      setRoom(next.room !== room.room ? withConsoleRoom(next, next.room) : next),
+    resetRoom: () => setRoom(resetConsoleRoom(room)),
+    artworkAccent,
+    audio,
+    soundOn,
+    soundVolume,
+    cycleSound,
+    stepSoundVolume,
+    testSound: () => uiSound.play("confirm"),
+    layout,
+    cycleLayout,
+    hiddenCount,
+    clearHidden,
+    rescan,
+    desktopAvailable,
+    desktop,
+    saveDesktop,
+    padConnected,
+    padFamilyName,
+    activeProfile,
+    hapticsActive,
+    pulse,
+    openProfiles,
+  };
+
+  const rows = useMemo(() => buildSettingsRows(section, ctx), [section, ctx]);
 
   const activate = (index: number) => {
     const row = rows[index];
@@ -405,119 +285,10 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
       emit("click");
       return;
     }
-    switch (row.id) {
-      case "language":
-        emit("confirm");
-        void cycleLocale(1);
-        return;
-      case "device-only":
-        emit("confirm");
-        setDeviceOnly(!deviceOnly);
-        return;
-      case "account-default":
-        emit("confirm");
-        void applyAccountDefault();
-        return;
-      case "layout":
-        emit("confirm");
-        cycleLayout(1);
-        return;
-      case "knob-room":
-        emit("confirm");
-        setRoom(withConsoleRoom(room, cycleChoice(KNOB_VALUES.room, room.room, 1)));
-        return;
-      case "knob-accent":
-        emit("confirm");
-        setRoom({ ...room, accent: cycleChoice(KNOB_VALUES.accent, room.accent, 1) });
-        return;
-      case "knob-wall":
-        emit("confirm");
-        setRoom({ ...room, wall: cycleChoice(KNOB_VALUES.wall, room.wall, 1) });
-        return;
-      case "knob-corners":
-        emit("confirm");
-        setRoom({ ...room, corners: cycleChoice(KNOB_VALUES.corners, room.corners, 1) });
-        return;
-      case "knob-density":
-        emit("confirm");
-        setRoom({ ...room, density: cycleChoice(KNOB_VALUES.density, room.density, 1) });
-        return;
-      case "motion":
-        emit("confirm");
-        setMotion(cycleChoice(MOTION_MODES, motion, 1));
-        return;
-      case "knob-sound":
-        emit("confirm");
-        setRoom({ ...room, sound: cycleChoice(KNOB_VALUES.sound, room.sound, 1) });
-        return;
-      case "knob-haptics":
-        emit("confirm");
-        setRoom({ ...room, haptics: cycleChoice(KNOB_VALUES.haptics, room.haptics, 1) });
-        return;
-      case "console-reset":
-        emit("confirm");
-        setRoom(resetConsoleRoom(room));
-        return;
-      case "theme":
-        emit("confirm");
-        cycleTheme(1);
-        return;
-      case "profile":
-        openProfiles();
-        return;
-      case "vibration": {
-        emit("confirm");
-        setRoom({ ...room, haptics: room.haptics === "off" ? "standard" : "off" });
-        return;
-      }
-      case "haptics-strength": {
-        emit("confirm");
-        setRoom({ ...room, haptics: cycleChoice(KNOB_VALUES.haptics, room.haptics, 1) });
-        return;
-      }
-      case "sound": {
-        // The sound knob owns the on/off and the reduced set; the cue plays
-        // after the new preference is applied, so muting is immediate.
-        const next = cycleChoice(KNOB_VALUES.sound, room.sound, 1);
-        uiSound.setPrefs({ ...prefs.sound, enabled: next !== "off" });
-        emit("confirm");
-        setRoom({ ...room, sound: next });
-        return;
-      }
-      case "sound-volume": {
-        const next = { ...prefs.sound, volume: stepVolume(prefs.sound.volume, 1) };
-        uiSound.setPrefs(next);
-        emit("confirm");
-        updatePrefs({ sound: next });
-        return;
-      }
-      case "sound-test":
-        // The cue is the feedback; a pointer press must not rumble.
-        uiSound.play("confirm");
-        return;
-      case "haptics-test":
-        pulse("confirm");
-        return;
-      case "audio-device":
-        emit("confirm");
-        audio.cycleDevice(1);
-        return;
-      case "audio-volume":
-        emit("confirm");
-        audio.step(1);
-        return;
-      case "audio-mute":
-        emit("confirm");
-        audio.toggleMute();
-        return;
-      case "audio-test":
-        audio.test();
-        return;
-      case "remote-play":
-        emit("confirm");
-        openRemotePlay();
-        return;
+    if (row.id !== "profile" && row.id !== "audio-test" && row.id !== "haptics-test") {
+      emit("confirm");
     }
+    activateSettingsRow(row.id, ctx);
   };
 
   const adjust = (index: number, delta: -1 | 1) => {
@@ -527,75 +298,21 @@ export function useConsoleSettings(input: ConsoleSettingsInput): ConsoleSettings
       emit("click");
       return;
     }
-    switch (row.id) {
-      case "language":
-        emit("move");
-        void cycleLocale(delta);
-        return;
-      case "layout":
-        emit("move");
-        cycleLayout(delta);
-        return;
-      case "knob-room":
-        emit("move");
-        setRoom(withConsoleRoom(room, cycleChoice(KNOB_VALUES.room, room.room, delta)));
-        return;
-      case "knob-accent":
-        emit("move");
-        setRoom({ ...room, accent: cycleChoice(KNOB_VALUES.accent, room.accent, delta) });
-        return;
-      case "knob-wall":
-        emit("move");
-        setRoom({ ...room, wall: cycleChoice(KNOB_VALUES.wall, room.wall, delta) });
-        return;
-      case "knob-corners":
-        emit("move");
-        setRoom({ ...room, corners: cycleChoice(KNOB_VALUES.corners, room.corners, delta) });
-        return;
-      case "knob-density":
-        emit("move");
-        setRoom({ ...room, density: cycleChoice(KNOB_VALUES.density, room.density, delta) });
-        return;
-      case "motion":
-        emit("move");
-        setMotion(cycleChoice(MOTION_MODES, motion, delta));
-        return;
-      case "knob-sound":
-        emit("move");
-        setRoom({ ...room, sound: cycleChoice(KNOB_VALUES.sound, room.sound, delta) });
-        return;
-      case "knob-haptics":
-        emit("move");
-        setRoom({ ...room, haptics: cycleChoice(KNOB_VALUES.haptics, room.haptics, delta) });
-        return;
-      case "theme":
-        emit("move");
-        cycleTheme(delta);
-        return;
-      case "sound-volume": {
-        const next = { ...prefs.sound, volume: stepVolume(prefs.sound.volume, delta) };
-        uiSound.setPrefs({ ...next, enabled: room.sound !== "off" });
-        emit("move");
-        updatePrefs({ sound: next });
-        return;
-      }
-      case "haptics-strength": {
-        emit("move");
-        setRoom({ ...room, haptics: cycleChoice(KNOB_VALUES.haptics, room.haptics, delta) });
-        return;
-      }
-      case "audio-device":
-        emit("move");
-        audio.cycleDevice(delta);
-        return;
-      case "audio-volume":
-        emit("move");
-        audio.step(delta);
-        return;
-      default:
-        return;
-    }
+    if (row.kind === "choice") emit("move");
+    adjustSettingsRow(row.id, ctx, delta);
   };
 
-  return { rows, activate, adjust, localeLabel: localeMeta(locale).label };
+  return {
+    rows,
+    activate,
+    adjust,
+    localeLabel: localeMeta(locale).label,
+    graphicsMode: desktop?.graphicsMode ?? "auto",
+    desktop,
+    desktopAvailable,
+  };
 }
+
+/** Re-exported for the shell's About block: the labels it prints stay one source. */
+export { layoutLabel, hapticsStrengthLabel, resetConsoleRoom };
+export type { SettingsRow };

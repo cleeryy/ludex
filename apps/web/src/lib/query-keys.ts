@@ -232,6 +232,7 @@ export const qk = {
   /* -------------------------------- desktop ------------------------------ */
 
   desktopSettings: ["desktop-settings"] as const,
+  runtimeGraphics: ["runtime-graphics"] as const,
   desktopLocations: ["desktop-locations"] as const,
   desktopStorageSuggestions: ["desktop-storage-suggestions"] as const,
   titleBarInfo: ["title-bar-info"] as const,

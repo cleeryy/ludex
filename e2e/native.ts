@@ -103,6 +103,7 @@ function installNativeBridgeScript(options: NativeBridgeOptions): void {
     serverPort: 0,
     streamInstall: true,
     downloadPolicy: "automatic",
+    graphicsMode: "auto",
   };
 
   const installedGames = () =>

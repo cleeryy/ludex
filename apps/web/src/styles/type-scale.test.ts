@@ -68,7 +68,10 @@ describe("console type scale", () => {
 
   it("scales with the display instead of staying at 1080p", () => {
     // The unit doubles from 1080p to 4K; the type must follow it.
-    const unit = /--bp-u:\s*clamp\(0\.72px,\s*0\.0521vw,\s*2\.2px\)/.exec(css);
+    // M5.2 multiplies the clamp by the Display scale (default 1).
+    const unit = /--bp-u:\s*calc\(clamp\(0\.72px,\s*0\.0521vw,\s*2\.2px\) \* var\(--bp-ui-scale\)\)/.exec(
+      css,
+    );
     expect(unit).not.toBeNull();
     // 0.0521vw * 3840 ≈ 2.0 px against 1.0003 px at 1920.
     expect((0.0521 * 3840) / 100).toBeGreaterThan(1.9);

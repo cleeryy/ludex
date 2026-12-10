@@ -40,6 +40,18 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- Console settings, downloads and notifications (M5): a 440u section rail
+  (General, Display, Audio, Controller, Library, Home, Downloads, System) with
+  a 1000u pane whose values sit next to their labels; Display gets a live UI
+  scale / safe-area preview and the global Motion control; System is the only
+  place with the version, the server and the install folders, plus the
+  persisted **Graphics rendering** choice (Auto / Compatible — Compatible sets
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` before the next window is created and only
+  for that launch). Downloads groups Active / Queue / History, draws one
+  `scaleX` bar per task, names the honest phases (Preparing, Downloading,
+  Installing, Space required) and quotes `MB/s`; Notifications is one list with
+  unread dots, two-line titles and relative-under-a-week / absolute-after time.
+
 - Console library and game page (M4): the library is a grid of the same Stage
   tile on one vertical `translate3d` track, with sort, filter and per-tile
   options sheets reachable by keyboard (X/Y/C) or by pad (X filter, Y sort on

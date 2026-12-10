@@ -204,17 +204,14 @@ test.describe("console player flows (#302)", () => {
     const errors = watchConsole(page);
     const pad = await installFakePad(page);
 
-    await page.goto(consoleUrl("/settings/appearance"));
+    await page.goto(consoleUrl("/settings/display"));
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
 
-    // Row 0 is the composition; row 1 is the room. Night is the default.
-    const room = page.getByRole("button", { name: /^Room: / });
-    await expect(room).toHaveAttribute("aria-label", "Room: Night");
-    await pad.tap("down");
-    await expect(room).toHaveAttribute("data-system-active", "true");
-
-    await pad.tap("a");
-    await expect(room).toHaveAttribute("aria-label", "Room: Projector");
+    // M5.2: the style row ("Display" section). Night is the default.
+    const style = page.getByRole("button", { name: /^Style: / });
+    await expect(style).toHaveAttribute("aria-label", "Style: Night");
+    await style.click();
+    await expect(style).toHaveAttribute("aria-label", "Style: Projector");
     // The applied value is the preview: the shell carries it as an attribute.
     await expect(page.locator("[data-console-room='projector']").first()).toBeVisible();
 
@@ -227,7 +224,7 @@ test.describe("console player flows (#302)", () => {
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^Room: / })).toHaveAttribute("aria-label", "Room: Projector");
+    await expect(page.getByRole("button", { name: /^Style: / })).toHaveAttribute("aria-label", "Style: Projector");
     await expect(page.locator("[data-console-room='projector']").first()).toBeVisible();
 
     errors.assertClean();

@@ -145,10 +145,44 @@ test("a Right press animates the rail, the tile and the two-layer backdrop", asy
   await expect(page.locator(".bp-root")).toBeVisible();
   await page.waitForTimeout(900);
   await pad.tap("rb");
-  await page.waitForTimeout(300);
+  // Let the shelf's own backdrop crossfade finish before sampling: the RB
+  // plate is 140 ms debounce + 280 ms fade, and a sampler that starts inside it
+  // can attribute both layers to the Right press (the M4 local flake). The
+  // Right measurement below still sees its own two-layer crossfade.
+  await expect(page.locator("[data-bp-plate-top]")).toHaveCount(0, { timeout: 5_000 });
+  await page.waitForTimeout(150);
 
+  // Record the whole press: the backdrop starts its 140 ms debounce, then
+  // fades 280 ms. Installing the sampler after the hold (the old shape) could
+  // miss both layers when the shelf had only two games, because the hold had
+  // already reached the edge and the follow-up tap was a no-op.
+  await page.evaluate(() => {
+    const holder = window as unknown as {
+      __stageRec: Array<{ plates: number; opacity: number | null; running: boolean }>;
+    };
+    holder.__stageRec = [];
+    const loop = () => {
+      const top = document.querySelector("[data-bp-plate-top]") as HTMLElement | null;
+      const running = top
+        ? top.getAnimations().some((animation) => {
+            if (animation.playState !== "running") return false;
+            const names = (animation as Animation & { transitionProperty?: string }).transitionProperty;
+            const frames = animation.effect?.getKeyframes?.() ?? [];
+            return Boolean(names?.includes("opacity")) || frames.some((frame) => "opacity" in frame);
+          })
+        : false;
+      holder.__stageRec.push({
+        plates: document.querySelectorAll(".bp-stage-plate").length,
+        opacity: top ? Number.parseFloat(getComputedStyle(top).opacity) : null,
+        running,
+      });
+      if (holder.__stageRec.length < 240) window.requestAnimationFrame(loop);
+    };
+    window.requestAnimationFrame(loop);
+  });
   const pressing = pad.hold("right", 320);
   await page.waitForTimeout(120);
+
   const moving = await page.evaluate(() => {
     const motion = (element: Element | null) =>
       element
@@ -176,35 +210,6 @@ test("a Right press animates the rail, the tile and the two-layer backdrop", asy
     };
   });
   await pressing;
-
-  // The backdrop starts its 140 ms debounce, then fades 280 ms. Record every
-  // frame from before the press so the mid-fade is observed whatever the
-  // decode time adds.
-  await page.evaluate(() => {
-    const holder = window as unknown as {
-      __stageRec: Array<{ plates: number; opacity: number | null; running: boolean }>;
-    };
-    holder.__stageRec = [];
-    const loop = () => {
-      const top = document.querySelector("[data-bp-plate-top]") as HTMLElement | null;
-      const running = top
-        ? top.getAnimations().some((animation) => {
-            if (animation.playState !== "running") return false;
-            const names = (animation as Animation & { transitionProperty?: string }).transitionProperty;
-            const frames = animation.effect?.getKeyframes?.() ?? [];
-            return Boolean(names?.includes("opacity")) || frames.some((frame) => "opacity" in frame);
-          })
-        : false;
-      holder.__stageRec.push({
-        plates: document.querySelectorAll(".bp-stage-plate").length,
-        opacity: top ? Number.parseFloat(getComputedStyle(top).opacity) : null,
-        running,
-      });
-      if (holder.__stageRec.length < 240) window.requestAnimationFrame(loop);
-    };
-    window.requestAnimationFrame(loop);
-  });
-  await pad.tap("right", 140);
   await page.waitForTimeout(1200);
   const backdrop = await page.evaluate(() => {
     const holder = window as unknown as {
