@@ -34,7 +34,7 @@ zip = "9"
 # land outside the destination). 0.21 turns bzip2 + ppmd on by default; keep
 # 0.13's effective feature set (compress, util, aes256) so no codec is linked
 # without a decision.
-sevenz-rust2 = { version = "0.21", default-features = false, features = ["compress", "util"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["compress", "util"] }
 unrar = "0.5"
 walkdir = "2"
 tempfile = "3"
