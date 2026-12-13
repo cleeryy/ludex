@@ -939,6 +939,20 @@ export interface DesktopHandoff {
   expiresAt: string;
 }
 
+/** Device pairing (M6-B): the short code the console shows, the opaque state
+    it polls with, and how often to poll. The token still arrives only through
+    the desktop-handoff claim + OIDC exchange. */
+export interface DevicePairing {
+  code: string;
+  state: string;
+  expiresAt: string;
+  intervalSeconds: number;
+}
+
+export interface DeviceApproval {
+  expiresAt: string;
+}
+
 /** `oidc_login_start` (#157): opened URL and the id used to poll/cancel. */
 export interface OidcLoginStart {
   sessionId: string;

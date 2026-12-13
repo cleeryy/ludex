@@ -4693,5 +4693,12 @@
   "How round the corners are.": "Насколько скруглены углы.",
   "How much room each item gets.": "Сколько места получает каждый элемент.",
   "Finish the setup at this address from another device.": "Завершите настройку по этому адресу с другого устройства.",
-  "Play offline": "Играть офлайн"
+  "Play offline": "Играть офлайн",
+  "Device paired. You can go back to the console.": "Устройство связано. Можно вернуться к консоли.",
+  "Enter the 6-character code shown on the console.": "Введите 6-символьный код с консоли.",
+  "Enter the code shown on the console to sign it in as you.": "Введите код с консоли, чтобы войти под своей учётной записью.",
+  "Pair a console": "Связать консоль",
+  "Pair device": "Связать устройство",
+  "Pairing code": "Код сопряжения",
+  "Pairing…": "Сопряжение…"
 }

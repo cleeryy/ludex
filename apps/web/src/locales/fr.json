@@ -4938,5 +4938,12 @@
   "How round the corners are.": "Arrondi des angles.",
   "How much room each item gets.": "Place accordée à chaque élément.",
   "Finish the setup at this address from another device.": "Terminez la configuration à cette adresse depuis un autre appareil.",
-  "Play offline": "Jouer hors-ligne"
+  "Play offline": "Jouer hors-ligne",
+  "Device paired. You can go back to the console.": "Appareil appairé. Vous pouvez retourner à la console.",
+  "Enter the 6-character code shown on the console.": "Saisissez le code à 6 caractères affiché sur la console.",
+  "Enter the code shown on the console to sign it in as you.": "Saisissez le code affiché sur la console pour la connecter en votre nom.",
+  "Pair a console": "Appairer une console",
+  "Pair device": "Appairer l'appareil",
+  "Pairing code": "Code d'appairage",
+  "Pairing…": "Appairage…"
 }

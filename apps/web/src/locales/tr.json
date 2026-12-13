@@ -4693,5 +4693,12 @@
   "How round the corners are.": "Köşelerin ne kadar yuvarlak olduğu.",
   "How much room each item gets.": "Her öğeye ne kadar yer verildiği.",
   "Finish the setup at this address from another device.": "Kurulumu başka bir cihazdan bu adresten tamamlayın.",
-  "Play offline": "Çevrimdışı oyna"
+  "Play offline": "Çevrimdışı oyna",
+  "Device paired. You can go back to the console.": "Cihaz eşleştirildi. Konsola dönebilirsiniz.",
+  "Enter the 6-character code shown on the console.": "Konsolda görünen 6 karakterlik kodu girin.",
+  "Enter the code shown on the console to sign it in as you.": "Konsolunuz olarak oturum açmak için konsoldaki kodu girin.",
+  "Pair a console": "Konsolu eşleştir",
+  "Pair device": "Cihazı eşleştir",
+  "Pairing code": "Eşleştirme kodu",
+  "Pairing…": "Eşleştiriliyor…"
 }

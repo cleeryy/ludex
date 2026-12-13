@@ -4103,5 +4103,12 @@
   "How round the corners are.": "Quanto sono arrotondati gli angoli.",
   "How much room each item gets.": "Quanto spazio riceve ogni elemento.",
   "Finish the setup at this address from another device.": "Completa la configurazione a questo indirizzo da un altro dispositivo.",
-  "Play offline": "Gioca offline"
+  "Play offline": "Gioca offline",
+  "Device paired. You can go back to the console.": "Dispositivo associato. Puoi tornare alla console.",
+  "Enter the 6-character code shown on the console.": "Inserisci il codice a 6 caratteri mostrato sulla console.",
+  "Enter the code shown on the console to sign it in as you.": "Inserisci il codice mostrato sulla console per accedervi con il tuo account.",
+  "Pair a console": "Associa una console",
+  "Pair device": "Associa dispositivo",
+  "Pairing code": "Codice di associazione",
+  "Pairing…": "Associazione…"
 }

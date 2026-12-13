@@ -136,6 +136,12 @@ export function AccountBody() {
 
       <PreferencesSyncPanel />
 
+      <p className="mt-4 text-label text-ink-3">
+        <Link to="/pair" className="underline-offset-4 hover:text-ink hover:underline">
+          {t("Pair a console")}
+        </Link>
+      </p>
+
       <AvatarPanel displayName={profileQuery.data?.displayName ?? user?.username ?? ""} />
 
       <SettingsGroup title={t("Password")} description={t("Eight characters or more.")}>

@@ -4692,5 +4692,12 @@
   "How round the corners are.": "모서리가 얼마나 둥근지입니다.",
   "How much room each item gets.": "각 항목에 주어지는 공간입니다.",
   "Finish the setup at this address from another device.": "다른 기기에서 이 주소로 설정을 마치세요.",
-  "Play offline": "오프라인으로 플레이"
+  "Play offline": "오프라인으로 플레이",
+  "Device paired. You can go back to the console.": "기기가 페어링되었습니다. 콘솔로 돌아갈 수 있습니다.",
+  "Enter the 6-character code shown on the console.": "콘솔에 표시되는 6자리 코드를 입력하세요.",
+  "Enter the code shown on the console to sign it in as you.": "콘솔에 표시되는 코드를 입력해 본인 계정으로 로그인하세요.",
+  "Pair a console": "콘솔 페어링",
+  "Pair device": "기기 페어링",
+  "Pairing code": "페어링 코드",
+  "Pairing…": "페어링 중…"
 }

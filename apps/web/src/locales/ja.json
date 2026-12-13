@@ -4693,5 +4693,12 @@
   "How round the corners are.": "角の丸み。",
   "How much room each item gets.": "各要素に与える余白。",
   "Finish the setup at this address from another device.": "別のデバイスからこのアドレスでセットアップを完了してください。",
-  "Play offline": "オフラインでプレイ"
+  "Play offline": "オフラインでプレイ",
+  "Device paired. You can go back to the console.": "デバイスをペアリングしました。コンソールに戻れます。",
+  "Enter the 6-character code shown on the console.": "コンソールに表示される6文字のコードを入力してください。",
+  "Enter the code shown on the console to sign it in as you.": "コンソールに表示されるコードを入力して、あなたとしてサインインします。",
+  "Pair a console": "コンソールをペアリング",
+  "Pair device": "デバイスをペアリング",
+  "Pairing code": "ペアリングコード",
+  "Pairing…": "ペアリング中…"
 }

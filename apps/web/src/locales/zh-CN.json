@@ -4693,5 +4693,12 @@
   "How round the corners are.": "圆角的弧度。",
   "How much room each item gets.": "每个项目获得的空间。",
   "Finish the setup at this address from another device.": "在另一台设备上通过此地址完成设置。",
-  "Play offline": "离线游玩"
+  "Play offline": "离线游玩",
+  "Device paired. You can go back to the console.": "设备已配对。你可以返回控制台。",
+  "Enter the 6-character code shown on the console.": "输入控制台上显示的 6 位代码。",
+  "Enter the code shown on the console to sign it in as you.": "输入控制台上显示的代码，以你的身份登录。",
+  "Pair a console": "配对控制台",
+  "Pair device": "配对设备",
+  "Pairing code": "配对代码",
+  "Pairing…": "配对中…"
 }
