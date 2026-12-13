@@ -64,7 +64,6 @@ export function PairingGate({ onUseAccount, serverAddress }: { onUseAccount: () 
 
   useEffect(() => {
     let cancelled = false;
-    let timer: number | undefined;
     const start = async () => {
       try {
         const next = await api.createDevicePairing();
@@ -78,7 +77,6 @@ export function PairingGate({ onUseAccount, serverAddress }: { onUseAccount: () 
     void start();
     return () => {
       cancelled = true;
-      if (timer !== undefined) window.clearInterval(timer);
     };
   }, []);
 
