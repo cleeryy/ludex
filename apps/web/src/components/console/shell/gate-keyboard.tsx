@@ -72,7 +72,7 @@ export function GateKeyGrid({
                 onPointerEnter={() => onHighlight(index)}
                 onClick={() => onPress(cell.key)}
                 className={cn(
-                  "bp-gate-key grid h-[calc(var(--bp-u)*56)] min-w-[calc(var(--bp-u)*56)] place-items-center rounded-[var(--bp-radius-cover)] border font-mono text-bp-body transition-colors",
+                  "bp-gate-key grid h-[calc(var(--bp-u)*44)] min-w-[calc(var(--bp-u)*44)] place-items-center rounded-[var(--bp-radius-cover)] border font-mono text-bp-body transition-colors",
                   wide && "flex-1",
                   selected
                     ? "border-signal bg-signal/20 text-ink"

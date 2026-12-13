@@ -4699,5 +4699,20 @@
   "Pair a console": "콘솔 페어링",
   "Pair device": "기기 페어링",
   "Pairing code": "페어링 코드",
-  "Pairing…": "페어링 중…"
+  "Pairing…": "페어링 중…",
+  "Code valid for {count} minutes": "코드는 {count}분 동안 유효합니다",
+  "Code valid for 1 minute": "코드는 1분 동안 유효합니다",
+  "Continue": "계속",
+  "Could not reach the server. Retrying…": "서버에 연결할 수 없습니다. 재시도 중…",
+  "Make yourself at home.": "편하게 자리를 잡으세요.",
+  "Open Ludex on your phone or computer, go to Pair, and enter:": "휴대전화나 컴퓨터에서 Ludex를 열고 페어링으로 이동해 입력하세요:",
+  "Or sign in with an account": "또는 계정으로 로그인",
+  "Pair with a code instead": "대신 코드로 페어링",
+  "Set the size and the safe area for this screen. You can change them later in Settings.": "이 화면의 크기와 안전 영역을 설정하세요. 나중에 설정에서 변경할 수 있습니다.",
+  "Sign in with this code.": "이 코드로 로그인하세요.",
+  "Scan library": "라이브러리 검색",
+  "Install the desktop app": "데스크톱 앱 설치",
+  "Change account": "계정 변경",
+  "No games match this view.": "이 보기에 맞는 게임이 없습니다.",
+  "Library scan could not start": "라이브러리 검색을 시작할 수 없습니다"
 }

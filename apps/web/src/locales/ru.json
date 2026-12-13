@@ -4700,5 +4700,20 @@
   "Pair a console": "Связать консоль",
   "Pair device": "Связать устройство",
   "Pairing code": "Код сопряжения",
-  "Pairing…": "Сопряжение…"
+  "Pairing…": "Сопряжение…",
+  "Code valid for {count} minutes": "Код действителен {count} мин.",
+  "Code valid for 1 minute": "Код действителен 1 минуту",
+  "Continue": "Продолжить",
+  "Could not reach the server. Retrying…": "Сервер недоступен. Повтор…",
+  "Make yourself at home.": "Устраивайтесь поудобнее.",
+  "Open Ludex on your phone or computer, go to Pair, and enter:": "Откройте Ludex на телефоне или компьютере, перейдите в «Связать» и введите:",
+  "Or sign in with an account": "Или войти с аккаунтом",
+  "Pair with a code instead": "Связать по коду",
+  "Set the size and the safe area for this screen. You can change them later in Settings.": "Настройте размер и безопасную зону для этого экрана. Позже можно изменить в настройках.",
+  "Sign in with this code.": "Войдите с этим кодом.",
+  "Scan library": "Сканировать библиотеку",
+  "Install the desktop app": "Установить приложение для компьютера",
+  "Change account": "Сменить аккаунт",
+  "No games match this view.": "Ни одна игра не соответствует этому виду.",
+  "Library scan could not start": "Не удалось запустить сканирование библиотеки"
 }

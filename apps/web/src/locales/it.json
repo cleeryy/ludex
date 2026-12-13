@@ -4110,5 +4110,20 @@
   "Pair a console": "Associa una console",
   "Pair device": "Associa dispositivo",
   "Pairing code": "Codice di associazione",
-  "Pairing…": "Associazione…"
+  "Pairing…": "Associazione…",
+  "Code valid for {count} minutes": "Codice valido {count} minuti",
+  "Code valid for 1 minute": "Codice valido 1 minuto",
+  "Continue": "Continua",
+  "Could not reach the server. Retrying…": "Server non raggiungibile. Nuovo tentativo…",
+  "Make yourself at home.": "Mettiti comodo.",
+  "Open Ludex on your phone or computer, go to Pair, and enter:": "Apri Ludex sul telefono o sul computer, vai ad Associa e inserisci:",
+  "Or sign in with an account": "Oppure accedi con un account",
+  "Pair with a code instead": "Associa con un codice",
+  "Set the size and the safe area for this screen. You can change them later in Settings.": "Imposta dimensione e area sicura per questo schermo. Puoi cambiarle poi nelle Impostazioni.",
+  "Sign in with this code.": "Accedi con questo codice.",
+  "Scan library": "Scansiona libreria",
+  "Install the desktop app": "Installa l'app desktop",
+  "Change account": "Cambia account",
+  "No games match this view.": "Nessun gioco corrisponde a questa vista.",
+  "Library scan could not start": "Impossibile avviare la scansione della libreria"
 }

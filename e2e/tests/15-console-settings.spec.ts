@@ -209,6 +209,8 @@ test("downloads draw one bar per task and fill it with scaleX", async ({ page })
   const serverUrl = process.env.LUDEX_E2E_BASE_URL ?? "http://127.0.0.1:8080";
   const token = process.env.LUDEX_E2E_TOKEN ?? "";
   const bridge = await installNativeBridge(page, { serverUrl, token, installed: [] });
+  // M6-C.2: this test targets Downloads, not the first-run display step.
+  await signInAsAdmin(page);
   const pad = await installFakePad(page);
 
   await page.goto(consoleUrl("/"));

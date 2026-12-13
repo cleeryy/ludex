@@ -284,11 +284,13 @@ async fn approvals_are_rate_limited_per_account() {
 }
 
 #[tokio::test]
-async fn pairing_requires_sso_like_the_exchange_it_feeds() {
+async fn pairing_creation_needs_no_provider() {
+    // M6 brief: create/approve are provider-independent; only the final
+    // exchange requires SSO (covered by the handoff suite).
     let server = TestServer::start().await;
-    let (status, error) = create_code(&server).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
-    assert_eq!(error["error"]["code"], "oidc_disabled");
+    let (status, body) = create_code(&server).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["code"].as_str().map(str::len), Some(6));
 }
 
 #[tokio::test]

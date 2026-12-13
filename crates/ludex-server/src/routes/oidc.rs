@@ -367,10 +367,9 @@ async fn create_device_code(
         .with_retry_after(wait));
     }
 
-    // Pairing only exists to hand a session to a device, and the claim feeds
-    // the OIDC exchange: without a provider there is nothing to pair.
-    state.oidc_client().await.ok_or_else(oidc_disabled)?;
-
+    // No SSO gate here (M6 brief): create/approve are provider-independent
+    // store operations; only the final exchange requires a provider, exactly
+    // like the handoff claim it reuses.
     let created = state.auth.device_codes.create()?;
 
     // The code and the state are credentials: the audit row carries the

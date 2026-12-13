@@ -1884,7 +1884,7 @@ export const mockApi = {
   async createDevicePairing(): Promise<DevicePairing> {
     await latency();
     return {
-      code: "DEMO42",
+      code: "ABC234",
       state: "mock-device-state-01234567890123456789012",
       expiresAt: new Date(Date.now() + 300_000).toISOString(),
       intervalSeconds: 5,

@@ -40,6 +40,14 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Added
 
+- Controller-only first run (M6): a cold console pairs by a 6-character code
+  (`POST /api/auth/device` + approve, redeemed through the existing desktop
+  handoff claim and OIDC exchange), the sign-in gate is pad-first on the
+  shared on-screen keyboard with a 24 px label floor, the setup gate names
+  the server address, offline counts playable installed games, one Display
+  step precedes Home, and the empty library offers scan / install the desktop
+  app / change account.
+
 - Console settings, downloads and notifications (M5): a 440u section rail
   (General, Display, Audio, Controller, Library, Home, Downloads, System) with
   a 1000u pane whose values sit next to their labels; Display gets a live UI

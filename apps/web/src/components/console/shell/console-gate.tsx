@@ -17,6 +17,7 @@ import { GATE_KEYS_FLAT, GateKeyGrid, gateKeyRowOf, moveGateKey } from "./gate-k
 import { applySearchKey } from "@/components/big-picture/search";
 import { getApiBase } from "@/lib/api";
 import { useInstalledGames } from "@/lib/hooks";
+import { PairingGate } from "./console-first-run";
 
 /**
  * Pad-driven Console gates (M6-A).
@@ -90,7 +91,7 @@ function ConsoleGateFrame({ children }: { children: ReactNode }) {
   return (
     <InputProvider>
       <div
-        className="bp-root relative grid min-h-dvh place-items-center overflow-hidden bg-bg px-6 text-ink"
+        className="bp-root relative flex min-h-dvh flex-col items-center justify-center overflow-y-auto bg-bg px-6 py-[var(--bp-safe-y)] text-ink"
         style={material.style}
         {...material.attributes}
       >
@@ -280,14 +281,19 @@ type GateField = "username" | "password" | "code";
 
 /** The console's own sign-in, pad-first: fields plus the shared OSK (M6-A.1). */
 export function ConsoleSignedOut() {
+  const [mode, setMode] = useState<"pair" | "form">("pair");
   return (
     <ConsoleGateFrame>
-      <SignedOutGate />
+      {mode === "pair" ? (
+        <PairingGate serverAddress={serverAddressLabel()} onUseAccount={() => setMode("form")} />
+      ) : (
+        <SignedOutGate onPair={() => setMode("pair")} />
+      )}
     </ConsoleGateFrame>
   );
 }
 
-function SignedOutGate() {
+function SignedOutGate({ onPair }: { onPair: () => void }) {
   const { signIn, completeMfaSignIn, setup } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -395,7 +401,10 @@ function SignedOutGate() {
       if (action === "down" || action === "up" || action === "left" || action === "right")
         move(action);
       else if (action === "confirm") confirm();
-      else if (action === "back" && zone === "keys") setZone("form");
+      else if (action === "back") {
+        if (zone === "keys") setZone("form");
+        else if (formIndex === 0) onPair();
+      }
     },
     onKey: (event) => {
       if (event.key === "ArrowDown") { move("down"); return true; }
@@ -485,6 +494,11 @@ function SignedOutGate() {
             <span className="text-bp-meta text-ink-3">{setup?.serverName ?? "Ludex"}</span>
           </div>
         </form>
+        <p className="mt-4">
+          <button type="button" className="text-bp-meta text-ink-3 underline-offset-4 hover:text-ink hover:underline" onClick={onPair}>
+            {t("Pair with a code instead")}
+          </button>
+        </p>
         <div className="mt-6">
           <GateKeyGrid
             active={keyIndex}

@@ -4700,5 +4700,20 @@
   "Pair a console": "コンソールをペアリング",
   "Pair device": "デバイスをペアリング",
   "Pairing code": "ペアリングコード",
-  "Pairing…": "ペアリング中…"
+  "Pairing…": "ペアリング中…",
+  "Code valid for {count} minutes": "コードの有効期間は{count}分です",
+  "Code valid for 1 minute": "コードの有効期間は1分です",
+  "Continue": "続ける",
+  "Could not reach the server. Retrying…": "サーバーに接続できません。再試行中…",
+  "Make yourself at home.": "ようこそ。",
+  "Open Ludex on your phone or computer, go to Pair, and enter:": "携帯またはコンピューターでLudexを開き、「ペアリング」に進んで入力してください：",
+  "Or sign in with an account": "またはアカウントでサインイン",
+  "Pair with a code instead": "代わりにコードでペアリング",
+  "Set the size and the safe area for this screen. You can change them later in Settings.": "この画面のサイズとセーフエリアを設定してください。後で設定から変更できます。",
+  "Sign in with this code.": "このコードでサインインしてください。",
+  "Scan library": "ライブラリをスキャン",
+  "Install the desktop app": "デスクトップアプリをインストール",
+  "Change account": "アカウントを変更",
+  "No games match this view.": "このビューに一致するゲームはありません。",
+  "Library scan could not start": "ライブラリのスキャンを開始できませんでした"
 }

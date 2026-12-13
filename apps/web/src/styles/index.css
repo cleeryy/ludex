@@ -2425,7 +2425,15 @@ a,
 
 .bp-gate-form input {
   font-size: max(24px, calc(var(--bp-u) * 28));
-  min-height: calc(var(--bp-u) * 64);
+  min-height: calc(var(--bp-u) * 56);
+}
+
+/* The whole gate (heading + form + keyboard) must fit a 720p band. */
+@media (max-height: 820px) {
+  .bp-gate-form h1 {
+    font-size: calc(var(--bp-u) * 40);
+    margin-top: calc(var(--bp-u) * 12);
+  }
 }
 
 .bp-gate-key[data-focused="true"] {

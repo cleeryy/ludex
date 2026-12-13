@@ -1,7 +1,7 @@
 {
   "generator": "e2e/console-screenshots.mjs",
-  "commit": "3f0bf87",
-  "generatedAt": "2026-12-10T00:36:17.282Z",
+  "commit": "6d480d0",
+  "generatedAt": "2026-12-13T13:34:39.049Z",
   "overscan": 0.05,
   "notes": [
     "Captured from the web build compiled with VITE_USE_MOCKS=true (demo adapter, no server).",
@@ -124,6 +124,36 @@
       "overscanFile": "docs/assets/screenshots/console/downloads-720-overscan.png",
       "safeArea": "64x36",
       "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "pairing",
+      "label": "Pairing gate",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/pairing-720.png",
+      "overscanFile": "docs/assets/screenshots/console/pairing-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 0,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "first-run",
+      "label": "First run display",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/first-run-720.png",
+      "overscanFile": "docs/assets/screenshots/console/first-run-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 0,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -267,6 +297,36 @@
       "pageErrors": []
     },
     {
+      "view": "pairing",
+      "label": "Pairing gate",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/pairing-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/pairing-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 0,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "first-run",
+      "label": "First run display",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/first-run-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/first-run-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 0,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
       "view": "notifications",
       "label": "Notifications",
       "resolution": "1920x1080",
@@ -394,6 +454,36 @@
       "overscanFile": "docs/assets/screenshots/console/downloads-2160-overscan.png",
       "safeArea": "192x108",
       "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "pairing",
+      "label": "Pairing gate",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/pairing-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/pairing-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 0,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "first-run",
+      "label": "First run display",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/first-run-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/first-run-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 0,
       "violations": [],
       "overscan": {
         "width": 3456,
