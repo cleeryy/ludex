@@ -2096,7 +2096,6 @@
   "Open Admin → Games": "Apri Admin → Giochi",
   "Open Console mode": "Apri la modalità Console",
   "Open Downloads to resume it.": "Apri Download per riprenderlo.",
-  "Open Ludex in a browser on another device to create the first account.": "Apri Ludex in un browser su un altro dispositivo per creare il primo account.",
   "Open a game and choose “Install on the desktop” to queue it from this phone.": "Apri un gioco e scegli \"Installa sul desktop\" per metterlo in coda da questo telefono.",
   "Open diagnostics settings": "Apri le impostazioni di diagnostica",
   "Open download settings": "Apri le impostazioni di download",
@@ -4102,5 +4101,7 @@
   "Read from the selected cover.": "Letto dalla copertina selezionata.",
   "No artwork to read; the theme accent is used.": "Nessuna copertina da leggere; si usa l'accento del tema.",
   "How round the corners are.": "Quanto sono arrotondati gli angoli.",
-  "How much room each item gets.": "Quanto spazio riceve ogni elemento."
+  "How much room each item gets.": "Quanto spazio riceve ogni elemento.",
+  "Finish the setup at this address from another device.": "Completa la configurazione a questo indirizzo da un altro dispositivo.",
+  "Play offline": "Gioca offline"
 }

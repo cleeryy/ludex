@@ -2347,7 +2347,6 @@
   "Open Admin → Games": "Yönetici → Oyunlar'ı aç",
   "Open Console mode": "Konsol modunu aç",
   "Open Downloads to resume it.": "Devam ettirmek için İndirilenler'i açın.",
-  "Open Ludex in a browser on another device to create the first account.": "İlk hesabı oluşturmak için Ludex'i başka bir cihazın tarayıcısında açın.",
   "Open Sunshine ports": "Sunshine bağlantı noktalarını aç",
   "Open Sunshine's ports?": "Sunshine bağlantı noktaları açılsın mı?",
   "Open a game and choose “Install on the desktop” to queue it from this phone.": "Bir oyun açın ve bu telefondan sıraya almak için \"Masaüstüne yükle\"yi seçin.",
@@ -4692,5 +4691,7 @@
   "Read from the selected cover.": "Seçili kapaktan okunur.",
   "No artwork to read; the theme accent is used.": "Okunacak kapak yok; tema vurgusu kullanılır.",
   "How round the corners are.": "Köşelerin ne kadar yuvarlak olduğu.",
-  "How much room each item gets.": "Her öğeye ne kadar yer verildiği."
+  "How much room each item gets.": "Her öğeye ne kadar yer verildiği.",
+  "Finish the setup at this address from another device.": "Kurulumu başka bir cihazdan bu adresten tamamlayın.",
+  "Play offline": "Çevrimdışı oyna"
 }

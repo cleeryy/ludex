@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { errorMessage } from "@/lib/http";
-import { t } from "@/lib/i18n";
+import { t, tn } from "@/lib/i18n";
 import { useAuth } from "@/state/auth";
 import { useSettings } from "@/state/settings";
 import { Wordmark } from "@/components/brand";
@@ -12,15 +12,22 @@ import {
   consoleRoomAttributes,
   type ConsoleRoomSettings,
 } from "@/theme/console-room";
+import { InputProvider, useInputScope } from "@/components/console/input/input-provider";
+import { GATE_KEYS_FLAT, GateKeyGrid, gateKeyRowOf, moveGateKey } from "./gate-keyboard";
+import { applySearchKey } from "@/components/big-picture/search";
+import { getApiBase } from "@/lib/api";
+import { useInstalledGames } from "@/lib/hooks";
 
 /**
- * Honest Console gates (#267, #268).
+ * Pad-driven Console gates (M6-A).
  *
  * Booting is a skeleton the shape of the stage and rail; signed out is a
- * 10-foot sign-in panel on the Cabinet material; no server and offline say so.
- * No spinner, no shimmer, no desktop flash — and the gates wear the Cabinet's
- * default room, because they render before the shell and before the player's
- * own room is known.
+ * 10-foot sign-in on the Cabinet material with the pad (fields + the shared
+ * on-screen keyboard); no server, setup and offline say so and name the
+ * server address and the working retry. The gates wear the Cabinet's default
+ * room, because they render before the shell and before the player's own room
+ * is known, and each mounts its own InputProvider scope: a console that boots
+ * cold must be drivable by the pad alone.
  */
 
 /** The Cabinet tokens a gate can render without the shell (#268). */
@@ -78,26 +85,68 @@ export function ConsoleBoot() {
   );
 }
 
-function ConsoleGateFrame({ children }: { children: React.ReactNode }) {
+function ConsoleGateFrame({ children }: { children: ReactNode }) {
   const material = useGateMaterial();
   return (
-    <div
-      className="bp-root relative grid min-h-dvh place-items-center overflow-hidden bg-bg px-6 text-ink"
-      style={material.style}
-      {...material.attributes}
-    >
-      <div className="arc-stripe fixed inset-x-0 top-0 z-20" aria-hidden="true" />
-      <div className="grain" aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-[520px]">{children}</div>
-    </div>
+    <InputProvider>
+      <div
+        className="bp-root relative grid min-h-dvh place-items-center overflow-hidden bg-bg px-6 text-ink"
+        style={material.style}
+        {...material.attributes}
+      >
+        <div className="arc-stripe fixed inset-x-0 top-0 z-20" aria-hidden="true" />
+        <div className="grain" aria-hidden="true" />
+        <div className="relative z-10 w-full max-w-[640px]">{children}</div>
+      </div>
+    </InputProvider>
   );
+}
+
+/** One-action pad scope for the simple gates (Retry / Play offline). */
+function useGateButtons(actions: Array<() => void>) {
+  const [index, setIndex] = useState(0);
+  const clamped = Math.min(index, Math.max(0, actions.length - 1));
+  useInputScope({
+    id: "console-gate",
+    onAction: (action) => {
+      if (action === "confirm") actions[clamped]?.();
+      else if (action === "down" || action === "right")
+        setIndex((current) => Math.min(actions.length - 1, current + 1));
+      else if (action === "up" || action === "left") setIndex((current) => Math.max(0, current - 1));
+    },
+    onKey: (event) => {
+      if (event.key === "Enter") {
+        actions[clamped]?.();
+        return true;
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+        setIndex((current) => Math.min(actions.length - 1, current + 1));
+        return true;
+      }
+      if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+        setIndex((current) => Math.max(0, current - 1));
+        return true;
+      }
+      return false;
+    },
+  });
+  return { index: clamped, setIndex };
 }
 
 /** The server did not answer. The message stays selectable, like the desktop. */
 export function ConsoleNoServer({ message }: { message: string }) {
-  const { retryBoot } = useAuth();
   return (
     <ConsoleGateFrame>
+      <NoServerGate message={message} />
+    </ConsoleGateFrame>
+  );
+}
+
+function NoServerGate({ message }: { message: string }) {
+  const { retryBoot } = useAuth();
+  const { index } = useGateButtons([retryBoot]);
+  return (
+    <>
       <Wordmark height={48} cut="console" className="text-ink" />
       <h1 className="mt-6 text-bp-hero font-semibold leading-[1.02] tracking-[-0.02em]">
         {t("The server did not answer")}
@@ -107,18 +156,36 @@ export function ConsoleNoServer({ message }: { message: string }) {
         {t("Check that the Ludex server is running, then try again.")}
       </p>
       <div className="mt-6">
-        <Button variant="primary" size="lg" className="bp-button" onClick={retryBoot}>
+        <Button
+          variant="primary"
+          size="lg"
+          className="bp-button"
+          data-focused={index === 0 ? "true" : undefined}
+          onClick={retryBoot}
+        >
           {t("Try again")}
         </Button>
       </div>
+    </>
+  );
+}
+
+/** Offline: installed games stay playable when the device has any. */
+export function ConsoleOffline({ onRetry }: { onRetry: () => void }) {
+  return (
+    <ConsoleGateFrame>
+      <OfflineGate onRetry={onRetry} />
     </ConsoleGateFrame>
   );
 }
 
-/** Offline: the console is usable only when it can reach the library. */
-export function ConsoleOffline({ onRetry }: { onRetry: () => void }) {
+function OfflineGate({ onRetry }: { onRetry: () => void }) {
+  const installed = useInstalledGames().data ?? [];
+  const count = installed.length;
+  const actions = count > 0 ? [onRetry, onRetry] : [onRetry];
+  const { index, setIndex } = useGateButtons(actions);
   return (
-    <ConsoleGateFrame>
+    <>
       <Wordmark height={48} cut="console" className="text-ink" />
       <div className="mt-6 flex items-center gap-3">
         <span className="bp-dot" data-tone="muted" aria-hidden="true" />
@@ -127,34 +194,100 @@ export function ConsoleOffline({ onRetry }: { onRetry: () => void }) {
         </h1>
       </div>
       <p className="mt-3 text-bp-body leading-relaxed text-ink-2">
-        {t("Check the network, then try again.")}
+        {count > 0
+          ? tn(count, "1 installed game still plays", "{count} installed games still play")
+          : t("Check the network, then try again.")}
       </p>
-      <div className="mt-6">
-        <Button variant="primary" size="lg" className="bp-button" onClick={onRetry}>
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <Button
+          variant="primary"
+          size="lg"
+          className="bp-button"
+          data-focused={index === 0 ? "true" : undefined}
+          onClick={onRetry}
+          onPointerEnter={() => setIndex(0)}
+        >
           {t("Try again")}
         </Button>
+        {count > 0 && (
+          <Button
+            variant="outline"
+            size="lg"
+            className="bp-button"
+            data-focused={index === 1 ? "true" : undefined}
+            onClick={onRetry}
+            onPointerEnter={() => setIndex(1)}
+          >
+            {t("Play offline")}
+          </Button>
+        )}
       </div>
+    </>
+  );
+}
+
+/** The server address as the player must type it on another device. */
+export function serverAddressLabel(): string {
+  try {
+    const base = getApiBase();
+    return new URL(base).host || base;
+  } catch {
+    return typeof window !== "undefined" ? window.location.host : "";
+  }
+}
+
+/** Server not configured yet: name the address, then offer the retry. */
+export function ConsoleNeedsSetup() {
+  return (
+    <ConsoleGateFrame>
+      <NeedsSetupGate />
     </ConsoleGateFrame>
   );
 }
 
-/** The server has no account yet: setup is a desktop/phone task. */
-export function ConsoleNeedsSetup() {
+function NeedsSetupGate() {
+  const { retryBoot } = useAuth();
+  const { index } = useGateButtons([retryBoot]);
+  const address = serverAddressLabel();
   return (
-    <ConsoleGateFrame>
+    <>
       <Wordmark height={48} cut="console" className="text-ink" />
       <h1 className="mt-6 text-bp-hero font-semibold leading-[1.02] tracking-[-0.02em]">
         {t("Set up Ludex on the server before using the console.")}
       </h1>
       <p className="mt-3 text-bp-body leading-relaxed text-ink-2">
-        {t("Open Ludex in a browser on another device to create the first account.")}
+        {t("Finish the setup at this address from another device.")}
       </p>
+      <p className="mt-4 break-all text-bp-body font-semibold text-ink num" data-bp-server-address="true">
+        {address}
+      </p>
+      <div className="mt-6">
+        <Button
+          variant="primary"
+          size="lg"
+          className="bp-button"
+          data-focused={index === 0 ? "true" : undefined}
+          onClick={retryBoot}
+        >
+          {t("Try again")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+type GateField = "username" | "password" | "code";
+
+/** The console's own sign-in, pad-first: fields plus the shared OSK (M6-A.1). */
+export function ConsoleSignedOut() {
+  return (
+    <ConsoleGateFrame>
+      <SignedOutGate />
     </ConsoleGateFrame>
   );
 }
 
-/** The console's own sign-in, on console material and at console scale. */
-export function ConsoleSignedOut() {
+function SignedOutGate() {
   const { signIn, completeMfaSignIn, setup } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -162,9 +295,27 @@ export function ConsoleSignedOut() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [zone, setZone] = useState<"form" | "keys">("form");
+  const [formIndex, setFormIndex] = useState(0);
+  const [keyIndex, setKeyIndex] = useState(0);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const fields: GateField[] = challenge ? ["code"] : ["username", "password"];
+  const stops = [...fields, "submit" as const];
+  const activeStop = stops[Math.min(formIndex, stops.length - 1)] ?? "username";
+  const activeField: GateField = activeStop === "submit" ? (fields.at(-1) ?? "username") : activeStop;
+
+  const read = (field: GateField) =>
+    field === "username" ? username : field === "password" ? password : code;
+  const write = (field: GateField, value: string) => {
+    if (field === "username") setUsername(value);
+    else if (field === "password") setPassword(value);
+    else setCode(value);
+  };
+
+  const submit = async () => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -173,7 +324,11 @@ export function ConsoleSignedOut() {
         await completeMfaSignIn(challenge, code.trim());
       } else {
         const result = await signIn(username.trim(), password);
-        if (result.mfaRequired && result.challengeToken) setChallenge(result.challengeToken);
+        if (result.mfaRequired && result.challengeToken) {
+          setChallenge(result.challengeToken);
+          setFormIndex(0);
+          setZone("form");
+        }
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -182,59 +337,169 @@ export function ConsoleSignedOut() {
     }
   };
 
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submit();
+  };
+
+  const pressKey = (key: string) => {
+    write(activeField, applySearchKey(read(activeField), key));
+  };
+
+  // DOM focus follows the form zone; the keyboard zone owns its own ring, so
+  // only one input model is ever visible.
+  useEffect(() => {
+    if (zone !== "form") return;
+    const target =
+      activeStop === "username"
+        ? usernameRef.current
+        : activeStop === "password"
+          ? passwordRef.current
+          : activeStop === "code"
+            ? codeRef.current
+            : null;
+    target?.focus({ preventScroll: true });
+  }, [zone, activeStop]);
+
+  const move = (direction: "left" | "right" | "up" | "down") => {
+    if (zone === "keys") {
+      if (direction === "up" && gateKeyRowOf(keyIndex) === 0) {
+        setZone("form");
+        setFormIndex(stops.length - 1);
+        return;
+      }
+      setKeyIndex((current) => moveGateKey(current, direction));
+      return;
+    }
+    if (direction === "down") {
+      if (formIndex >= stops.length - 1) setZone("keys");
+      else setFormIndex((current) => current + 1);
+    } else if (direction === "up") {
+      setFormIndex((current) => Math.max(0, current - 1));
+    }
+  };
+
+  const confirm = () => {
+    if (zone === "keys") {
+      const key = GATE_KEYS_FLAT[keyIndex];
+      if (key) pressKey(key);
+      return;
+    }
+    if (activeStop === "submit") void submit();
+    else setZone("keys");
+  };
+
+  useInputScope({
+    id: "console-gate-signin",
+    onAction: (action) => {
+      if (action === "down" || action === "up" || action === "left" || action === "right")
+        move(action);
+      else if (action === "confirm") confirm();
+      else if (action === "back" && zone === "keys") setZone("form");
+    },
+    onKey: (event) => {
+      if (event.key === "ArrowDown") { move("down"); return true; }
+      if (event.key === "ArrowUp") { move("up"); return true; }
+      if (event.key === "ArrowLeft") { move("left"); return true; }
+      if (event.key === "ArrowRight") { move("right"); return true; }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        confirm();
+        return true;
+      }
+      if (event.key === "Escape" && zone === "keys") {
+        setZone("form");
+        return true;
+      }
+      // A real physical keystroke takes the visible input model back: the
+      // keyboard ring hides and the DOM field receives the character.
+      if (zone === "keys" && event.key.length === 1) {
+        setZone("form");
+        setFormIndex(stops.indexOf(activeField) === -1 ? 0 : stops.indexOf(activeField));
+      }
+      return false;
+    },
+  });
+
   return (
-    <ConsoleGateFrame>
-      <Wordmark height={48} cut="console" className="text-ink" />
-      <h1 className="mt-6 text-bp-hero font-semibold leading-[1.02] tracking-[-0.02em]">
-        {t("You are signed out.")}
-      </h1>
-      <p className="mt-2 text-bp-body leading-relaxed text-ink-2">
-        {t("Sign in on this device to use the console.")}
-      </p>
-      <form className="mt-6 flex flex-col gap-4" onSubmit={submit}>
-        {challenge ? (
-          <Field label={t("Verification code")}>
-            <Input
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              autoFocus
-            />
-          </Field>
-        ) : (
-          <>
-            <Field label={t("Username")}>
+    <div className="bp-gate-form">
+        <Wordmark height={48} cut="console" className="text-ink" />
+        <h1 className="mt-6 text-bp-hero font-semibold leading-[1.02] tracking-[-0.02em]">
+          {t("You are signed out.")}
+        </h1>
+        <p className="mt-2 text-bp-body leading-relaxed text-ink-2">
+          {t("Sign in on this device to use the console.")}
+        </p>
+        <form className="mt-6 flex flex-col gap-4" onSubmit={onSubmit}>
+          {challenge ? (
+            <Field label={t("Verification code")}>
               <Input
-                value={username}
-                onChange={(event) => setUsername(event.target.value)}
-                autoComplete="username"
-                autoFocus
+                ref={codeRef}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                data-focused={zone === "form" && activeStop === "code" ? "true" : undefined}
               />
             </Field>
-            <Field label={t("Password")}>
-              <Input
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete="current-password"
-              />
-            </Field>
-          </>
-        )}
-        {error && (
-          <p role="alert" className="flex items-start gap-2 text-bp-meta leading-relaxed text-danger">
-            <span className="bp-dot mt-2 shrink-0" aria-hidden="true" />
-            {error}
-          </p>
-        )}
-        <div className="flex items-center gap-3">
-          <Button type="submit" variant="primary" size="lg" className="bp-button" disabled={busy}>
-            {busy ? t("Signing in…") : t("Sign in")}
-          </Button>
-          <span className="text-bp-meta text-ink-3">{setup?.serverName ?? "Ludex"}</span>
+          ) : (
+            <>
+              <Field label={t("Username")}>
+                <Input
+                  ref={usernameRef}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  autoComplete="username"
+                  data-focused={zone === "form" && activeStop === "username" ? "true" : undefined}
+                />
+              </Field>
+              <Field label={t("Password")}>
+                <Input
+                  ref={passwordRef}
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  data-focused={zone === "form" && activeStop === "password" ? "true" : undefined}
+                />
+              </Field>
+            </>
+          )}
+          {error && (
+            <p role="alert" className="flex items-start gap-2 text-bp-meta leading-relaxed text-danger">
+              <span className="bp-dot mt-2 shrink-0" aria-hidden="true" />
+              {error}
+            </p>
+          )}
+          <div className="flex items-center gap-3">
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="bp-button"
+              disabled={busy}
+              data-focused={zone === "form" && activeStop === "submit" ? "true" : undefined}
+            >
+              {busy ? t("Signing in…") : t("Sign in")}
+            </Button>
+            <span className="text-bp-meta text-ink-3">{setup?.serverName ?? "Ludex"}</span>
+          </div>
+        </form>
+        <div className="mt-6">
+          <GateKeyGrid
+            active={keyIndex}
+            visible={zone === "keys"}
+            onHighlight={(index) => {
+              setKeyIndex(index);
+              setZone("keys");
+            }}
+            onPress={(key) => {
+              setZone("keys");
+              pressKey(key);
+            }}
+          />
         </div>
-      </form>
-    </ConsoleGateFrame>
+    </div>
   );
 }
+

@@ -2347,7 +2347,6 @@
   "Open Admin → Games": "관리 → 게임 열기",
   "Open Console mode": "콘솔 모드 열기",
   "Open Downloads to resume it.": "다운로드를 열어 재개하세요.",
-  "Open Ludex in a browser on another device to create the first account.": "다른 기기의 브라우저에서 Ludex를 열어 첫 계정을 만드세요.",
   "Open Sunshine ports": "Sunshine 포트 열기",
   "Open Sunshine's ports?": "Sunshine 포트를 열까요?",
   "Open a game and choose “Install on the desktop” to queue it from this phone.": "게임을 열고 \"데스크톱에 설치\"를 선택하여 이 휴대폰에서 게임을 대기열에 추가하세요.",
@@ -4691,5 +4690,7 @@
   "Read from the selected cover.": "선택한 커버에서 읽습니다.",
   "No artwork to read; the theme accent is used.": "읽을 아트워크가 없어 테마 강조색을 사용합니다.",
   "How round the corners are.": "모서리가 얼마나 둥근지입니다.",
-  "How much room each item gets.": "각 항목에 주어지는 공간입니다."
+  "How much room each item gets.": "각 항목에 주어지는 공간입니다.",
+  "Finish the setup at this address from another device.": "다른 기기에서 이 주소로 설정을 마치세요.",
+  "Play offline": "오프라인으로 플레이"
 }

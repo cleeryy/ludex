@@ -2347,7 +2347,6 @@
   "Open Admin → Games": "打开 管理 → 游戏",
   "Open Console mode": "打开控制台模式",
   "Open Downloads to resume it.": "打开下载以恢复它。",
-  "Open Ludex in a browser on another device to create the first account.": "请在其他设备的浏览器中打开 Ludex，创建第一个账户。",
   "Open Sunshine ports": "打开 Sunshine 端口",
   "Open Sunshine's ports?": "打开 Sunshine 的端口？",
   "Open a game and choose “Install on the desktop” to queue it from this phone.": "打开游戏并选择“安装在桌面上”以从该手机将其排队。",
@@ -4692,5 +4691,7 @@
   "Read from the selected cover.": "从所选封面读取。",
   "No artwork to read; the theme accent is used.": "没有可读取的封面；使用主题强调色。",
   "How round the corners are.": "圆角的弧度。",
-  "How much room each item gets.": "每个项目获得的空间。"
+  "How much room each item gets.": "每个项目获得的空间。",
+  "Finish the setup at this address from another device.": "在另一台设备上通过此地址完成设置。",
+  "Play offline": "离线游玩"
 }

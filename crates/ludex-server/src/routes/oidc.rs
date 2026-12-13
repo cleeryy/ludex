@@ -18,6 +18,7 @@ use crate::api_keys::Scope;
 use crate::audit::actions;
 use crate::auth::AuthUser;
 use crate::desktop_handoff::{self, expiry_datetime, EXCHANGE_CODE_TTL};
+use crate::device_pairing;
 use crate::error::ApiError;
 use crate::events::{Actor, Event};
 use crate::extract::{ApiQuery, JsonBody};
@@ -34,6 +35,8 @@ pub fn router() -> Router<AppState> {
         .route("/auth/oidc/exchange", post(exchange))
         .route("/auth/desktop-handoff", post(desktop_handoff))
         .route("/auth/desktop-handoff/claim", post(claim_handoff))
+        .route("/auth/device", post(create_device_code))
+        .route("/auth/device/approve", post(approve_device_code))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -85,6 +88,39 @@ pub struct DesktopHandoffClaimResponse {
     /// Single-use exchange code. Not a token.
     pub code: String,
     /// When the code stops working.
+    pub expires_at: DateTime<Utc>,
+}
+
+/// `POST /api/auth/device` response (M6-B).
+///
+/// Carries the short user-facing code and the opaque poll state. Never contains
+/// a token.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicePairingCreateResponse {
+    /// Six characters the user types on a signed-in device.
+    pub code: String,
+    /// Opaque state the device polls at `/api/auth/desktop-handoff/claim`.
+    pub state: String,
+    /// When the pending pairing stops working.
+    pub expires_at: DateTime<Utc>,
+    /// Suggested poll interval for the claim endpoint, in seconds.
+    pub interval_seconds: u32,
+}
+
+/// `POST /api/auth/device/approve` body (M6-B).
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicePairingApproveRequest {
+    /// The code shown on the device. Case and surrounding space are ignored.
+    pub code: String,
+}
+
+/// Approval response. Never contains the code, the state or a token.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicePairingApproveResponse {
+    /// When the pairing stops working.
     pub expires_at: DateTime<Utc>,
 }
 
@@ -311,6 +347,125 @@ async fn claim_handoff(
     Ok(response)
 }
 
+/// Creates a device pairing code (M6-B).
+///
+/// Unauthenticated by design: the device has no session yet. The response
+/// carries the six-character code and the opaque poll state, never a token. The
+/// code is approved by a signed-in account on another device and redeemed
+/// through the existing handoff claim and OIDC exchange.
+async fn create_device_code(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+) -> Result<Response, ApiError> {
+    let ip = peer.ip();
+    let limit_key = format!("device-create:{ip}");
+    if let Err(wait) = state.auth.device_create_limits.check(&limit_key) {
+        return Err(ApiError::too_many_requests(
+            "device_throttled",
+            format!("Too many device pairing attempts. Try again in {wait} seconds."),
+        )
+        .with_retry_after(wait));
+    }
+
+    // Pairing only exists to hand a session to a device, and the claim feeds
+    // the OIDC exchange: without a provider there is nothing to pair.
+    state.oidc_client().await.ok_or_else(oidc_disabled)?;
+
+    let created = state.auth.device_codes.create()?;
+
+    // The code and the state are credentials: the audit row carries the
+    // address only.
+    state
+        .core
+        .events
+        .emit(Event::new(actions::DEVICE_CODE_CREATED, Actor::System).ip(Some(ip)));
+
+    let mut response = Json(DevicePairingCreateResponse {
+        code: created.code,
+        state: created.state,
+        expires_at: expiry_datetime(created.expires_at),
+        interval_seconds: device_pairing::POLL_INTERVAL_SECONDS,
+    })
+    .into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// Approves a device pairing code for the calling account (M6-B).
+///
+/// The account is bound to the device's state through the desktop handoff
+/// store, so the device claims the one-time code with the same endpoint the
+/// desktop app already polls. Unknown, expired and malformed codes answer the
+/// same `410`; a code already approved by another account answers `409`.
+async fn approve_device_code(
+    State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    user: AuthUser,
+    JsonBody(request): JsonBody<DevicePairingApproveRequest>,
+) -> Result<Json<DevicePairingApproveResponse>, ApiError> {
+    user.require_scope(Scope::Write)?;
+    let limit_key = format!("device-approve:{}", user.id);
+    if let Err(wait) = state.auth.device_approve_limits.check(&limit_key) {
+        return Err(ApiError::too_many_requests(
+            "device_throttled",
+            format!("Too many device pairing attempts. Try again in {wait} seconds."),
+        )
+        .with_retry_after(wait));
+    }
+
+    let code = device_pairing::normalize_code(&request.code);
+    if !device_pairing::valid_code(&code) {
+        return Err(device_unavailable());
+    }
+
+    let expires_at = state
+        .auth
+        .device_codes
+        .approve(
+            &code,
+            user.id,
+            &state.auth.desktop_handoffs,
+            &state.auth.exchange_codes,
+        )
+        .map_err(approve_failure)?;
+
+    state.core.events.emit(
+        Event::new(actions::DEVICE_CODE_APPROVED, user.actor())
+            .target("user", user.id.to_string())
+            .metadata(json!({ "expiresAt": expiry_datetime(expires_at) }))
+            .ip(Some(peer.ip())),
+    );
+    Ok(Json(DevicePairingApproveResponse {
+        expires_at: expiry_datetime(expires_at),
+    }))
+}
+
+/// The one answer for an unknown, expired or malformed pairing code.
+fn device_unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::GONE,
+        "device_unavailable",
+        "This pairing code is unknown, expired or already approved by another account. Generate a new code on the device.",
+    )
+}
+
+/// Maps a store refusal onto the API error contract.
+fn approve_failure(error: device_pairing::ApproveError) -> ApiError {
+    match error {
+        device_pairing::ApproveError::Unavailable => device_unavailable(),
+        device_pairing::ApproveError::Conflict => ApiError::conflict(
+            "device_state_conflict",
+            "This pairing code was already approved by another account. Generate a new code on the device.",
+        ),
+        device_pairing::ApproveError::Busy => ApiError::too_many_requests(
+            "device_busy",
+            "Too many pending device pairings; try again shortly",
+        ),
+    }
+}
+
 fn oidc_disabled() -> ApiError {
     ApiError::not_found("oidc_disabled", "SSO is not configured on this server")
 }
@@ -343,6 +498,32 @@ pub(crate) const DOCS: &[RouteDoc] = &[
                 Payload::Schema("DesktopHandoffClaimResponse"),
             ),
             "DesktopHandoffClaimRequest",
+        ),
+        200,
+    ),
+    // Device pairing with a short code (M6-B)
+    ok(
+        route(
+            HttpMethod::Post,
+            "/auth/device",
+            "Authentication",
+            "Create a device pairing code",
+            Auth::Public,
+            Payload::Schema("DevicePairingCreateResponse"),
+        ),
+        200,
+    ),
+    ok(
+        body(
+            route(
+                HttpMethod::Post,
+                "/auth/device/approve",
+                "Authentication",
+                "Approve a device pairing code for the current account",
+                Auth::Session,
+                Payload::Schema("DevicePairingApproveResponse"),
+            ),
+            "DevicePairingApproveRequest",
         ),
         200,
     ),

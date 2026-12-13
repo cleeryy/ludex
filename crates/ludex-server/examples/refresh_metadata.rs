@@ -81,12 +81,17 @@ async fn main() -> Result<()> {
             desktop_handoffs: Arc::new(ludex_server::desktop_handoff::DesktopHandoffs::new(
                 std::time::Duration::from_secs(120),
             )),
+            device_codes: Arc::new(ludex_server::device_pairing::DeviceCodes::new(
+                ludex_server::device_pairing::DEVICE_TTL,
+            )),
             exchange_codes: Arc::new(ludex_server::desktop_handoff::ExchangeCodes::new()),
             diagnostics_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
             invitation_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
             mfa_attempt_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
             handoff_create_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
             handoff_claim_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
+            device_create_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
+            device_approve_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
             friend_request_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
             device_heartbeat_limits: Arc::new(ludex_server::security::AttemptCounter::disabled()),
         }),

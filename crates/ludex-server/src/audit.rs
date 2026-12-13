@@ -86,6 +86,12 @@ pub mod actions {
     pub const OIDC_HANDOFF_CLAIMED: &str = "oidc.handoff_claimed";
     /// A handoff claim was rejected (unknown, expired, used or invalid state).
     pub const OIDC_HANDOFF_FAILED: &str = "oidc.handoff_failed";
+    /// A device pairing code was created for an anonymous device (M6-B). The
+    /// metadata carries the address only, never the code or the state.
+    pub const DEVICE_CODE_CREATED: &str = "device.code_created";
+    /// An authenticated account approved a device pairing code (M6-B). The
+    /// metadata carries the expiry only, never the code.
+    pub const DEVICE_CODE_APPROVED: &str = "device.code_approved";
     /// Library root added.
     pub const LIBRARY_ROOT_CREATED: &str = "library_root.created";
     /// Library root label, path, ordering or enabled flag changed.

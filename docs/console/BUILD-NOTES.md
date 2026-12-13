@@ -315,3 +315,28 @@ actually does, and the choice that was applied.
    archives and parallel downloads are the Rust settings; in a browser they are
    disabled with "Available in the desktop app.", like Graphics rendering.
 5. **No first-launch/pairing/empty-library work** (M6) and no module split (M7).
+
+## M6 (first run, pad-only)
+
+- **M6-A done.** Every gate now mounts its own `InputProvider` scope, so a cold
+  console answers the pad before the shell exists. The sign-in gate is
+  pad-first: form stops, then the shared search on-screen keyboard (one OSK),
+  and a real physical keystroke takes the visible input model back. Labels and
+  fields carry the 24 px absolute floor (`max(24px, 28u)`, audit H1). The
+  setup gate names the server address (`host:port` from the API base) and works
+  "Try again" through `retryBoot`. The offline gate counts locally installed
+  games and offers "Play offline" when there are any.
+- **M6-A deviation.** The gate scope lives in `ConsoleGateFrame` (`InputProvider`
+  around the frame), so no global provider changes were needed and jsdom gate
+  tests mount a `QueryClient` for the profile query the provider reads.
+- **M6-B done (server).** `POST /api/auth/device` (public, 10/IP/min) mints a
+  6-char unambiguous code + 256-bit state; `POST /api/auth/device/approve`
+  (session + write, 12/account/min) binds it exactly like the desktop handoff
+  (bounded 1024 store, lazy expiry, constant-time compare, 410
+  `device_unavailable` for unknown/expired, 409 on cross-account conflict) and
+  inserts into the existing `DesktopHandoffs`, so claim + `oidc/exchange` are
+  untouched. Audit names follow the repo convention (`device.code_created` /
+  `device.code_approved`) instead of the brief's underscores.
+- **QR: out of scope.** No QR encoder exists anywhere in the tree
+  (pnpm-lock, package.json, Cargo) and M6 forbids new dependencies. Tracked as a
+  follow-up, not installed.

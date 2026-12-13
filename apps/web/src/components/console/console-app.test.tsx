@@ -2,6 +2,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SettingsProvider } from "@/state/settings";
 import { ToastProvider } from "@/state/toasts";
 
@@ -32,12 +33,18 @@ import { ConsoleApp } from "@/components/console/console-app";
 
 function renderConsole(ui: React.ReactNode = <ConsoleApp />) {
   // `app.tsx` mounts the console inside AppProviders; the gates read the theme
-  // so the Cabinet material is available before the shell exists.
-  return render(
+  // so the Cabinet material is available before the shell exists. The gate's
+  // own InputProvider reads the controller-profile query, so a QueryClient
+  // stands in for the global one.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const rendered = render(
     <MemoryRouter initialEntries={["/console"]}>
-      <SettingsProvider>{ui}</SettingsProvider>
+      <QueryClientProvider client={client}>
+        <SettingsProvider>{ui}</SettingsProvider>
+      </QueryClientProvider>
     </MemoryRouter>,
   );
+  return { ...rendered, client };
 }
 
 function signedOut() {
@@ -125,15 +132,19 @@ describe("console boot and gates", () => {
 
   it("goes from ready to Home without an intermediate desktop screen", async () => {
     signedOut();
-    const { rerender } = renderConsole();
+    const { rerender, client } = renderConsole();
     expect(screen.getByRole("heading", { name: "You are signed out." })).toBeTruthy();
 
     const started = performance.now();
     auth.value = { ...auth.value, user: { id: 1, username: "tester" } };
     await act(async () => {
-      rerender(
+        rerender(
         <MemoryRouter initialEntries={["/console"]}>
-          <ConsoleApp />
+          <QueryClientProvider client={client}>
+            <SettingsProvider>
+              <ConsoleApp />
+            </SettingsProvider>
+          </QueryClientProvider>
         </MemoryRouter>,
       );
     });
@@ -160,6 +171,35 @@ describe("console boot and gates", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("shows the server address and a working retry when setup is pending (M6-A.2)", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const retryBoot = vi.fn();
+    auth.value = {
+      ...auth.value,
+      ready: true,
+      bootError: null,
+      user: null,
+      setup: { needsSetup: true, serverName: "Ludex", version: "0.6.2" },
+      retryBoot,
+    };
+    const { container } = renderConsole();
+    const address = container.querySelector("[data-bp-server-address='true']");
+    expect(address).toBeTruthy();
+    expect(address?.textContent?.length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retryBoot).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the shared on-screen keyboard on the sign-in gate (M6-A.1)", () => {
+    signedOut();
+    const { container } = renderConsole();
+    expect(container.querySelector("[data-bp-gate-keys='true']")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "A" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Q" })).toBeTruthy();
+    // One focused form stop is visible from the start.
+    expect(container.querySelectorAll("[data-focused='true']").length).toBeGreaterThanOrEqual(1);
   });
 
   it("keeps the offline gate when offline and signed out", () => {

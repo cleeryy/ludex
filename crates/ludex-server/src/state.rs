@@ -68,6 +68,9 @@ pub struct Auth {
     pub session_touch: Arc<Mutex<HashMap<String, i64>>>,
     /// Pending desktop SSO handoffs, keyed by the desktop-generated state (#157).
     pub desktop_handoffs: Arc<crate::desktop_handoff::DesktopHandoffs>,
+    /// Pending device pairing codes, keyed by the user-facing six-character
+    /// code (M6-B).
+    pub device_codes: Arc<crate::device_pairing::DeviceCodes>,
     /// Short-lived one-time login exchange codes (web OIDC and desktop handoff).
     pub exchange_codes: Arc<crate::desktop_handoff::ExchangeCodes>,
     /// Per-address throttle for anonymous diagnostics reports (#171).
@@ -80,6 +83,10 @@ pub struct Auth {
     pub handoff_create_limits: Arc<crate::security::AttemptCounter>,
     /// Per-address throttle for handoff claims (#157).
     pub handoff_claim_limits: Arc<crate::security::AttemptCounter>,
+    /// Per-address throttle for pairing code creation (M6-B).
+    pub device_create_limits: Arc<crate::security::AttemptCounter>,
+    /// Per-account throttle for pairing code approval (M6-B).
+    pub device_approve_limits: Arc<crate::security::AttemptCounter>,
     /// Per-account throttle for friend requests (#161).
     pub friend_request_limits: Arc<crate::security::AttemptCounter>,
     /// Per-account throttle for device heartbeats (#184).
@@ -277,6 +284,14 @@ impl AppState {
             config.handoff_claim_limit,
             std::time::Duration::from_secs(60),
         );
+        let device_create_limits = crate::security::AttemptCounter::new(
+            config.device_create_limit,
+            std::time::Duration::from_secs(60),
+        );
+        let device_approve_limits = crate::security::AttemptCounter::new(
+            config.device_approve_limit,
+            std::time::Duration::from_secs(60),
+        );
         let diagnostics_limits = crate::security::AttemptCounter::new(
             config.diagnostics_rate_limit,
             std::time::Duration::from_secs(3_600),
@@ -306,12 +321,17 @@ impl AppState {
                 login_guard: Arc::new(login_guard),
                 session_touch: Arc::new(Mutex::new(HashMap::new())),
                 desktop_handoffs: Arc::new(desktop_handoffs),
+                device_codes: Arc::new(crate::device_pairing::DeviceCodes::new(
+                    crate::device_pairing::DEVICE_TTL,
+                )),
                 exchange_codes: Arc::new(crate::desktop_handoff::ExchangeCodes::new()),
                 diagnostics_limits: Arc::new(diagnostics_limits),
                 invitation_limits: Arc::new(invitation_limits),
                 mfa_attempt_limits: Arc::new(mfa_attempt_limits),
                 handoff_create_limits: Arc::new(handoff_create_limits),
                 handoff_claim_limits: Arc::new(handoff_claim_limits),
+                device_create_limits: Arc::new(device_create_limits),
+                device_approve_limits: Arc::new(device_approve_limits),
                 friend_request_limits: Arc::new(crate::security::AttemptCounter::new(
                     crate::social::FRIEND_REQUEST_LIMIT_PER_HOUR,
                     std::time::Duration::from_secs(3600),

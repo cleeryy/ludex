@@ -2347,7 +2347,6 @@
   "Open Admin → Games": "Открыть «Администрирование → Игры»",
   "Open Console mode": "Открыть режим консоли",
   "Open Downloads to resume it.": "Откройте «Загрузки», чтобы возобновить их.",
-  "Open Ludex in a browser on another device to create the first account.": "Откройте Ludex в браузере на другом устройстве, чтобы создать первый аккаунт.",
   "Open Sunshine ports": "Открыть порты Sunshine",
   "Open Sunshine's ports?": "Открыть порты Sunshine?",
   "Open a game and choose “Install on the desktop” to queue it from this phone.": "Откройте игру и выберите «Установить на рабочий стол», чтобы поставить ее в очередь с этого телефона.",
@@ -4692,5 +4691,7 @@
   "Read from the selected cover.": "Считано с выбранной обложки.",
   "No artwork to read; the theme accent is used.": "Обложки нет; используется акцент темы.",
   "How round the corners are.": "Насколько скруглены углы.",
-  "How much room each item gets.": "Сколько места получает каждый элемент."
+  "How much room each item gets.": "Сколько места получает каждый элемент.",
+  "Finish the setup at this address from another device.": "Завершите настройку по этому адресу с другого устройства.",
+  "Play offline": "Играть офлайн"
 }

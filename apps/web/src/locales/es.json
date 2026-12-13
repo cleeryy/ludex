@@ -2347,7 +2347,6 @@
   "Open Admin → Games": "Abrir Admin → Juegos",
   "Open Console mode": "Abrir el modo Consola",
   "Open Downloads to resume it.": "Abra Descargas para reanudarlas.",
-  "Open Ludex in a browser on another device to create the first account.": "Abre Ludex en un navegador de otro dispositivo para crear la primera cuenta.",
   "Open Sunshine ports": "Abrir puertos de Sunshine",
   "Open Sunshine's ports?": "¿Abrir los puertos de Sunshine?",
   "Open a game and choose “Install on the desktop” to queue it from this phone.": "Abre un juego y elige \"Instalar en el escritorio\" para ponerlo en cola desde este teléfono.",
@@ -4692,5 +4691,7 @@
   "Read from the selected cover.": "Leído de la carátula seleccionada.",
   "No artwork to read; the theme accent is used.": "No hay carátula que leer; se usa el acento del tema.",
   "How round the corners are.": "Cómo de redondeadas son las esquinas.",
-  "How much room each item gets.": "Cuánto espacio recibe cada elemento."
+  "How much room each item gets.": "Cuánto espacio recibe cada elemento.",
+  "Finish the setup at this address from another device.": "Termina la configuración en esta dirección desde otro dispositivo.",
+  "Play offline": "Jugar sin conexión"
 }
