@@ -41,6 +41,7 @@ pub mod controller_profiles;
 pub mod db;
 pub mod desktop_download;
 pub mod desktop_handoff;
+pub mod device_pairing;
 pub mod devices;
 pub mod download_limits;
 pub mod emulators;
@@ -319,6 +320,7 @@ async fn prepare(config: Config) -> Result<Prepared> {
             desktop_handoffs: Arc::new(desktop_handoff::DesktopHandoffs::new(
                 config.desktop_handoff_ttl,
             )),
+            device_codes: Arc::new(device_pairing::DeviceCodes::new(device_pairing::DEVICE_TTL)),
             exchange_codes: Arc::new(desktop_handoff::ExchangeCodes::new()),
             diagnostics_limits: Arc::new(security::AttemptCounter::new(
                 config.diagnostics_rate_limit,
@@ -338,6 +340,14 @@ async fn prepare(config: Config) -> Result<Prepared> {
             )),
             handoff_claim_limits: Arc::new(security::AttemptCounter::new(
                 config.handoff_claim_limit,
+                Duration::from_secs(60),
+            )),
+            device_create_limits: Arc::new(security::AttemptCounter::new(
+                config.device_create_limit,
+                Duration::from_secs(60),
+            )),
+            device_approve_limits: Arc::new(security::AttemptCounter::new(
+                config.device_approve_limit,
                 Duration::from_secs(60),
             )),
             friend_request_limits: Arc::new(security::AttemptCounter::new(

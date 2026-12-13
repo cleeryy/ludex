@@ -77,6 +77,11 @@ describe("console type scale", () => {
     expect((0.0521 * 3840) / 100).toBeGreaterThan(1.9);
   });
 
+  it("keeps the gate fields on the 24 px absolute floor (M6-A.1, audit H1)", () => {
+    expect(css).toContain(".bp-gate-form label");
+    expect(css).toContain("font-size: max(24px, calc(var(--bp-u) * 28))");
+  });
+
   it("keeps every console surface on the scale", () => {
     const offenders: string[] = [];
     for (const file of CONSOLE_FILES) {

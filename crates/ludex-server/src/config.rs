@@ -154,6 +154,12 @@ pub const DEFAULT_DESKTOP_HANDOFF_TTL_SECONDS: u64 = 120;
 pub const DEFAULT_HANDOFF_CREATE_LIMIT: u32 = 12;
 /// Default number of desktop handoff claims one address may make per minute.
 pub const DEFAULT_HANDOFF_CLAIM_LIMIT: u32 = 120;
+/// Default number of device pairing codes one address may create per minute
+/// (M6-B).
+pub const DEFAULT_DEVICE_CREATE_LIMIT: u32 = 10;
+/// Default number of device pairing approvals one account may submit per minute
+/// (M6-B).
+pub const DEFAULT_DEVICE_APPROVE_LIMIT: u32 = 12;
 /// Default number of invitation redemptions one address may attempt per
 /// ten-minute window (#166).
 pub const DEFAULT_INVITATION_ATTEMPT_LIMIT: u32 = 30;
@@ -336,6 +342,10 @@ pub struct Config {
     pub handoff_create_limit: u32,
     /// Handoff claims one address may make per minute (#157).
     pub handoff_claim_limit: u32,
+    /// Pairing codes one address may create per minute (M6-B).
+    pub device_create_limit: u32,
+    /// Pairing approvals one account may submit per minute (M6-B).
+    pub device_approve_limit: u32,
     /// Invitation redemptions one address may attempt per ten minutes (#166).
     pub invitation_attempt_limit: u32,
     /// Second-factor attempts one address + account may make per five minutes
@@ -804,6 +814,8 @@ impl Config {
             desktop_download_timeout: Duration::from_secs(desktop_download_timeout_seconds),
             handoff_create_limit: DEFAULT_HANDOFF_CREATE_LIMIT,
             handoff_claim_limit: DEFAULT_HANDOFF_CLAIM_LIMIT,
+            device_create_limit: DEFAULT_DEVICE_CREATE_LIMIT,
+            device_approve_limit: DEFAULT_DEVICE_APPROVE_LIMIT,
             invitation_attempt_limit,
             mfa_attempt_limit,
             upload_chunk_bytes,
@@ -925,6 +937,8 @@ impl Config {
             desktop_download_timeout: Duration::from_secs(DEFAULT_DESKTOP_DOWNLOAD_TIMEOUT_SECONDS),
             handoff_create_limit: DEFAULT_HANDOFF_CREATE_LIMIT,
             handoff_claim_limit: DEFAULT_HANDOFF_CLAIM_LIMIT,
+            device_create_limit: DEFAULT_DEVICE_CREATE_LIMIT,
+            device_approve_limit: DEFAULT_DEVICE_APPROVE_LIMIT,
             invitation_attempt_limit: DEFAULT_INVITATION_ATTEMPT_LIMIT,
             mfa_attempt_limit: DEFAULT_MFA_ATTEMPT_LIMIT,
             upload_chunk_bytes: DEFAULT_UPLOAD_CHUNK_BYTES,

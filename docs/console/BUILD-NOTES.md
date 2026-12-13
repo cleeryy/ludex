@@ -315,3 +315,47 @@ actually does, and the choice that was applied.
    archives and parallel downloads are the Rust settings; in a browser they are
    disabled with "Available in the desktop app.", like Graphics rendering.
 5. **No first-launch/pairing/empty-library work** (M6) and no module split (M7).
+
+## M6 (first run, pad-only)
+
+- **M6-A done.** Every gate now mounts its own `InputProvider` scope, so a cold
+  console answers the pad before the shell exists. The sign-in gate is
+  pad-first: form stops, then the shared search on-screen keyboard (one OSK),
+  and a real physical keystroke takes the visible input model back. Labels and
+  fields carry the 24 px absolute floor (`max(24px, 28u)`, audit H1). The
+  setup gate names the server address (`host:port` from the API base) and works
+  "Try again" through `retryBoot`. The offline gate counts locally installed
+  games and offers "Play offline" when there are any.
+- **M6-A deviation.** The gate scope lives in `ConsoleGateFrame` (`InputProvider`
+  around the frame), so no global provider changes were needed and jsdom gate
+  tests mount a `QueryClient` for the profile query the provider reads.
+- **M6-B done (server).** `POST /api/auth/device` (public, 10/IP/min) mints a
+  6-char unambiguous code + 256-bit state; `POST /api/auth/device/approve`
+  (session + write, 12/account/min) binds it exactly like the desktop handoff
+  (bounded 1024 store, lazy expiry, constant-time compare, 410
+  `device_unavailable` for unknown/expired, 409 on cross-account conflict) and
+  inserts into the existing `DesktopHandoffs`, so claim + `oidc/exchange` are
+  untouched. Audit names follow the repo convention (`device.code_created` /
+  `device.code_approved`) instead of the brief's underscores.
+- **QR: out of scope.** No QR encoder exists anywhere in the tree
+  (pnpm-lock, package.json, Cargo) and M6 forbids new dependencies. Tracked as a
+  follow-up, not installed.
+- **M6-B deviation (corrected).** The first implementation gated device
+  creation on a configured OIDC provider, mirroring `desktop-handoff`. The
+  brief makes create public and provider-independent, so the gate was removed:
+  create/approve are store operations; only `oidc/exchange` (unchanged) needs
+  a provider. On a server without SSO the pairing screen mints codes that
+  cannot be redeemed — the poll keeps waiting and regenerates at expiry.
+- **M6-C done.** The signed-out gate defaults to pairing (6-char code at 56u,
+  server address, polling every `intervalSeconds` ≥ 2 s, minute countdown,
+  regeneration at expiry, clean stop at unmount); "Or sign in with an account"
+  opens the pad-first form from M6-A. After sign-in, one Display step
+  (UI scale + safe area with the M5 preview, skippable with B, replayable in
+  Settings) precedes Home. The empty library offers Scan (admins), Install the
+  desktop app and Change account on the pad. A filter that empties the shelves
+  now says so and offers "Show all games" instead of the empty-library copy.
+- **M6-D e2e note.** The harness configures no OIDC provider, so spec 16
+  fulfils only `POST /api/auth/oidc/exchange` at the HTTP boundary (with the
+  real admin session); device create/approve/claim are the real server
+  routes, and the Rust suite covers the exchange end-to-end against a stub
+  provider.

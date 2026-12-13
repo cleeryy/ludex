@@ -26,6 +26,7 @@ import { PerfOverlay } from "@/components/dev/perf-overlay";
 import { InputProvider } from "@/components/console/input/input-provider";
 import { isOverlayEntry, OverlayWindowApp } from "@/components/overlay/overlay-window";
 import { LoginScreen } from "@/screens/login";
+import { PairScreen } from "@/screens/pair";
 import { SetupScreen } from "@/screens/setup";
 import { HomeScreen } from "@/screens/home";
 import { LibraryScreen } from "@/screens/library";
@@ -333,6 +334,15 @@ export function App() {
                   element={
                     <Gate>
                       <LoginScreen />
+                    </Gate>
+                  }
+                />
+                {/* M6-B.3: device approval behind the existing session. */}
+                <Route
+                  path="/pair"
+                  element={
+                    <Gate>
+                      <PairScreen />
                     </Gate>
                   }
                 />

@@ -41,6 +41,8 @@ import type {
   ControllerProfilesResponse,
   DesktopDownload,
   DesktopHandoff,
+  DeviceApproval,
+  DevicePairing,
   DesktopPlatform,
   DiagnosticsPage,
   CreatedInvitation,
@@ -484,6 +486,28 @@ export const api = {
     return USING_MOCKS
       ? mockApi.createDesktopHandoff(tokenStore.get(), state)
       : request<DesktopHandoff>("/auth/desktop-handoff", { method: "POST", body: { state } });
+  },
+  /** Claim the one-time code for an approved handoff state (M6-B poll path). */
+  claimDesktopHandoff(state: string): Promise<{ code: string; expiresAt: string }> {
+    return USING_MOCKS
+      ? mockApi.claimDesktopHandoff(state)
+      : request<{ code: string; expiresAt: string }>("/auth/desktop-handoff/claim", {
+          method: "POST",
+          body: { state },
+          auth: false,
+        });
+  },
+  /** Start device pairing (M6-B): public, mints the 6-char code + poll state. */
+  createDevicePairing(): Promise<DevicePairing> {
+    return USING_MOCKS
+      ? mockApi.createDevicePairing()
+      : request<DevicePairing>("/auth/device", { method: "POST", body: {}, auth: false });
+  },
+  /** Approve a pairing code with the current session (M6-B). */
+  approveDevicePairing(code: string): Promise<DeviceApproval> {
+    return USING_MOCKS
+      ? mockApi.approveDevicePairing(tokenStore.get(), code)
+      : request<DeviceApproval>("/auth/device/approve", { method: "POST", body: { code } });
   },
   changePassword(body: { currentPassword: string; newPassword: string }): Promise<void> {
     return USING_MOCKS

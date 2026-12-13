@@ -80,6 +80,7 @@ import { CompactLayout } from "@/components/big-picture/layout-compact";
 import { GridLayout } from "@/components/big-picture/layout-grid";
 import { StageLayout } from "@/components/console/stage/Stage";
 import { LibraryGrid, libraryColumns } from "@/components/console/library/LibraryGrid";
+import { EmptyLibrary } from "@/components/console/surfaces/console-empty-library";
 import { libraryPadIntent } from "@/components/console/library/library-pad";
 import type { FlipOrigin } from "@/components/console/game/game-surface-plan";
 import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
@@ -2120,14 +2121,32 @@ export function ConsoleShell({ surface, gameId = null, section = null }: Console
         </Button>
       </div>
     </div>
+  ) : !selected && games.length === 0 ? (
+    <EmptyLibrary
+      isAdmin={user?.role === "admin"}
+      onRescan={() => {
+        void api
+          .startScan()
+          .then(() => push({ title: t("Library scan started") }))
+          .catch(() => push({ title: t("Library scan could not start") }));
+      }}
+      onInstallApp={() => {
+        window.location.hash = "#/download";
+      }}
+      onChangeAccount={() => void signOut()}
+    />
   ) : !selected ? (
     <div className="flex min-h-0 flex-1 flex-col items-start justify-center gap-4 bp-pad-x">
       <Wordmark height={48} cut="console" className="text-ink" />
       <p className="max-w-[56ch] text-bp-body leading-relaxed text-ink-2">
-        {t("The library is empty. Add a game first.")}
+        {t("No games match this view.")}
       </p>
-      <Button variant="primary" className="bp-button" onClick={exit}>
-        {t("Exit Console mode")}
+      <Button
+        variant="primary"
+        className="bp-button"
+        onClick={() => setLibraryFilter("all")}
+      >
+        {t("Show all games")}
       </Button>
     </div>
   ) : (

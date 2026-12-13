@@ -73,6 +73,23 @@ const VIEWS = [
   { id: "game", label: "Game page", layout: "shelf", route: "/console/game/1" },
   // M5: settings rail, downloads and notifications are player surfaces now.
   { id: "downloads", label: "Downloads", layout: "shelf", route: "/console/downloads" },
+  // M6-D.2: the gates themselves are baselines now.
+  {
+    id: "pairing",
+    label: "Pairing gate",
+    layout: "shelf",
+    route: "/console",
+    signedOut: true,
+    waitFor: "[data-bp-pairing-code='true']",
+  },
+  {
+    id: "first-run",
+    label: "First run display",
+    layout: "shelf",
+    route: "/console",
+    firstRun: true,
+    waitFor: "[data-bp-first-run='true']",
+  },
   {
     id: "notifications",
     label: "Notifications",
@@ -89,7 +106,7 @@ const VIEWS = [
  * version in the Settings footer) and stay capture-only, approved by a human
  * through #265. A gate that fails on every version bump stops being read.
  */
-const GATED_VIEWS = ["stage", "wall", "library", "game", "settings", "downloads", "notifications"];
+const GATED_VIEWS = ["stage", "wall", "library", "game", "settings", "downloads", "notifications", "pairing", "first-run"];
 
 /**
  * What the gate compares, and what it forgives (#303).
@@ -178,6 +195,8 @@ function seedRoom({ room = "night", layout = "shelf" } = {}) {
   // Stills, not motion evidence: an indeterminate download bar otherwise
   // repaints forever and `stableScreenshot` refuses to capture.
   localStorage.setItem("ludex.motion", "off");
+  // M6-C.2: baselines show the shell, not the first-run display step.
+  localStorage.setItem("ludex.console.firstRunDone", "1");
   localStorage.setItem("ludex.pwa.installDismissedAt", "1");
   localStorage.setItem("ludex.onboarding.gettingStartedDismissed", "1");
   sessionStorage.setItem("ludex.onboarding.skipped", "1");
@@ -491,8 +510,26 @@ try {
       await page.goto(`${base}/#/`, { waitUntil: "domcontentloaded" });
       await settle(page, "main, h1", 300);
       await page.evaluate(seedRoom, { room: "night", layout: view.layout });
+      if (view.signedOut) {
+        // The scoped server session is rehydrated from its own key, so clear
+        // every token-shaped key, not just the global one.
+        await page.addInitScript(() => {
+          for (const key of Object.keys(localStorage)) {
+            if (key.includes("token")) localStorage.removeItem(key);
+          }
+        });
+      }
+      if (view.firstRun) {
+        await page.addInitScript(() => localStorage.removeItem("ludex.console.firstRunDone"));
+      }
       await page.goto(`${base}/?view=${view.id}#${view.route}`, { waitUntil: "domcontentloaded" });
-      await settle(page, "[data-bp-band-item='true'], [data-bp-settings-row='true'], [data-bp-library-grid], h1", 900);
+      await settle(
+        page,
+        view.signedOut || view.firstRun
+          ? (view.waitFor ?? "h1")
+          : "[data-bp-band-item='true'], [data-bp-settings-row='true'], [data-bp-library-grid], h1",
+        900,
+      );
       if (view.open) {
         await page.click(view.open);
         await settle(page, view.waitFor ?? "[data-bp-band-item='true'], h1", 500);

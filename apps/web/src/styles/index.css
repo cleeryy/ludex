@@ -2414,3 +2414,28 @@ a,
 [data-motion="off"] .bp-settings-fade {
   animation: none;
 }
+
+/* --------------------------- console gates (M6) ---------------------------- */
+
+/* Gate labels and fields carry the 24 px absolute floor (audit H1): at 720p
+   28u is 20 px, so the floor is `max(24px, 28u)`, never a bare unit. */
+.bp-gate-form label {
+  font-size: max(24px, calc(var(--bp-u) * 28));
+}
+
+.bp-gate-form input {
+  font-size: max(24px, calc(var(--bp-u) * 28));
+  min-height: calc(var(--bp-u) * 56);
+}
+
+/* The whole gate (heading + form + keyboard) must fit a 720p band. */
+@media (max-height: 820px) {
+  .bp-gate-form h1 {
+    font-size: calc(var(--bp-u) * 40);
+    margin-top: calc(var(--bp-u) * 12);
+  }
+}
+
+.bp-gate-key[data-focused="true"] {
+  box-shadow: 0 0 0 2px var(--bp-ring, currentColor);
+}

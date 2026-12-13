@@ -55,6 +55,8 @@ import type {
   RomRootOption,
   DesktopDownload,
   DesktopHandoff,
+  DeviceApproval,
+  DevicePairing,
   DesktopPlatform,
   ExtractStatus,
   Friend,
@@ -1869,6 +1871,32 @@ export const mockApi = {
     currentUser(token);
     if (!state) fail(400, "invalid_handoff_state", "Missing handoff state");
     return { expiresAt: new Date(Date.now() + 120_000).toISOString() };
+  },
+
+  /** Device pairing (M6-B, demo): any well-formed code approves; the claim
+      then hands back the demo exchange code. */
+  async claimDesktopHandoff(state: string): Promise<{ code: string; expiresAt: string }> {
+    await latency();
+    if (!state) fail(410, "handoff_unavailable", "This pairing has expired");
+    return { code: "mock-device-code", expiresAt: new Date(Date.now() + 60_000).toISOString() };
+  },
+
+  async createDevicePairing(): Promise<DevicePairing> {
+    await latency();
+    return {
+      code: "ABC234",
+      state: "mock-device-state-01234567890123456789012",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+      intervalSeconds: 5,
+    };
+  },
+
+  async approveDevicePairing(token: string | null, code: string): Promise<DeviceApproval> {
+    await latency();
+    currentUser(token);
+    const normalized = code.trim().toUpperCase();
+    if (normalized.length !== 6) fail(410, "device_unavailable", "This code is not valid");
+    return { expiresAt: new Date(Date.now() + 300_000).toISOString() };
   },
 
   async changePassword(token: string | null, body: { currentPassword: string; newPassword: string }): Promise<void> {

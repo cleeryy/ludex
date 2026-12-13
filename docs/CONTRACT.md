@@ -370,6 +370,8 @@ interface DesktopDownload {
 | PUT | `/api/auth/onboarding` | `{ completed?, step? }` → `{ user }`; self-service wizard preference, see *Onboarding (#119)* |
 | POST | `/api/auth/desktop-handoff` | session + `write` scope; `{ state }` → `{ expiresAt }`; binds the calling web session to a desktop sign-in, see *Desktop SSO handoff (#157)* |
 | POST | `/api/auth/desktop-handoff/claim` | public; `{ state }` → `{ code, expiresAt }` **once**; 410 `handoff_unavailable` when unknown, expired or used |
+| POST | `/api/auth/device` | public; `{}` → `{ code, state, expiresAt, intervalSeconds }`; 6-char unambiguous code, 5 min pairing window, 10 creations/IP/min — see *Device pairing (M6-B)* |
+| POST | `/api/auth/device/approve` | session + `write` scope; `{ code }` → `{ expiresAt }`; binds the code's state to the calling account exactly like `desktop-handoff`; 410 `device_unavailable` (unknown/expired/malformed, indistinguishable), 409 `device_state_conflict` (approved for another account), 12 approvals/account/min |
 | POST | `/api/account/avatar` | authenticated, `write` scope; multipart field `file` (PNG/JPEG/WebP, ≤2 MiB, ≤4096×4096) → updated `User`; see *Account avatars (#183)* |
 | DELETE | `/api/account/avatar` | clears `users.avatar_path`, deletes the managed file → updated `User` |
 | PATCH | `/api/account/profile` | authenticated, `write` scope; `{ locale?: string \| null }` → updated `User`; see *Interface language (#188)* |
@@ -529,6 +531,33 @@ interface DesktopHandoffClaim {      // POST /api/auth/desktop-handoff/claim
 - Audited as `oidc.handoff_created`, `oidc.handoff_claimed` and
   `oidc.handoff_failed` (reason only). Neither the state nor the code is
   recorded.
+
+### Device pairing (M6-B)
+
+A console that boots cold (or any headless device) pairs by a short code the
+player types into `#/pair` on an already signed-in browser:
+
+1. The device calls `POST /api/auth/device` (public) and gets `{ code, state,
+   expiresAt, intervalSeconds }`. The code is 6 characters from
+   `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no `0/O/1/I/L` homoglyphs), generated
+   crypto-randomly; the state is the same 32-byte base64url value the handoff
+   uses. Pairing window: 300 s.
+2. The player approves at `#/pair` → `POST /api/auth/device/approve` (session +
+   `write`, 12/account/min). Approval binds the state to the account by
+   inserting into the same `DesktopHandoffs` store the desktop flow uses, so
+   the redeemable code carries the handoff TTL (120 s), not the pairing window.
+3. The device polls `POST /api/auth/desktop-handoff/claim { state }` every
+   `intervalSeconds` (never below 2 s) and redeems the code through
+   `POST /api/auth/oidc/exchange` — the claim/exchange routes are unchanged.
+
+Invariants mirror the handoff exactly: in-memory store bounded to 1024
+entries, lazy expiry on every access, constant-time comparison, single-use
+claim, `410 device_unavailable` for unknown/expired/malformed codes (nothing
+revealed), `409 device_state_conflict` when the code is bound to another
+account, creation limited to 10/IP/min (`429 device_throttled` +
+`Retry-After`). Audited as `device.code_created` / `device.code_approved`;
+neither code nor state is recorded. No QR is offered (no encoder exists in the
+tree and M6 adds no dependency).
 
 ### First-run setup (#175)
 
@@ -1430,7 +1459,7 @@ metadata, IP when known, and timestamp. Recorded actions: `login.succeeded`,
 `settings.oidc_updated`, `settings.metadata_provider_updated`,
 `webhook.created|updated|deleted`,
 `save.uploaded|deleted`, `oidc.login`, `oidc.linked`,
-`oidc.handoff_created|claimed|failed`, `diagnostics.deleted`.
+`oidc.handoff_created|claimed|failed`, `device.code_created|approved`, `diagnostics.deleted`.
 
 ```ts
 interface AuditLog {

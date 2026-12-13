@@ -13,6 +13,8 @@ import {
   ConsoleOffline,
   ConsoleSignedOut,
 } from "@/components/console/shell/console-gate";
+import { ConsoleFirstRun, firstRunDone } from "@/components/console/shell/console-first-run";
+import { InputProvider } from "@/components/console/input/input-provider";
 
 /**
  * The lazy `/console/*` entry (#267).
@@ -56,6 +58,7 @@ function useConsoleNativeNavigation() {
 
 export function ConsoleApp() {
   const { ready, bootError, user, setup, retryBoot } = useAuth();
+  const [firstDone, setFirstDone] = useState(firstRunDone);
   useConsoleNativeNavigation();
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
 
@@ -76,6 +79,13 @@ export function ConsoleApp() {
   // installed games still play; cold signed-out offline stays on the gate.
   if (!online && !user) return <ConsoleOffline onRetry={retryBoot} />;
   if (!user) return <ConsoleSignedOut />;
+  if (!firstDone) {
+    return (
+      <InputProvider>
+        <ConsoleFirstRun onDone={() => setFirstDone(true)} />
+      </InputProvider>
+    );
+  }
 
   return (
     <ConsoleNoticeProvider>

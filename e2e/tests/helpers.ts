@@ -41,6 +41,9 @@ export async function signInAsAdmin(page: Page) {
 
   await page.addInitScript((value: string) => {
     window.localStorage.setItem("ludex.token", value);
+    // M6-C.2: the first-run display step must not intercept suites that sign
+    // in directly; spec 16 clears it where the step itself is under test.
+    window.localStorage.setItem("ludex.console.firstRunDone", "1");
   }, token);
 }
 
