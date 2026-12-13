@@ -648,6 +648,21 @@ export interface DeviceHeartbeatRequest {
   platform?: string | null;
 }
 
+export interface DevicePairingApproveRequest {
+  code: string;
+}
+
+export interface DevicePairingApproveResponse {
+  expiresAt: string;
+}
+
+export interface DevicePairingCreateResponse {
+  code: string;
+  expiresAt: string;
+  intervalSeconds: number;
+  state: string;
+}
+
 export interface DiagnosticsCount {
   count: number;
   value: string;
