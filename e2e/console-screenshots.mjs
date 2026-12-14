@@ -601,10 +601,24 @@ try {
       if (compareOnly) {
         // The gate compares exactly what the approved pipeline would have
         // written: same resize, same palette encode, decoded and diffed.
-        gateResults.push(
-          await compareFrame(encoded, file, name),
-          await compareFrame(encodedOverscan, join(OUT, `${name}-overscan.png`), `${name}-overscan`),
+        const gateFrame = await compareFrame(encoded, file, name);
+        const gateOverscan = await compareFrame(
+          encodedOverscan,
+          join(OUT, `${name}-overscan.png`),
+          `${name}-overscan`,
         );
+        // Keep the captured frame next to the diff so a CI-only failure is
+        // diagnosable without a rerun that captures nothing.
+        if (!gateFrame.ok) {
+          writeFileSync(join(ROOT, "e2e", "test-results", "console-visual-gate", `${name}.actual.png`), encoded);
+        }
+        if (!gateOverscan.ok) {
+          writeFileSync(
+            join(ROOT, "e2e", "test-results", "console-visual-gate", `${name}-overscan.actual.png`),
+            encodedOverscan,
+          );
+        }
+        gateResults.push(gateFrame, gateOverscan);
       } else {
         writeFileSync(file, encoded);
         writeFileSync(join(OUT, `${name}-overscan.png`), encodedOverscan);
