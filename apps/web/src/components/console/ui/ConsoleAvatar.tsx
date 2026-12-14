@@ -17,7 +17,21 @@ export function ConsoleAvatar({
   src: string | null | undefined;
   className?: string;
 }) {
-  const url = assetUrl(src);
+  // `assetUrl` is the app's SafeUrl boundary; resolving once more makes the
+  // protocol allow-list explicit at the sink (img never executes a URL, and
+  // `javascript:`/`file:` are already refused upstream).
+  const candidate = assetUrl(src);
+  const url = (() => {
+    if (!candidate) return null;
+    try {
+      const parsed = new URL(candidate, window.location.origin);
+      return ["http:", "https:", "data:", "blob:"].includes(parsed.protocol)
+        ? candidate
+        : null;
+    } catch {
+      return null;
+    }
+  })();
   const box = "size-[calc(var(--bp-u)*40)] shrink-0 rounded-[var(--bp-radius-cover)] border border-line-2";
   if (url) {
     return <img src={url} alt={name} decoding="async" loading="lazy" className={cn(box, "object-cover", className)} />;
