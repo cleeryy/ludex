@@ -3,4 +3,4 @@
  *
  * One baked wallpaper texture; no animated filter and no second blur layer.
  */
-export { ConsoleBackdrop as Backdrop } from "@/components/big-picture/console-backdrop";
+export { ConsoleBackdrop as Backdrop } from "@/components/console/console-backdrop";

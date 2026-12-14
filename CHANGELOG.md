@@ -8,6 +8,13 @@ All notable changes to Ludex are documented here. The format is based on
 
 ### Changed
 
+- Console structure and gates (M7): the Big Picture modules now live under
+  `components/console/` (the old `big-picture/` directory is gone), the shell
+  is a 453-line view over a dedicated model, and a **console visual gate** runs
+  on every pull request at 720p and 1080p, comparing all 13 approved views and
+  their 5 % overscan crops. The console documentation is consolidated into a
+  delivered-state index with the audit closed per finding.
+
 - Console menu (M5.1): the System menu now follows usage frequency — Home,
   Library, Settings, Search, Downloads, Notifications, Collections,
   Diagnostics, Power. Library is three presses from the home screen, Settings

@@ -15,10 +15,11 @@ const srcRoot = new URL("..", import.meta.url).pathname;
 const css = fs.readFileSync(path.join(srcRoot, "styles", "index.css"), "utf8");
 
 const CONSOLE_FILES = [
+  // M7: the Big Picture modules moved under components/console.
   ...fs
-    .readdirSync(path.join(srcRoot, "components", "big-picture"))
+    .readdirSync(path.join(srcRoot, "components", "console"))
     .filter((file) => file.endsWith(".tsx"))
-    .map((file) => path.join(srcRoot, "components", "big-picture", file)),
+    .map((file) => path.join(srcRoot, "components", "console", file)),
   // #267: the screen moved into components/console/{shell,routes,input,surfaces}.
   ...fs
     .readdirSync(path.join(srcRoot, "components", "console", "shell"))

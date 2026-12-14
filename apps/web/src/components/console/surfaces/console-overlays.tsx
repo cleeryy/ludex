@@ -5,19 +5,19 @@ import type { HapticsStrength } from "@/lib/gamepad-core";
 import { errorMessage } from "@/lib/http";
 import type { CueId } from "@/lib/ui-sound-specs";
 import { t, tn } from "@/lib/i18n";
-import type { BigPictureOverlay } from "@/components/big-picture/input";
-import { clampIndex, type BigPictureLayout } from "@/components/big-picture/layout";
-import type { PadFamily, ProfileOption } from "@/components/big-picture/controller";
+import type { BigPictureOverlay } from "@/components/console/input";
+import { clampIndex, type BigPictureLayout } from "@/components/console/layout";
+import type { PadFamily, ProfileOption } from "@/components/console/controller";
 import {
   CollectionsOverlay,
   CommandMenu,
   DownloadsOverlay,
   downloadOverlayEntries,
   downloadRowActions,
-} from "@/components/big-picture/overlays";
-import { ProfileOverlay } from "@/components/big-picture/profile-overlay";
-import { SearchOverlay } from "@/components/big-picture/search-overlay";
-import type { SearchCell } from "@/components/big-picture/search";
+} from "@/components/console/overlays";
+import { ProfileOverlay } from "@/components/console/profile-overlay";
+import { SearchOverlay } from "@/components/console/search-overlay";
+import type { SearchCell } from "@/components/console/search";
 import { useInputScope } from "@/components/console/input/input-provider";
 import { setFocusMark } from "@/components/console/input/focus-store";
 import { useConsoleNotice } from "@/components/console/surfaces/console-notice";

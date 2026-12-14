@@ -1,8 +1,8 @@
 import { formatDate } from "@/lib/format";
 import { formatRelativeTime, t } from "@/lib/i18n";
 import type { AppNotification } from "@/lib/types";
-import { Glyph } from "@/components/big-picture/glyphs";
-import { OverlayRow, OverlayShell } from "@/components/big-picture/overlays";
+import { Glyph } from "@/components/console/glyphs";
+import { OverlayRow, OverlayShell } from "@/components/console/overlays";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 

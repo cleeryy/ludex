@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { t } from "@/lib/i18n";
 import { volumeOsdLabel, type VolumeOsd } from "@/lib/volume-osd";
-import { Glyph } from "@/components/big-picture/glyphs";
+import { Glyph } from "@/components/console/glyphs";
 
 /**
  * The console's own volume OSD (#289).

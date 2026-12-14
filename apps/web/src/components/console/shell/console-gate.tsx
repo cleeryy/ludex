@@ -14,7 +14,7 @@ import {
 } from "@/theme/console-room";
 import { InputProvider, useInputScope } from "@/components/console/input/input-provider";
 import { GATE_KEYS_FLAT, GateKeyGrid, gateKeyRowOf, moveGateKey } from "./gate-keyboard";
-import { applySearchKey } from "@/components/big-picture/search";
+import { applySearchKey } from "@/components/console/search";
 import { getApiBase } from "@/lib/api";
 import { useInstalledGames } from "@/lib/hooks";
 import { PairingGate } from "./console-first-run";
@@ -86,7 +86,7 @@ export function ConsoleBoot() {
   );
 }
 
-function ConsoleGateFrame({ children }: { children: ReactNode }) {
+function ConsoleGateFrame({ children, kind }: { children: ReactNode; kind: string }) {
   const material = useGateMaterial();
   return (
     <InputProvider>
@@ -94,6 +94,7 @@ function ConsoleGateFrame({ children }: { children: ReactNode }) {
         className="bp-root relative flex min-h-dvh flex-col items-center justify-center overflow-y-auto bg-bg px-6 py-[var(--bp-safe-y)] text-ink"
         style={material.style}
         {...material.attributes}
+        data-bp-gate={kind}
       >
         <div className="arc-stripe fixed inset-x-0 top-0 z-20" aria-hidden="true" />
         <div className="grain" aria-hidden="true" />
@@ -137,7 +138,7 @@ function useGateButtons(actions: Array<() => void>) {
 /** The server did not answer. The message stays selectable, like the desktop. */
 export function ConsoleNoServer({ message }: { message: string }) {
   return (
-    <ConsoleGateFrame>
+    <ConsoleGateFrame kind="no-server">
       <NoServerGate message={message} />
     </ConsoleGateFrame>
   );
@@ -174,7 +175,7 @@ function NoServerGate({ message }: { message: string }) {
 /** Offline: installed games stay playable when the device has any. */
 export function ConsoleOffline({ onRetry }: { onRetry: () => void }) {
   return (
-    <ConsoleGateFrame>
+    <ConsoleGateFrame kind="offline">
       <OfflineGate onRetry={onRetry} />
     </ConsoleGateFrame>
   );
@@ -240,7 +241,7 @@ export function serverAddressLabel(): string {
 /** Server not configured yet: name the address, then offer the retry. */
 export function ConsoleNeedsSetup() {
   return (
-    <ConsoleGateFrame>
+    <ConsoleGateFrame kind="setup">
       <NeedsSetupGate />
     </ConsoleGateFrame>
   );
@@ -283,7 +284,7 @@ type GateField = "username" | "password" | "code";
 export function ConsoleSignedOut() {
   const [mode, setMode] = useState<"pair" | "form">("pair");
   return (
-    <ConsoleGateFrame>
+    <ConsoleGateFrame kind="signed-out">
       {mode === "pair" ? (
         <PairingGate serverAddress={serverAddressLabel()} onUseAccount={() => setMode("form")} />
       ) : (

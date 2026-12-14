@@ -343,6 +343,37 @@ When reporting a run, include the `hostLoad`: this box is shared, and runs taken
 while another lane compiles Rust (load 13–22 on 8 vCPU) produce p95 values 2×
 worse than the settled runs above. The probe records it for that reason.
 
+## Software reference (M4, WebKitGTK 2.52.6 under Xvfb)
+
+The CI host has no GPU; this is the compositor floor, not a hardware verdict.
+Measured at 1920×1080 with `?perf=1`, same probe as below:
+
+| Surface | fps | p50 | p95 | running |
+|---|---|---|---|---|
+| Console home, rest | 59.7 | 16.0 | 18.0 | 0 |
+| Console library, rest | 54.0 | 16.0 | 38.9 | 0 |
+| Console library, 2 s held Down | 48.5 | 16.0 | 19.1 | 0 |
+| Game page, rest | 61.0 | 16.0 | 17.0 | 0 |
+
+Reproduce with the opt-in probe (it seeds its own shelf, then measures boot,
+rail scroll, long tasks and the settled JS heap):
+
+```bash
+# Whole harness, one measurement, writes console-perf.json:
+LUDEX_E2E_PERF=1 scripts/e2e.sh
+
+# Against an existing harness (env from scripts/e2e.sh):
+source <harness env>
+LUDEX_E2E_PERF=1 pnpm --filter @ludex/e2e exec playwright test tests/09-console-perf.spec.ts
+
+# 4K:
+LUDEX_E2E_PERF=1 LUDEX_E2E_PERF_WIDTH=3840 LUDEX_E2E_PERF_HEIGHT=2160 \
+  pnpm --filter @ludex/e2e exec playwright test tests/09-console-perf.spec.ts
+```
+
+The probe stays opt-in in CI (a thirty-second idle window on every PR buys
+nothing); the hardware verdict remains `NATIVE-CHECKLIST.md`.
+
 ## Related
 
 - [WEBKITGTK.md](WEBKITGTK.md) — the same rail in WebKitGTK under Xvfb; engine

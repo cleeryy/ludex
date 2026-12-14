@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { COMMAND_ITEMS, systemMenuItems } from "../components/big-picture/system-menu";
+import { COMMAND_ITEMS, systemMenuItems } from "../components/console/system-menu";
 
 /* --------------------------------------------------------------------------
    Cabinet anti-slop (#268).
@@ -16,7 +16,6 @@ import { COMMAND_ITEMS, systemMenuItems } from "../components/big-picture/system
    -------------------------------------------------------------------------- */
 
 const srcRoot = new URL("..", import.meta.url).pathname;
-const bigPictureDir = path.join(srcRoot, "components", "big-picture");
 const consoleDir = path.join(srcRoot, "components", "console");
 
 function tree(dir: string): string[] {
@@ -30,15 +29,15 @@ function tree(dir: string): string[] {
   });
 }
 
-const consoleSources = [
-  ...fs
-    .readdirSync(bigPictureDir)
-    .filter((file) => /\.(ts|tsx)$/.test(file) && !file.includes(".test."))
-    .map((file) => path.join(bigPictureDir, file)),
-  ...tree(consoleDir),
-];
+// M7: everything Big Picture is under components/console now; tree() recurses.
+const consoleSources = tree(consoleDir);
 const componentTsx = consoleSources.filter((file) => file.endsWith(".tsx"));
-const shell = fs.readFileSync(path.join(consoleDir, "shell", "console-shell.tsx"), "utf8");
+// M7: the shell's JSX lives in console-shell.tsx; its orchestration closure
+// (footer conditions, notice host) lives in use-console-shell-model.tsx.
+const shell = [
+  fs.readFileSync(path.join(consoleDir, "shell", "console-shell.tsx"), "utf8"),
+  fs.readFileSync(path.join(consoleDir, "shell", "use-console-shell-model.tsx"), "utf8"),
+].join("\n");
 const css = fs.readFileSync(path.join(srcRoot, "styles", "index.css"), "utf8");
 
 function code(file: string): string {
@@ -55,7 +54,7 @@ function offenders(rule: (source: string) => boolean): string[] {
 describe("the kill list", () => {
   it("has no Soft preset, no curated pastel accent and no appearance branch", () => {
     expect(fs.existsSync(path.join(srcRoot, "theme", "console-appearance.ts"))).toBe(false);
-    expect(fs.existsSync(path.join(bigPictureDir, "use-console-appearance.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(consoleDir, "use-console-appearance.ts"))).toBe(false);
     for (const file of consoleSources) {
       const source = code(file);
       expect(source).not.toMatch(/CONSOLE_PRESETS|CONSOLE_ACCENT_IDS|data-console-appearance/);
@@ -107,7 +106,7 @@ describe("the kill list", () => {
       "layout-hero",
       "layout-spotlight",
     ]) {
-      expect(fs.existsSync(path.join(bigPictureDir, `${retired}.tsx`))).toBe(false);
+      expect(fs.existsSync(path.join(consoleDir, `${retired}.tsx`))).toBe(false);
     }
     expect(shell).not.toMatch(/LayoutPicker|pickerOpen|openPicker/);
     expect(fs.readFileSync(path.join(consoleDir, "surfaces", "console-dialogs.tsx"), "utf8")).not.toContain(
@@ -155,7 +154,7 @@ describe("the kill list", () => {
     expect(strips.map((file) => path.basename(file)).sort()).toEqual(["overlays.tsx"]);
     expect(shell).toContain("const footerVisible = !overlay && !pendingPower && !launchPlate;");
     expect(shell).toContain("{footerVisible && (");
-    const parts = fs.readFileSync(path.join(bigPictureDir, "parts.tsx"), "utf8");
+    const parts = fs.readFileSync(path.join(consoleDir, "parts.tsx"), "utf8");
     expect(parts).toContain("hintsFor(context");
     expect(parts).toContain(".slice(0, 3)");
     // The legend states actions only: no pad family, no profile, no version.
@@ -170,7 +169,7 @@ describe("the kill list", () => {
 
   it("uses the drawn glyph set, not an outside icon library", () => {
     expect(offenders((source) => /from "lucide-react"/.test(source))).toEqual([]);
-    const glyphs = fs.readFileSync(path.join(bigPictureDir, "glyphs.tsx"), "utf8");
+    const glyphs = fs.readFileSync(path.join(consoleDir, "glyphs.tsx"), "utf8");
     expect(glyphs).toContain("strokeWidth={2}");
   });
 
@@ -182,18 +181,21 @@ describe("the kill list", () => {
   });
 
   it("keeps the wordmark out of the bar and the monogram in", () => {
-    const bar = fs.readFileSync(path.join(bigPictureDir, "system-bar.tsx"), "utf8");
+    const bar = fs.readFileSync(path.join(consoleDir, "system-bar.tsx"), "utf8");
     expect(bar).not.toContain("<Wordmark");
     expect(bar).toContain("<Monogram");
     expect(bar).not.toMatch(/tracking-\[0\.18em\]/);
   });
 
   it("keeps the stage composition: stage and rail, no chip row, no KPI grid", () => {
-    const stage = fs.readFileSync(path.join(bigPictureDir, "layout-shelf.tsx"), "utf8");
+    // M7: layout-shelf was dead after M3; the live composition is stage/.
+    const stage = fs.readFileSync(path.join(consoleDir, "stage", "Stage.tsx"), "utf8");
+    const rail = fs.readFileSync(path.join(consoleDir, "stage", "Rail.tsx"), "utf8");
     expect(stage).toContain("bp-stage");
-    expect(stage).toContain("bp-rail");
+    expect(rail).toContain("bp-stage-rail");
     expect(stage).not.toContain("ShelfChips");
-    expect(fs.existsSync(path.join(bigPictureDir, "home-row.tsx"))).toBe(false);
+    expect(rail).not.toContain("ShelfChips");
+    expect(fs.existsSync(path.join(consoleDir, "stage", "home-row.tsx"))).toBe(false);
   });
 
   it("never escapes to desktop dialogs or desktop routes from Console", () => {

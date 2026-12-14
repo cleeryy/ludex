@@ -7,7 +7,7 @@ import { t, useI18n } from "@/lib/i18n";
 import type { User } from "@/lib/types";
 import { useActiveCount, useQueueSummary } from "@/state/downloads";
 import { Monogram } from "@/components/brand";
-import { UserAvatar } from "@/components/community/user-avatar";
+import { ConsoleAvatar } from "@/components/console/ui/ConsoleAvatar";
 import { reveal } from "./entrance";
 import { Glyph } from "./glyphs";
 import { BOOT_DELAY, BOOT_DURATION } from "./motion";
@@ -194,14 +194,14 @@ export function SystemBar({
                 className="flex min-w-0 items-center text-start text-ink-2 transition-colors hover:text-ink"
               >
                 <span className="relative shrink-0">
-                  <UserAvatar name={name} src={user?.avatarUrl} size={26} />
+                  <ConsoleAvatar name={name} src={user?.avatarUrl} />
                   {unreadNotifications > 0 && (
                     <span className="bp-dot absolute -end-1 -top-1" aria-hidden="true" />
                   )}
                 </span>
               </button>
             ) : (
-              <UserAvatar name={name} src={user?.avatarUrl} size={26} />
+              <ConsoleAvatar name={name} src={user?.avatarUrl} />
             )}
           </Slot>
         )}

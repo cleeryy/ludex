@@ -1,7 +1,19 @@
 # Console 2.0 — Big Picture redesign spec
 
-**Status:** agreed direction, 2026-12-02. Reference: Steam Big Picture / SteamOS Game Mode
-(2026), structure only (`/tmp/steam-bp-reference.md`). Visual system unchanged: ARC × Swiss (#333).
+**Status:** **delivered (M2–M6), 2026-12**. This document is now the design of
+record, not a plan: every wave below shipped, the visual gate runs in PRs, and
+the per-finding audit status is archived in [AUDIT-2026-12.md](AUDIT-2026-12.md).
+Reference: Steam Big Picture / SteamOS Game Mode (2026), structure only.
+Visual system: ARC × Swiss (#333).
+
+| Wave | Shipped in | Merge |
+|---|---|---|
+| 1 — shell: menu, strip, legend, one ring | M2 | `69de6b2` |
+| 2 — Home + Library (Stage, Wall, List, grid) | M3, M4 | `4dfa5fd`, `2e74c13` |
+| 3 — Game page (hero, pill, round secondaries, Y details) | M4 | `2e74c13` |
+| 4 — Settings rail, About sink, downloads copy/units | M5 | `b927c75` |
+| 5 — first run: pairing, display step, offline, empty library | M6 | `a4a6216` |
+| Cross-cutting — UI scale/underscan, visual gate in CI | M5, M7 | `b927c75`, this branch |
 **Supersedes:** audit finding 8 ("persistent top nav rail") and its "one navigation layer (top)".
 Big Picture has **no permanent navigation**: destinations live in a system menu opened by one
 button, and the screen keeps a transparent status strip plus a bottom button legend.

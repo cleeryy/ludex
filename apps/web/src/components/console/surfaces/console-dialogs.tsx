@@ -1,13 +1,13 @@
 import { AnimatePresence } from "motion/react";
 import type { GameDetail, GameSummary, GameVersion } from "@/lib/types";
 import type { CueId } from "@/lib/ui-sound-specs";
-import { LaunchPlate } from "@/components/big-picture/launch-overlay";
-import type { LaunchPlateStatus, PlateRect } from "@/components/big-picture/launch-plate";
-import { ConfirmPanel } from "@/components/big-picture/overlays";
+import { LaunchPlate } from "@/components/console/launch-overlay";
+import type { LaunchPlateStatus, PlateRect } from "@/components/console/launch-plate";
+import { ConfirmPanel } from "@/components/console/overlays";
 import { ConsoleInstallModal } from "@/components/console/surfaces/console-install-modal";
-import type { BigPictureLayout } from "@/components/big-picture/layout";
-import type { PowerAction } from "@/components/big-picture/power";
-import type { PadFamily } from "@/components/big-picture/controller";
+import type { BigPictureLayout } from "@/components/console/layout";
+import type { PowerAction } from "@/components/console/power";
+import type { PadFamily } from "@/components/console/controller";
 
 /**
  * The Console's modals (#267, #268, #284): the launch handoff plate, the

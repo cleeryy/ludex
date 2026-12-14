@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { motion } from "motion/react";
-import { reveal } from "@/components/big-picture/entrance";
+import { reveal } from "@/components/console/entrance";
 import { useMotionPreference } from "@/lib/use-motion-preference";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {

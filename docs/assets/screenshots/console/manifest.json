@@ -1,7 +1,7 @@
 {
   "generator": "e2e/console-screenshots.mjs",
-  "commit": "6d480d0",
-  "generatedAt": "2026-12-13T13:34:39.049Z",
+  "commit": "8b8bd6f",
+  "generatedAt": "2026-12-14T20:20:05.340Z",
   "overscan": 0.05,
   "notes": [
     "Captured from the web build compiled with VITE_USE_MOCKS=true (demo adapter, no server).",
@@ -124,6 +124,36 @@
       "overscanFile": "docs/assets/screenshots/console/downloads-720-overscan.png",
       "safeArea": "64x36",
       "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "search",
+      "label": "Search overlay",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/search-720.png",
+      "overscanFile": "docs/assets/screenshots/console/search-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 1152,
+        "height": 648
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "offline",
+      "label": "Offline gate",
+      "resolution": "1280x720",
+      "file": "docs/assets/screenshots/console/offline-720.png",
+      "overscanFile": "docs/assets/screenshots/console/offline-720-overscan.png",
+      "safeArea": "64x36",
+      "measured": 0,
       "violations": [],
       "overscan": {
         "width": 1152,
@@ -297,6 +327,36 @@
       "pageErrors": []
     },
     {
+      "view": "search",
+      "label": "Search overlay",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/search-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/search-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "offline",
+      "label": "Offline gate",
+      "resolution": "1920x1080",
+      "file": "docs/assets/screenshots/console/offline-1080.png",
+      "overscanFile": "docs/assets/screenshots/console/offline-1080-overscan.png",
+      "safeArea": "96x54",
+      "measured": 0,
+      "violations": [],
+      "overscan": {
+        "width": 1728,
+        "height": 972
+      },
+      "pageErrors": []
+    },
+    {
       "view": "pairing",
       "label": "Pairing gate",
       "resolution": "1920x1080",
@@ -454,6 +514,36 @@
       "overscanFile": "docs/assets/screenshots/console/downloads-2160-overscan.png",
       "safeArea": "192x108",
       "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "search",
+      "label": "Search overlay",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/search-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/search-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 5,
+      "violations": [],
+      "overscan": {
+        "width": 3456,
+        "height": 1944
+      },
+      "pageErrors": []
+    },
+    {
+      "view": "offline",
+      "label": "Offline gate",
+      "resolution": "3840x2160",
+      "file": "docs/assets/screenshots/console/offline-2160.png",
+      "overscanFile": "docs/assets/screenshots/console/offline-2160-overscan.png",
+      "safeArea": "192x108",
+      "measured": 0,
       "violations": [],
       "overscan": {
         "width": 3456,

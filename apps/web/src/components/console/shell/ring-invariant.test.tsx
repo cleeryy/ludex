@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SettingsApp, type SettingsRow } from "@/components/big-picture/settings-app";
-import { PowerApp } from "@/components/big-picture/power-app";
-import { powerActions } from "@/components/big-picture/power";
+import { SettingsApp, type SettingsRow } from "@/components/console/settings-app";
+import { PowerApp } from "@/components/console/power-app";
+import { powerActions } from "@/components/console/power";
 
 /* --------------------------------------------------------------------------
    M2.1/M2.2: one ring per active scope.

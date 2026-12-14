@@ -5,7 +5,7 @@ import {
   moveSearchTarget,
   searchKeyLabel,
   type SearchCell,
-} from "@/components/big-picture/search";
+} from "@/components/console/search";
 
 /**
  * The gate's on-screen keyboard (M6-A.1). It reuses the search overlay's key

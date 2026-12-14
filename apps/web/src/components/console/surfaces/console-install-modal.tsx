@@ -9,12 +9,12 @@ import { isNative, native } from "@/lib/native";
 import { qk } from "@/lib/query-keys";
 import type { GameDetail, GameVersion, LocationStatus } from "@/lib/types";
 import { useDownloadsActions } from "@/state/downloads";
-import { OverlayRow, OverlayShell } from "@/components/big-picture/overlays";
-import { Glyph } from "@/components/big-picture/glyphs";
-import type { PadFamily } from "@/components/big-picture/controller";
-import type { BigPictureLayout } from "@/components/big-picture/layout";
+import { OverlayRow, OverlayShell } from "@/components/console/overlays";
+import { Glyph } from "@/components/console/glyphs";
+import type { PadFamily } from "@/components/console/controller";
+import type { BigPictureLayout } from "@/components/console/layout";
 import { useInputScope } from "@/components/console/input/input-provider";
-import { wrapIndex } from "@/components/big-picture/system-zones";
+import { wrapIndex } from "@/components/console/system-zones";
 
 const FREE_SPACE_RESERVE = 256 * 1024 * 1024;
 

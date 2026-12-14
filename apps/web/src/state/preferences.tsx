@@ -7,11 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { useBigPictureLayout } from "@/components/big-picture/use-layout";
+import { useBigPictureLayout } from "@/components/console/use-layout";
 import {
   readControllerPrefs,
   writeControllerPrefs,
-} from "@/components/big-picture/controller";
+} from "@/components/console/controller";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/http";
 import { isNative, native } from "@/lib/native";

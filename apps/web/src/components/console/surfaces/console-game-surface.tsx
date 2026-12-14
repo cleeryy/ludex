@@ -8,10 +8,10 @@ import { t } from "@/lib/i18n";
 import { qk } from "@/lib/query-keys";
 import type { ControllerProfile, GameDetail, GameSummary, InstalledGame } from "@/lib/types";
 import { StageArt } from "@/components/art/stage-art";
-import { Glyph } from "@/components/big-picture/glyphs";
+import { Glyph } from "@/components/console/glyphs";
 import { useInputScope } from "@/components/console/input/input-provider";
 import { revealFocus } from "@/components/console/input/focus-scroll";
-import { wrapIndex } from "@/components/big-picture/system-zones";
+import { wrapIndex } from "@/components/console/system-zones";
 import { OverlayRow } from "@/components/console/ui/Sheet";
 import { useMotionPreference } from "@/lib/use-motion-preference";
 import {

@@ -4,7 +4,7 @@ import { isNative, native } from "@/lib/native";
 import { t } from "@/lib/i18n";
 import { useWindowPolicy } from "@/lib/window-policy";
 import type { ConsoleStatus } from "@/lib/types";
-import { bigPictureFullscreenPlan, fullscreenRestoreOnExit } from "@/components/big-picture/fullscreen";
+import { bigPictureFullscreenPlan, fullscreenRestoreOnExit } from "@/components/console/fullscreen";
 import { useConsoleNotice } from "@/components/console/surfaces/console-notice";
 
 /**

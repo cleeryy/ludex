@@ -5,4 +5,4 @@
  * the 5 % safe band, and the sheet's own hint strip. Non-modal by design: a
  * couch player must always be able to back out.
  */
-export { OverlayShell as Sheet, OverlayRow } from "@/components/big-picture/overlays";
+export { OverlayShell as Sheet, OverlayRow } from "@/components/console/overlays";

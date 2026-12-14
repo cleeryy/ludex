@@ -1,4 +1,4 @@
-import type { BigPictureLayoutProps } from "@/components/big-picture/model";
+import type { BigPictureLayoutProps } from "@/components/console/model";
 import { Hero } from "./Hero";
 import { Rail } from "./Rail";
 import { StageTabs } from "./Tabs";

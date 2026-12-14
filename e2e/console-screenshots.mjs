@@ -73,6 +73,23 @@ const VIEWS = [
   { id: "game", label: "Game page", layout: "shelf", route: "/console/game/1" },
   // M5: settings rail, downloads and notifications are player surfaces now.
   { id: "downloads", label: "Downloads", layout: "shelf", route: "/console/downloads" },
+  // M7-B: every console state the audit names keeps a baseline.
+  {
+    id: "search",
+    label: "Search overlay",
+    layout: "shelf",
+    route: "/console/search",
+    waitFor: "[data-big-picture-overlay='search']",
+  },
+  {
+    id: "offline",
+    label: "Offline gate",
+    layout: "shelf",
+    route: "/console",
+    signedOut: true,
+    offline: true,
+    waitFor: "[data-bp-gate='offline']",
+  },
   // M6-D.2: the gates themselves are baselines now.
   {
     id: "pairing",
@@ -97,6 +114,7 @@ const VIEWS = [
     route: "/console",
     open: "button[aria-label^='Notifications']",
     waitFor: "[data-big-picture-overlay='notifications']",
+    ready: "[data-big-picture-overlay='notifications'] [data-overlay-active='true']",
   },
 ];
 
@@ -106,7 +124,21 @@ const VIEWS = [
  * version in the Settings footer) and stay capture-only, approved by a human
  * through #265. A gate that fails on every version bump stops being read.
  */
-const GATED_VIEWS = ["stage", "wall", "library", "game", "settings", "downloads", "notifications", "pairing", "first-run"];
+const GATED_VIEWS = [
+  "stage",
+  "wall",
+  "list",
+  "power",
+  "library",
+  "game",
+  "settings",
+  "downloads",
+  "notifications",
+  "pairing",
+  "first-run",
+  "search",
+  "offline",
+];
 
 /**
  * What the gate compares, and what it forgives (#303).
@@ -510,6 +542,15 @@ try {
       await page.goto(`${base}/#/`, { waitUntil: "domcontentloaded" });
       await settle(page, "main, h1", 300);
       await page.evaluate(seedRoom, { room: "night", layout: view.layout });
+      if (view.offline) {
+        await page.addInitScript(() => {
+          try {
+            Object.defineProperty(navigator, "onLine", { get: () => false, configurable: true });
+          } catch {
+            /* read-only in some engines */
+          }
+        });
+      }
       if (view.signedOut) {
         // The scoped server session is rehydrated from its own key, so clear
         // every token-shaped key, not just the global one.
@@ -531,8 +572,28 @@ try {
         900,
       );
       if (view.open) {
-        await page.click(view.open);
-        await settle(page, view.waitFor ?? "[data-bp-band-item='true'], h1", 500);
+        // Opening an overlay is a click on the status strip; on a fast runner
+        // the first click can land before the shell settles, so the open is
+        // verified against the overlay's content and retried once.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          await page.click(view.open);
+          const opened = await page
+            .waitForSelector(view.waitFor ?? "h1", { timeout: 5_000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!opened) continue;
+          await settle(
+            page,
+            view.ready ?? view.waitFor ?? "[data-bp-band-item='true'], h1",
+            700,
+          );
+          const stillOpen = await page
+            .locator(view.waitFor ?? "body")
+            .first()
+            .isVisible()
+            .catch(() => false);
+          if (stillOpen) break;
+        }
       }
 
       const measurement = await measureSafeArea(page);
@@ -561,10 +622,24 @@ try {
       if (compareOnly) {
         // The gate compares exactly what the approved pipeline would have
         // written: same resize, same palette encode, decoded and diffed.
-        gateResults.push(
-          await compareFrame(encoded, file, name),
-          await compareFrame(encodedOverscan, join(OUT, `${name}-overscan.png`), `${name}-overscan`),
+        const gateFrame = await compareFrame(encoded, file, name);
+        const gateOverscan = await compareFrame(
+          encodedOverscan,
+          join(OUT, `${name}-overscan.png`),
+          `${name}-overscan`,
         );
+        // Keep the captured frame next to the diff so a CI-only failure is
+        // diagnosable without a rerun that captures nothing.
+        if (!gateFrame.ok) {
+          writeFileSync(join(ROOT, "e2e", "test-results", "console-visual-gate", `${name}.actual.png`), encoded);
+        }
+        if (!gateOverscan.ok) {
+          writeFileSync(
+            join(ROOT, "e2e", "test-results", "console-visual-gate", `${name}-overscan.actual.png`),
+            encodedOverscan,
+          );
+        }
+        gateResults.push(gateFrame, gateOverscan);
       } else {
         writeFileSync(file, encoded);
         writeFileSync(join(OUT, `${name}-overscan.png`), encodedOverscan);
