@@ -359,3 +359,23 @@ actually does, and the choice that was applied.
   real admin session); device create/approve/claim are the real server
   routes, and the Rust suite covers the exchange end-to-end against a stub
   provider.
+
+## M7 (module cut, visual gate, docs) — done
+
+- **M7-A move.** Everything the console consumes moved from
+  `components/big-picture/` to `components/console/` (tests with their
+  modules, same content). `sound-panel.tsx` (desktop-only) moved to
+  `components/settings/`. `big-picture/` is gone. Dead code removed in a
+  separate commit: `layout-shelf.tsx` (pre-M3 shelf layout), `room-preview.tsx`
+  (replaced by DisplayPreview in M5), `ui/SystemMenu.tsx` (unused re-export).
+- **M7-A shell cut.** `console-shell.tsx` is now 415 lines (was 2517): a view
+  that destructures the shell model and renders the JSX. The orchestration
+  lives in `shell/use-console-shell-model.tsx`, the effects in
+  `shell/use-console-watchers.ts` (sound wiring, route sync, phase witness,
+  sleep probe, overlay clamp, search debounce, entrance, refresh) and the
+  module helpers in `shell/console-shell-helpers.ts`. Launch plate and menu
+  hosts stay in `surfaces/console-dialogs.tsx` / `console-overlays.tsx`.
+  **Overshoot:** `use-console-shell-model.tsx` is ~2200 lines, above the
+  400-line guideline: the handlers (overlay activation, commands, gamepad,
+  keyboard, power) form one mutually recursive closure over the shell state.
+  Splitting it further needs context-typed sub-hooks; tracked as follow-up.

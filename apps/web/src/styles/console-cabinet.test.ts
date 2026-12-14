@@ -32,7 +32,12 @@ function tree(dir: string): string[] {
 // M7: everything Big Picture is under components/console now; tree() recurses.
 const consoleSources = tree(consoleDir);
 const componentTsx = consoleSources.filter((file) => file.endsWith(".tsx"));
-const shell = fs.readFileSync(path.join(consoleDir, "shell", "console-shell.tsx"), "utf8");
+// M7: the shell's JSX lives in console-shell.tsx; its orchestration closure
+// (footer conditions, notice host) lives in use-console-shell-model.tsx.
+const shell = [
+  fs.readFileSync(path.join(consoleDir, "shell", "console-shell.tsx"), "utf8"),
+  fs.readFileSync(path.join(consoleDir, "shell", "use-console-shell-model.tsx"), "utf8"),
+].join("\n");
 const css = fs.readFileSync(path.join(srcRoot, "styles", "index.css"), "utf8");
 
 function code(file: string): string {
