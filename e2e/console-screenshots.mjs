@@ -114,6 +114,7 @@ const VIEWS = [
     route: "/console",
     open: "button[aria-label^='Notifications']",
     waitFor: "[data-big-picture-overlay='notifications']",
+    ready: "[data-big-picture-overlay='notifications'] [data-overlay-active='true']",
   },
 ];
 
@@ -571,8 +572,28 @@ try {
         900,
       );
       if (view.open) {
-        await page.click(view.open);
-        await settle(page, view.waitFor ?? "[data-bp-band-item='true'], h1", 500);
+        // Opening an overlay is a click on the status strip; on a fast runner
+        // the first click can land before the shell settles, so the open is
+        // verified against the overlay's content and retried once.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          await page.click(view.open);
+          const opened = await page
+            .waitForSelector(view.waitFor ?? "h1", { timeout: 5_000 })
+            .then(() => true)
+            .catch(() => false);
+          if (!opened) continue;
+          await settle(
+            page,
+            view.ready ?? view.waitFor ?? "[data-bp-band-item='true'], h1",
+            700,
+          );
+          const stillOpen = await page
+            .locator(view.waitFor ?? "body")
+            .first()
+            .isVisible()
+            .catch(() => false);
+          if (stillOpen) break;
+        }
       }
 
       const measurement = await measureSafeArea(page);
