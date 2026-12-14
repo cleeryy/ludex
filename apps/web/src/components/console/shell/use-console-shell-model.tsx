@@ -326,10 +326,10 @@ export function useConsoleShellModel({ surface, gameId = null, section = null }:
   useConsoleRouteSync({
     surface,
     section,
-    librarySheet: Boolean(librarySheet),
-    setLibrarySheet: () => setLibrarySheet(null),
-    setGameOrigin: () => setGameOrigin(null),
-    setOverlay: (updater) => setOverlay((current) => updater(current)),
+    librarySheet,
+    setLibrarySheet,
+    setGameOrigin,
+    setOverlay,
     setSettingsSection,
     setLevelState,
   });

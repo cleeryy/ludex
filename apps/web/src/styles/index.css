@@ -2436,6 +2436,14 @@ a,
   }
 }
 
+.bp-gate-key {
+  font-size: max(24px, calc(var(--bp-u) * 28));
+}
+
+.bp-root [data-bp-gate] .bp-button {
+  font-size: max(24px, calc(var(--bp-u) * 28));
+}
+
 .bp-gate-key[data-focused="true"] {
   box-shadow: 0 0 0 2px var(--bp-ring, currentColor);
 }

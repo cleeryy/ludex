@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { uiSound } from "@/lib/ui-sound";
 import { soundEnabled } from "@/theme/console-room";
@@ -12,6 +12,7 @@ import type { ConsoleSurface } from "@/components/console/routes/surface";
 import type { ConsoleRoomSettings } from "@/theme/console-room";
 import type { BigPictureOverlay } from "@/components/console/input";
 import type { SettingsSectionId, ShellLevel } from "@/components/console/system-zones";
+import type { FlipOrigin } from "@/components/console/game/game-surface-plan";
 import {
   levelForSurface,
   settingsSectionFromSlug,
@@ -79,10 +80,10 @@ export function useConsoleRouteSync({
 }: {
   surface: ConsoleSurface;
   section: string | null;
-  librarySheet: boolean;
-  setLibrarySheet: (value: null) => void;
-  setGameOrigin: (value: null) => void;
-  setOverlay: (updater: (current: BigPictureOverlay | null) => BigPictureOverlay | null) => void;
+  librarySheet: string | null;
+  setLibrarySheet: Dispatch<SetStateAction<"filter" | "sort" | "options" | null>>;
+  setGameOrigin: Dispatch<SetStateAction<FlipOrigin | null>>;
+  setOverlay: Dispatch<SetStateAction<BigPictureOverlay | null>>;
   setSettingsSection: (value: SettingsSectionId) => void;
   setLevelState: (updater: (current: ShellLevel) => ShellLevel) => void;
 }) {
