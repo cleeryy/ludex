@@ -16,46 +16,92 @@ import { signInAsAdmin } from "./helpers";
  * `/console` after #267.
  */
 
-const MIN_TYPE_PX_AT_1080P = 24;
+/**
+ * The 24u type scale equals 24 px at 1080p and 17.28 px at 720p. The gate form
+ * controls carry the separate 24 px absolute floor (audit H1): labels and
+ * inputs never shrink below 24 px at either resolution.
+ */
+const TYPE_VIEWPORTS = [
+  { width: 1280, height: 720, floor: 0.72 * 24 },
+  { width: 1920, height: 1080, floor: 24 },
+] as const;
+const GATE_FLOOR_PX = 24;
 
 test.describe("console anti-slop", () => {
   test.beforeEach(async ({ page }) => {
     await signInAsAdmin(page);
   });
 
-  test("type floor: no visible text below 24u at 1080p (#268, #270)", async ({ page }) => {
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(consoleUrl());
-    await expect(page).toHaveTitle(/console/i);
-    // Wait for a real surface, not the boot silhouette: the gate screens are
-    // allowed to be sparse but the home must be fully styled.
-    await expect(page.locator("[data-bp-card='true']").first()).toBeVisible();
-    await page.waitForTimeout(1_200);
-
-    // 1u ~= 1px at 1920, so the floor is 24px. Leaf text nodes only: a
-    // container inheriting a small size is not an offender by itself. A
-    // visually hidden node (`sr-only`, `hidden`, zero-size) is not visible
-    // text; the console has a few for the route and the live region.
-    const offenders = await page.evaluate((floor) => {
+  /** Leaf text nodes below `floor`, aria-hidden included, sr-only excluded. */
+  async function typeOffenders(page: import("@playwright/test").Page, floor: number) {
+    return page.evaluate((minimum) => {
       const hits: string[] = [];
       for (const node of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
         if (node.children.length > 0) continue;
         const text = (node.textContent ?? "").trim();
         if (!text) continue;
-        if (node.closest("[aria-hidden='true']")) continue;
+        // A clipped screen-reader node is not painted text; aria-hidden text
+        // *is* scanned (M7-B): a hidden label is still shipped to the DOM.
+        if (node.closest(".sr-only")) continue;
         const box = node.getBoundingClientRect();
         if (box.width === 0 || box.height === 0) continue;
         const style = getComputedStyle(node);
         if (style.visibility === "hidden" || style.display === "none") continue;
         const size = Number.parseFloat(style.fontSize);
-        if (Number.isFinite(size) && size < floor) {
+        if (Number.isFinite(size) && size < minimum) {
           hits.push(`${size}px ${node.tagName.toLowerCase()}: ${text.slice(0, 48)}`);
         }
       }
       return hits;
-    }, MIN_TYPE_PX_AT_1080P);
+    }, floor);
+  }
 
-    expect(offenders).toEqual([]);
+  for (const viewport of TYPE_VIEWPORTS) {
+    test(`type floor on surfaces at ${viewport.width}×${viewport.height} (#268, #270, M7-B)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      for (const route of ["", "/library", "/settings", "/power"]) {
+        await page.goto(consoleUrl(route));
+        await expect(page.locator(".bp-root")).toBeVisible();
+        await page.waitForTimeout(900);
+        expect(await typeOffenders(page, viewport.floor), `surface ${route || "/"}`).toEqual([]);
+      }
+    });
+  }
+
+  test("gate form controls keep the 24 px absolute floor at 720p and 1080p (M6-A, M7-B)", async ({
+    page,
+  }) => {
+    await page.addInitScript(() => localStorage.removeItem("ludex.token"));
+    for (const [index, viewport] of TYPE_VIEWPORTS.entries()) {
+      await page.setViewportSize(viewport);
+      // A goto to the same hash URL would not reload; leave the page between
+      // viewports so the signed-out gate mounts fresh.
+      if (index > 0) await page.goto("about:blank");
+      await page.goto(consoleUrl());
+      await expect(page.locator("[data-bp-pairing-code='true']")).toBeVisible({ timeout: 20_000 });
+      await page.getByRole("button", { name: "Or sign in with an account" }).click();
+      await expect(page.locator(".bp-gate-form")).toBeVisible();
+      const offenders = await page.evaluate((floor) => {
+        const hits: string[] = [];
+        for (const node of Array.from(
+          document.querySelectorAll<HTMLElement>(
+            ".bp-gate-form label, .bp-gate-form input, [data-bp-gate-keys='true'] button, [data-bp-pairing-gate='true'] button",
+          ),
+        )) {
+          const box = node.getBoundingClientRect();
+          if (box.width === 0 || box.height === 0) continue;
+          const size = Number.parseFloat(getComputedStyle(node).fontSize);
+          if (Number.isFinite(size) && size < floor) {
+            hits.push(`${size}px ${node.tagName.toLowerCase()}: ${(node.textContent ?? "").trim().slice(0, 32)}`);
+          }
+        }
+        return hits;
+      }, GATE_FLOOR_PX);
+      console.log(`FLOOR gates ${viewport.width}x${viewport.height} offenders=${offenders.length}`);
+      expect(offenders, `gates at ${viewport.width}`).toEqual([]);
+    }
   });
 
   test("Cabinet rules: no layout picker, Soft/pastel tokens or index grid (#268, #270)", async ({ page }) => {

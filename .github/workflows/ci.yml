@@ -694,6 +694,66 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  visual-gate:
+    name: Console visual gate (720p/1080p + overscan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "${{ hashFiles('pnpm-lock.yaml') != '' && 'pnpm' || '' }}"
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            pnpm install --no-frozen-lockfile
+          fi
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        run: |
+          for attempt in 1 2 3; do
+            pnpm --filter @ludex/e2e exec playwright install --with-deps chromium && break
+            echo "playwright install attempt $attempt failed; retrying in 20s" >&2
+            sleep 20
+          done
+
+      # M7-B (#audit): every gated console baseline at 720p and 1080p, plus
+      # the 5 % overscan crop, compared against the approved set. A safe-area
+      # or layout regression cannot reach main unattended any more.
+      - name: Console visual gate — 720p
+        run: node e2e/console-screenshots.mjs --gate --only 720
+
+      - name: Console visual gate — 1080p
+        run: node e2e/console-screenshots.mjs --gate --only 1080
+
+      - name: Upload visual gate diffs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-visual-gate
+          path: e2e/test-results/console-visual-gate
+          if-no-files-found: ignore
+          retention-days: 7
+
   desktop-smoke:
     name: Desktop smoke (xvfb)
     runs-on: ubuntu-24.04
