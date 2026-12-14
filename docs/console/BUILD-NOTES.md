@@ -4,6 +4,10 @@ Durable record of the places where a mission brief met the code and the
 conservative option won. Every entry names the instruction, what the code
 actually does, and the choice that was applied.
 
+**Where to start:** [README.md](README.md) is the delivered-state index
+(surfaces, budgets, gates, wave → milestone). This file is the deviation log,
+newest milestone last.
+
 ## M1 (motion foundation)
 
 1. **Where the route transition lives.** The brief asked to wrap
@@ -379,3 +383,14 @@ actually does, and the choice that was applied.
   400-line guideline: the handlers (overlay activation, commands, gamepad,
   keyboard, power) form one mutually recursive closure over the shell state.
   Splitting it further needs context-typed sub-hooks; tracked as follow-up.
+
+### M7-C — docs consolidation
+
+- `README.md` now describes what shipped, the budget/gate table and the wave →
+  milestone mapping instead of the pre-redesign blueprint.
+- `REDESIGN-SPEC.md` carries a delivered banner + mapping; the spec text is
+  unchanged (design of record).
+- `AUDIT-2026-12.md` is archived with the per-finding status (#1–#8, #10
+  corrected; #9 partial by design — surfaces keep the 24u scale, gates carry
+  the absolute 24 px floor; QR on the pairing gate is tracked separately).
+- `PERFORMANCE.md` records the M4 software reference; `E2E.md` unchanged.
