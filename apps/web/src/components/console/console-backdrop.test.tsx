@@ -3,7 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ConsoleBackdrop } from "@/components/big-picture/console-backdrop";
+import { ConsoleBackdrop } from "@/components/console/console-backdrop";
 
 /**
  * The wall must never be a live full-screen filter (#270). These tests hold the

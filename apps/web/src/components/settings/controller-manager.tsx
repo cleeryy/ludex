@@ -19,7 +19,7 @@ import { presetProfile } from "@/lib/controller-profiles";
 import { isNative, native } from "@/lib/native";
 import { normalizeOverlayStatus } from "@/lib/overlay";
 import { useConnectedPads, useControllerDevices, type ConnectedPad } from "@/lib/use-controller-devices";
-import { profileOptions, type ProfileOption } from "@/components/big-picture/controller";
+import { profileOptions, type ProfileOption } from "@/components/console/controller";
 import { Badge, Button, Switch } from "@/components/ui/controls";
 import { Select } from "@/components/ui/select";
 import { t } from "@/lib/i18n";

@@ -5,12 +5,12 @@ import { uiSound } from "@/lib/ui-sound";
 import { clampVolume, stepVolume, type CueId } from "@/lib/ui-sound-specs";
 import { useAuth } from "@/state/auth";
 import { useI18n } from "@/lib/i18n";
-import type { SettingsRow } from "@/components/big-picture/settings-app";
-import { hapticsStrengthLabel, type BigPictureControllerPrefs } from "@/components/big-picture/controller";
-import { layoutLabel } from "@/components/big-picture/labels";
-import { wrapIndex, type SettingsSectionId } from "@/components/big-picture/system-zones";
+import type { SettingsRow } from "@/components/console/settings-app";
+import { hapticsStrengthLabel, type BigPictureControllerPrefs } from "@/components/console/controller";
+import { layoutLabel } from "@/components/console/labels";
+import { wrapIndex, type SettingsSectionId } from "@/components/console/system-zones";
 import { MOTION_MODES, type MotionMode } from "@/lib/motion-preference";
-import { BIG_PICTURE_LAYOUTS, type BigPictureLayout } from "@/components/big-picture/layout";
+import { BIG_PICTURE_LAYOUTS, type BigPictureLayout } from "@/components/console/layout";
 import {
   KNOB_VALUES,
   cycleChoice,

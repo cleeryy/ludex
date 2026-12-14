@@ -3,12 +3,12 @@ import {
   DEFAULT_BIG_PICTURE_LAYOUT,
   sanitizeLayout,
   type BigPictureLayout,
-} from "@/components/big-picture/layout";
+} from "@/components/console/layout";
 import {
   DEFAULT_CONTROLLER_PREFS,
   readControllerPrefs,
   type BigPictureControllerPrefs,
-} from "@/components/big-picture/controller";
+} from "@/components/console/controller";
 import { notifyPreferencesChanged, PREFERENCES_CHANGED_EVENT } from "@/lib/preferences-events";
 import { scopedStorageKey } from "@/lib/server-storage";
 import {

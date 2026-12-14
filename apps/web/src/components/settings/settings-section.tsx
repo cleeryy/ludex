@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { EASE_OUT } from "@/components/big-picture/motion";
+import { EASE_OUT } from "@/components/console/motion";
 import { PAGE_ENTER_S, PAGE_EXIT_S } from "@/components/shell/page-transition";
 import { useMotionPreference } from "@/lib/use-motion-preference";
 import { FolderOpen } from "lucide-react";

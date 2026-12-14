@@ -1,5 +1,5 @@
 import { t } from "@/lib/i18n";
-import type { SettingsRow } from "@/components/big-picture/settings-app";
+import type { SettingsRow } from "@/components/console/settings-app";
 import {
   consoleAccentLabel,
   consoleCornersLabel,
@@ -7,15 +7,15 @@ import {
   consoleMotionLabel,
   consoleRoomLabel,
   consoleWallLabel,
-} from "@/components/big-picture/labels";
-import { hapticsStrengthLabel } from "@/components/big-picture/controller";
-import { BIG_PICTURE_LAYOUTS, type BigPictureLayout } from "@/components/big-picture/layout";
+} from "@/components/console/labels";
+import { hapticsStrengthLabel } from "@/components/console/controller";
+import { BIG_PICTURE_LAYOUTS, type BigPictureLayout } from "@/components/console/layout";
 import { MOTION_MODES, type MotionMode } from "@/lib/motion-preference";
 import type { ControllerProfile, DownloadPolicy, LocalSettings } from "@/lib/types";
 import type { CueId } from "@/lib/ui-sound-specs";
 import type { ConsoleAudioModel } from "@/components/console/shell/use-console-audio";
 import { KNOB_VALUES, cycleChoice, type ConsoleRoomSettings } from "@/theme/console-room";
-import type { SettingsSectionId } from "@/components/big-picture/system-zones";
+import type { SettingsSectionId } from "@/components/console/system-zones";
 import { buildSystemRows } from "./settings-model-system";
 import {
   UI_SCALES,

@@ -3,14 +3,14 @@ import { t } from "@/lib/i18n";
 import { firstRumblePad, pulsePad } from "@/lib/gamepad";
 import { uiSound } from "@/lib/ui-sound";
 import { Switch } from "@/components/ui/controls";
-import { Glyph } from "./glyphs";
+import { Glyph } from "@/components/console/glyphs";
 import {
   clampVolume,
   type CueId,
   type SoundPrefs,
 } from "@/lib/ui-sound-specs";
-import { hapticsActive, hapticsStrengthLabel } from "./controller";
-import { useBigPicturePrefs } from "./use-controller-prefs";
+import { hapticsActive, hapticsStrengthLabel } from "@/components/console/controller";
+import { useBigPicturePrefs } from "@/components/console/use-controller-prefs";
 
 /* --------------------------------------------------------------------------
    Settings → Appearance → Big Picture sound (#198).

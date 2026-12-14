@@ -27,7 +27,7 @@ import { Wordmark } from "@/components/brand";
 import { installBridge } from "@/lib/install";
 import { ConsoleGameSurface } from "@/components/console/surfaces/console-game-surface";
 import { Button } from "@/components/ui/controls";
-import { Glyph } from "@/components/big-picture/glyphs";
+import { Glyph } from "@/components/console/glyphs";
 import { useConsoleNotice } from "@/components/console/surfaces/console-notice";
 import { useInput, useInputScope, type InputScopeOptions } from "@/components/console/input/input-provider";
 import { clearFocusMarks, setFocusMark } from "@/components/console/input/focus-store";
@@ -40,7 +40,7 @@ import { SettingsAbout } from "@/components/console/settings/SettingsAbout";
 import { DisplayPreview } from "@/components/console/settings/DisplayPreview";
 import { useConsoleAudio } from "@/components/console/shell/use-console-audio";
 import { ConsoleVolumeOsd } from "@/components/console/surfaces/console-volume";
-import { ENTRANCE_MS } from "@/components/big-picture/entrance";
+import { ENTRANCE_MS } from "@/components/console/entrance";
 import {
   AUTO_PROFILE_ID,
   cycleHapticsStrength,
@@ -48,9 +48,9 @@ import {
   padFamilyLabel,
   profileOptions,
   withBigPictureDefaults,
-} from "@/components/big-picture/controller";
-import { cueForCommand } from "@/components/big-picture/cues";
-import { useBigPicturePrefs } from "@/components/big-picture/use-controller-prefs";
+} from "@/components/console/controller";
+import { cueForCommand } from "@/components/console/cues";
+import { useBigPicturePrefs } from "@/components/console/use-controller-prefs";
 import {
   createTransitionHub,
   cueForMotion,
@@ -58,8 +58,8 @@ import {
   motionDebugEnabled,
   transitionOf,
   type MotionKind,
-} from "@/components/big-picture/motion";
-import { MotionProbe } from "@/components/big-picture/motion-probe";
+} from "@/components/console/motion";
+import { MotionProbe } from "@/components/console/motion-probe";
 import {
   LAUNCH_CEILING_MS,
   LAUNCH_FAIL_HOLD_MS,
@@ -67,7 +67,7 @@ import {
   plateCanDismiss,
   type LaunchPlateStatus,
   type PlateRect,
-} from "@/components/big-picture/launch-plate";
+} from "@/components/console/launch-plate";
 import {
   hintContextFor,
   routeGamepadAction,
@@ -75,23 +75,23 @@ import {
   type BigPictureCommand,
   type BigPictureOverlay,
   type SearchStep,
-} from "@/components/big-picture/input";
-import { CompactLayout } from "@/components/big-picture/layout-compact";
-import { GridLayout } from "@/components/big-picture/layout-grid";
+} from "@/components/console/input";
+import { CompactLayout } from "@/components/console/layout-compact";
+import { GridLayout } from "@/components/console/layout-grid";
 import { StageLayout } from "@/components/console/stage/Stage";
 import { LibraryGrid, libraryColumns } from "@/components/console/library/LibraryGrid";
 import { EmptyLibrary } from "@/components/console/surfaces/console-empty-library";
 import { libraryPadIntent } from "@/components/console/library/library-pad";
 import type { FlipOrigin } from "@/components/console/game/game-surface-plan";
-import { LayoutSkeleton } from "@/components/big-picture/layout-skeleton";
+import { LayoutSkeleton } from "@/components/console/layout-skeleton";
 import {
   clampIndex,
   gridColumns,
   type BigPictureLayout,
   type MoveDirection,
-} from "@/components/big-picture/layout";
+} from "@/components/console/layout";
 import { Backdrop } from "@/components/console/ui/Backdrop";
-import { useConsoleRoom } from "@/components/big-picture/use-console-room";
+import { useConsoleRoom } from "@/components/console/use-console-room";
 import {
   cabinetTokens,
   consoleRoomAttributes,
@@ -101,15 +101,15 @@ import {
 import { cssVarsFor } from "@/theme/registry";
 import { extractArtworkAccent } from "@/theme/artwork-accent";
 import { BUILTIN_THEMES } from "@/theme/registry";
-import type { BigPictureLayoutProps } from "@/components/big-picture/model";
-import { useBigPictureNavigation, type BigPictureShelf } from "@/components/big-picture/navigation";
-import { ShelfTabs } from "@/components/big-picture/parts";
+import type { BigPictureLayoutProps } from "@/components/console/model";
+import { useBigPictureNavigation, type BigPictureShelf } from "@/components/console/navigation";
+import { ShelfTabs } from "@/components/console/parts";
 import { Legend } from "@/components/console/ui/Legend";
-import { systemMenuItems } from "@/components/big-picture/overlays";
+import { systemMenuItems } from "@/components/console/overlays";
 import { ConsoleDialogs } from "@/components/console/surfaces/console-dialogs";
 import { ConsoleOverlays } from "@/components/console/surfaces/console-overlays";
-import { PowerApp } from "@/components/big-picture/power-app";
-import { SettingsApp } from "@/components/big-picture/settings-app";
+import { PowerApp } from "@/components/console/power-app";
+import { SettingsApp } from "@/components/console/settings-app";
 import { StatusStrip } from "@/components/console/ui/StatusStrip";
 import {
   SETTINGS_SECTIONS,
@@ -123,7 +123,7 @@ import {
   type FocusZone,
   type SettingsSectionId,
   type ShellLevel,
-} from "@/components/big-picture/system-zones";
+} from "@/components/console/system-zones";
 import {
   needsPowerConfirm,
   powerActions,
@@ -131,7 +131,7 @@ import {
   powerGridStep,
   resolvePowerConfirm,
   type PowerAction,
-} from "@/components/big-picture/power";
+} from "@/components/console/power";
 import {
   SEARCH_DEBOUNCE_MS,
   applySearchKey,
@@ -141,9 +141,9 @@ import {
   flattenSearchRows,
   moveSearchTarget,
   searchRows,
-} from "@/components/big-picture/search";
-import { useBigPictureLayout, useViewportWidth } from "@/components/big-picture/use-layout";
-import { usePointerIdle } from "@/components/big-picture/pointer-idle";
+} from "@/components/console/search";
+import { useBigPictureLayout, useViewportWidth } from "@/components/console/use-layout";
+import { usePointerIdle } from "@/components/console/pointer-idle";
 import { t, tn, useI18n } from "@/lib/i18n";
 import { volumeKeyAction } from "@/lib/volume-osd";
 import { qk } from "@/lib/query-keys";

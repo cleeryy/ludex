@@ -1,6 +1,6 @@
 import { t } from "@/lib/i18n";
-import type { SettingsRow } from "@/components/big-picture/settings-app";
-import { layoutDescription, layoutLabel } from "@/components/big-picture/labels";
+import type { SettingsRow } from "@/components/console/settings-app";
+import { layoutDescription, layoutLabel } from "@/components/console/labels";
 import type { SettingsContext } from "./settings-model";
 
 /**

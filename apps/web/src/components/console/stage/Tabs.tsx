@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import type { BigPictureNavigation } from "@/components/big-picture/navigation";
+import type { BigPictureNavigation } from "@/components/console/navigation";
 
 /* --------------------------------------------------------------------------
    Tabs at the seam (M3.4).

@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useMotionPreference } from "@/lib/use-motion-preference";
-import { EASE_OUT } from "@/components/big-picture/motion";
+import { EASE_OUT } from "@/components/console/motion";
 
 /* --------------------------------------------------------------------------
    One page change inside the desktop shell (M1.2).

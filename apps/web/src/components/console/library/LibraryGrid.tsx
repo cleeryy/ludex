@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { BigPictureNavigation } from "@/components/big-picture/navigation";
+import type { BigPictureNavigation } from "@/components/console/navigation";
 import type { InstallJob } from "@/lib/types";
 import { Tile } from "@/components/console/stage/Tile";
 import { OverlayRow } from "@/components/console/ui/Sheet";

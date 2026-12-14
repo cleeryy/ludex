@@ -5,4 +5,4 @@
  * while a sheet or the launch plate is up; the sheet carries its own strip.
  * No element in the legend is focusable.
  */
-export { BigPictureFooter as Legend } from "@/components/big-picture/parts";
+export { BigPictureFooter as Legend } from "@/components/console/parts";

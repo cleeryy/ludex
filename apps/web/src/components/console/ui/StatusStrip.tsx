@@ -6,5 +6,5 @@
  * console's own name so the shell no longer imports the old Big Picture
  * directory for its chrome. It takes no focus: the strip is status only.
  */
-export { SystemBar as StatusStrip } from "@/components/big-picture/system-bar";
-export type { SystemBarProps as StatusStripProps } from "@/components/big-picture/system-bar";
+export { SystemBar as StatusStrip } from "@/components/console/system-bar";
+export type { SystemBarProps as StatusStripProps } from "@/components/console/system-bar";

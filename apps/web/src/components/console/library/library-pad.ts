@@ -1,6 +1,6 @@
 import type { GamepadAction } from "@/lib/gamepad";
 import type { ConsoleSurface } from "@/components/console/routes/surface";
-import type { FocusZone, ShellLevel } from "@/components/big-picture/system-zones";
+import type { FocusZone, ShellLevel } from "@/components/console/system-zones";
 
 /**
  * Contextual pad X/Y on the console (M4-A-R).

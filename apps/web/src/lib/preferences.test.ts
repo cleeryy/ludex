@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BIG_PICTURE_LAYOUT_KEY } from "@/components/big-picture/layout";
+import { BIG_PICTURE_LAYOUT_KEY } from "@/components/console/layout";
 import { customThemeId } from "@/theme/storage";
 import {
   LIBRARY_VIEW_STORAGE_KEY,

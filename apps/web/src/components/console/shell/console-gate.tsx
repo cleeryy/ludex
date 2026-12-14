@@ -14,7 +14,7 @@ import {
 } from "@/theme/console-room";
 import { InputProvider, useInputScope } from "@/components/console/input/input-provider";
 import { GATE_KEYS_FLAT, GateKeyGrid, gateKeyRowOf, moveGateKey } from "./gate-keyboard";
-import { applySearchKey } from "@/components/big-picture/search";
+import { applySearchKey } from "@/components/console/search";
 import { getApiBase } from "@/lib/api";
 import { useInstalledGames } from "@/lib/hooks";
 import { PairingGate } from "./console-first-run";
