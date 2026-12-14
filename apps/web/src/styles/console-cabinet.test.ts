@@ -183,11 +183,14 @@ describe("the kill list", () => {
   });
 
   it("keeps the stage composition: stage and rail, no chip row, no KPI grid", () => {
-    const stage = fs.readFileSync(path.join(consoleDir, "layout-shelf.tsx"), "utf8");
+    // M7: layout-shelf was dead after M3; the live composition is stage/.
+    const stage = fs.readFileSync(path.join(consoleDir, "stage", "Stage.tsx"), "utf8");
+    const rail = fs.readFileSync(path.join(consoleDir, "stage", "Rail.tsx"), "utf8");
     expect(stage).toContain("bp-stage");
-    expect(stage).toContain("bp-rail");
+    expect(rail).toContain("bp-stage-rail");
     expect(stage).not.toContain("ShelfChips");
-    expect(fs.existsSync(path.join(consoleDir, "home-row.tsx"))).toBe(false);
+    expect(rail).not.toContain("ShelfChips");
+    expect(fs.existsSync(path.join(consoleDir, "stage", "home-row.tsx"))).toBe(false);
   });
 
   it("never escapes to desktop dialogs or desktop routes from Console", () => {
