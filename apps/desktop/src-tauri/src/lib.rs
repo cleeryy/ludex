@@ -1,9 +1,11 @@
 //! Ludex desktop application (Tauri 2).
 
 mod adopt;
+mod app_lock;
 mod archive_verify;
 mod audio;
 mod autostart;
+mod biometric;
 mod bridge;
 mod chrome;
 mod commands;
@@ -404,6 +406,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
             commands::save_settings,
+            app_lock::app_lock_status,
+            app_lock::enable_app_lock,
+            app_lock::change_app_lock_pin,
+            app_lock::disable_app_lock,
+            app_lock::set_app_lock_idle_minutes,
+            app_lock::lock_app,
+            app_lock::unlock_app_pin,
+            app_lock::unlock_app_biometric,
+            app_lock::reset_app_lock,
             commands::set_native_title_bar,
             commands::set_launch_at_login,
             commands::pick_folder,

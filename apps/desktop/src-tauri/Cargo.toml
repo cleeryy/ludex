@@ -71,6 +71,9 @@ sysinfo = { version = "0.40", default-features = false, features = ["network", "
 sha2 = "0.11"
 crc32fast = "1"
 hex = "0.4"
+# App lock PIN: Argon2id through the same crate and usage as the server's
+# password hashing (random salt, PHC string, constant-time verification).
+argon2 = "0.5"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Save snapshots (#108): Ludex writes stored entries, while deflate keeps
@@ -105,6 +108,24 @@ windows = { version = "0.62", features = [
 # common). `windows-registry` is already compiled for Windows through
 # auto-launch; `autostart::quote_run_entry` rewrites the value with quotes.
 windows-registry = "0.6"
+
+# App lock biometrics: Touch ID through LocalAuthentication on macOS. The
+# other targets use a stub (see biometric.rs), so the Apple crates are only
+# compiled on macOS.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSError",
+  "NSString",
+] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = [
+  "std",
+  "LAContext",
+  "LAError",
+  "LABiometryType",
+  "block2",
+] }
+block2 = "0.6"
 
 # Native global gamepad listener (#144). `gilrs` reads controllers directly so
 # the overlay can open while a game owns the focus; it never injects into the
