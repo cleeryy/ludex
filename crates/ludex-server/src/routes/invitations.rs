@@ -483,7 +483,7 @@ pub(crate) const DOCS: &[RouteDoc] = &[
             HttpMethod::Post,
             "/auth/oidc/exchange",
             "Authentication",
-            "Exchange a one-time SSO code for a token",
+            "Exchange a one-time sign-in code for a token",
             Auth::Public,
             Payload::Schema("AuthResponse"),
         ),
