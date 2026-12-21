@@ -7,6 +7,7 @@ import {
   HardDrive,
   Cpu,
   Languages,
+  Lock,
   MonitorPlay,
   Palette,
   Plug,
@@ -20,6 +21,7 @@ import type { SettingsIconName } from "@/lib/settings-sections";
 /** Same contract as the navigation icons: names in the registry, JSX here. */
 const ICONS: Record<SettingsIconName, LucideIcon> = {
   account: UserRound,
+  "app-lock": Lock,
   appearance: Palette,
   language: Languages,
   storage: HardDrive,

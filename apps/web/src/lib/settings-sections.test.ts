@@ -22,6 +22,7 @@ const REQUIRED_PANELS = [
   "identity",
   "password",
   "public-profile",
+  "app-lock",
   "theme",
   "accent",
   "tint",
@@ -69,6 +70,7 @@ describe("settings taxonomy", () => {
   it("orders the categories the way the screen presents them", () => {
     expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual([
       "account",
+      "app-lock",
       "appearance",
       "language",
       "storage",
@@ -179,6 +181,8 @@ describe("settings availability", () => {
     expect(isSettingsSectionAvailable(settingsSectionById("streaming")!, { desktop: true, native: true })).toBe(true);
     expect(isSettingsSectionAvailable(settingsSectionById("host")!, { desktop: false, native: true })).toBe(false);
     expect(isSettingsSectionAvailable(settingsSectionById("host")!, { desktop: true, native: true })).toBe(true);
+    expect(isSettingsSectionAvailable(settingsSectionById("app-lock")!, { desktop: false, native: false })).toBe(false);
+    expect(isSettingsSectionAvailable(settingsSectionById("app-lock")!, { desktop: false, native: true })).toBe(true);
     expect(isSettingsSectionAvailable(settingsSectionById("storage")!, { desktop: false, native: false })).toBe(true);
   });
 
@@ -190,6 +194,7 @@ describe("settings availability", () => {
     expect(defaultIds).not.toContain("compatibility");
     expect(defaultIds).not.toContain("host");
     expect(defaultIds).toContain("account");
+    expect(defaultIds).toContain("app-lock");
     expect(defaultIds).toContain("downloads");
     expect(defaultIds).toContain("saves");
 
@@ -222,6 +227,7 @@ describe("settings search", () => {
     expect(ids("cloud")).toContain("saves");
     expect(ids("sunshine")).toContain("streaming");
     expect(ids("proton")).toContain("compatibility");
+    expect(ids("touch id")).toContain("app-lock");
     expect(ids("controller")).toContain("profiles");
     expect(ids("onboarding")).toContain("help");
     expect(ids("folder")).toContain("storage");

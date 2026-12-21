@@ -10,6 +10,8 @@ export function settingsSectionLabel(id: SettingsSectionId): string {
   switch (id) {
     case "account":
       return t("Account");
+    case "app-lock":
+      return t("App lock");
     case "appearance":
       return t("Appearance");
     case "language":
@@ -43,6 +45,8 @@ export function settingsSectionDescription(id: SettingsSectionId): string {
   switch (id) {
     case "account":
       return t("Your sign-in, your password and the profile other members can see.");
+    case "app-lock":
+      return t("Require a PIN to open Ludex on this device, with Touch ID where available.");
     case "appearance":
       return t("Themes, accent colour and the shape of the window on this device.");
     case "language":
