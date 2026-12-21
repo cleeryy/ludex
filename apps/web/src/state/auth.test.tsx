@@ -18,6 +18,11 @@ const mocks = vi.hoisted(() => {
   let stored: string | null = null;
   return {
     native: true,
+    settings: {
+      serverUrl: "http://127.0.0.1:41000",
+      token: "boot-token",
+      mode: "local",
+    } as { serverUrl: string; token: string | null; mode: "local" | "remote" },
     persistSession: vi.fn(async () => null),
     clearSession: vi.fn(async () => null),
     setApiBase: vi.fn(),
@@ -57,11 +62,7 @@ vi.mock("@/lib/native", () => ({
   native: {
     persistSession: mocks.persistSession,
     clearSession: mocks.clearSession,
-    getSettings: async () => ({
-      serverUrl: "http://127.0.0.1:41000",
-      token: "boot-token",
-      mode: "local",
-    }),
+    getSettings: async () => mocks.settings,
   },
 }));
 
@@ -92,9 +93,11 @@ vi.mock("@/lib/i18n", () => ({
 import { AuthProvider, useAuth } from "@/state/auth";
 
 function Probe() {
-  const { adoptSession, signIn, signOut } = useAuth();
+  const { adoptSession, signIn, signOut, serverMode, serverUrl, retryBoot } = useAuth();
   return (
     <div>
+      <output data-testid="server-mode">{serverMode ?? "none"}</output>
+      <output data-testid="server-url">{serverUrl ?? "none"}</output>
       <button
         onClick={() =>
           void adoptSession({ serverUrl: "https://ludex.example.com", token: "jwt-fresh" })
@@ -104,6 +107,7 @@ function Probe() {
       </button>
       <button onClick={() => void signIn("mara", "secret")}>sign in</button>
       <button onClick={() => void signOut()}>sign out</button>
+      <button onClick={() => retryBoot()}>retry</button>
     </div>
   );
 }
@@ -121,6 +125,11 @@ function renderAuth(client: QueryClient = new QueryClient()) {
 
 beforeEach(() => {
   mocks.native = true;
+  mocks.settings = {
+    serverUrl: "http://127.0.0.1:41000",
+    token: "boot-token",
+    mode: "local",
+  };
   mocks.persistSession.mockClear();
   mocks.clearSession.mockClear();
   mocks.setApiBase.mockClear();
@@ -190,5 +199,46 @@ describe("desktop session persistence", () => {
     fireEvent.click(screen.getByRole("button", { name: "sign out" }));
     await waitFor(() => expect(mocks.logout).toHaveBeenCalled());
     expect(mocks.clearSession).not.toHaveBeenCalled();
+  });
+});
+
+describe("active desktop server", () => {
+  it("exposes the mode and URL read from the native settings at boot", async () => {
+    renderAuth();
+
+    await waitFor(() => expect(screen.getByTestId("server-mode").textContent).toBe("local"));
+    expect(screen.getByTestId("server-url").textContent).toBe("http://127.0.0.1:41000");
+  });
+
+  it("refreshes the active server after adopting a saved remote session", async () => {
+    renderAuth();
+    await waitFor(() => expect(screen.getByTestId("server-mode").textContent).toBe("local"));
+
+    // The first-run wizard saves the remote server before adopting the claimed
+    // session; the login screen must then know it is a remote desktop.
+    mocks.settings = {
+      serverUrl: "https://ludex.example.com",
+      token: "jwt-fresh",
+      mode: "remote",
+    };
+    fireEvent.click(screen.getByRole("button", { name: "adopt" }));
+
+    await waitFor(() => expect(screen.getByTestId("server-mode").textContent).toBe("remote"));
+    expect(screen.getByTestId("server-url").textContent).toBe("https://ludex.example.com");
+  });
+
+  it("reads the native settings again on retryBoot", async () => {
+    renderAuth();
+    await waitFor(() => expect(screen.getByTestId("server-mode").textContent).toBe("local"));
+
+    mocks.settings = {
+      serverUrl: "https://other.example.com",
+      token: null,
+      mode: "remote",
+    };
+    fireEvent.click(screen.getByRole("button", { name: "retry" }));
+
+    await waitFor(() => expect(screen.getByTestId("server-mode").textContent).toBe("remote"));
+    expect(screen.getByTestId("server-url").textContent).toBe("https://other.example.com");
   });
 });

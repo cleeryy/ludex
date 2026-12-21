@@ -941,7 +941,7 @@ export interface DesktopHandoff {
 
 /** Device pairing (M6-B): the short code the console shows, the opaque state
     it polls with, and how often to poll. The token still arrives only through
-    the desktop-handoff claim + OIDC exchange. */
+    the desktop-handoff claim + exchange. */
 export interface DevicePairing {
   code: string;
   state: string;
@@ -953,10 +953,19 @@ export interface DeviceApproval {
   expiresAt: string;
 }
 
+/**
+ * Page the browser handoff opens: the sign-in page (default) or the first-run
+ * setup page of a server that still has no users.
+ */
+export type OidcLoginPage = "login" | "setup";
+
 /** `oidc_login_start` (#157): opened URL and the id used to poll/cancel. */
 export interface OidcLoginStart {
   sessionId: string;
-  /** Plain `{server}/#/login`, offered when the browser cannot be opened. */
+  /**
+   * Plain server page for this attempt, offered when the browser cannot be
+   * opened: `{server}/#/login`, or `{server}/#/setup` when setup was requested.
+   */
   webLoginUrl: string;
   /** When the app stops waiting for the web page. */
   expiresAt: string;

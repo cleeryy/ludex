@@ -6,6 +6,7 @@ import { api, assetUrl, USING_MOCKS } from "@/lib/api";
 import { MOCK_PASSWORD } from "@/lib/mock-credentials";
 import { errorMessage } from "@/lib/http";
 import { isNative, native } from "@/lib/native";
+import { useBrowserHandoff } from "@/lib/browser-handoff";
 import {
   createDesktopHandoff,
   forgetDesktopState,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/desktop-handoff";
 import { useAuth } from "@/state/auth";
 import { AuthLayout } from "@/components/auth-layout";
+import { BrowserHandoffPanel } from "@/components/browser-handoff";
 import { Button, Field, Input } from "@/components/ui/controls";
 import { safeRedirectUrl } from "@/lib/safe-url";
 import { tr, t } from "@/lib/i18n";
@@ -23,7 +25,46 @@ import { qk } from "@/lib/query-keys";
 type HandoffPhase = "idle" | "sending" | "done" | "error";
 
 export function LoginScreen() {
-  const { user, signIn, completeMfaSignIn, signInWithOidc, setup, setHoldLogin } = useAuth();
+  const { serverMode } = useAuth();
+  // A remote desktop server signs in only through its web page: the app opens
+  // the server login in the system browser and waits for the handoff (#157).
+  if (isNative() && serverMode === "remote") return <RemoteDesktopLogin />;
+  return <InteractiveLogin />;
+}
+
+function RemoteDesktopLogin() {
+  const { serverUrl } = useAuth();
+  const navigate = useNavigate();
+  const handoff = useBrowserHandoff({
+    serverUrl,
+    page: "login",
+    autoStart: true,
+    fallbackError: t("The browser sign-in did not finish. Try again."),
+    onDone: async () => {
+      navigate("/", { replace: true });
+    },
+  });
+
+  return (
+    <AuthLayout
+      statement={t("The shelf you actually own.")}
+      note={t("Ludex indexes the archives on your server and serves them to your machines. No storefront, no account anywhere else.")}
+    >
+      <BrowserHandoffPanel
+        handoff={handoff}
+        url={serverUrl ?? ""}
+        title={t("Finish signing in in your browser")}
+        description={t("The login page opened in your system browser. This window updates itself when you finish there.")}
+        idleActionLabel={t("Try again")}
+        onCancel={handoff.cancel}
+        note={t("If you only have an SSO account, an administrator must create it on this server before you can sign in here.")}
+      />
+    </AuthLayout>
+  );
+}
+
+function InteractiveLogin() {
+  const { user, signIn, completeMfaSignIn, signInWithOidc, setup, setHoldLogin, serverUrl } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [username, setUsername] = useState("");
@@ -37,9 +78,7 @@ export function LoginScreen() {
   const [challenge, setChallenge] = useState<{ token: string; expiresAt?: string } | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [mfaError, setMfaError] = useState<string | null>(null);
-  const [desktopAddress, setDesktopAddress] = useState<string | null>(null);
   const exchanged = useRef<string | null>(null);
-  const desktopSession = useRef<string | null>(null);
   const handoffStarted = useRef(false);
 
   // #157: the desktop app opened this page with `?desktop_state=…`. The state
@@ -96,6 +135,19 @@ export function LoginScreen() {
     }
   };
 
+  /** Desktop (local mode): browser handoff through the embedded server. */
+  const desktopHandoff = useBrowserHandoff({
+    serverUrl: serverUrl ?? undefined,
+    page: "login",
+    autoStart: false,
+    fallbackError: t("The browser sign-in did not finish. Try again or use your server password."),
+    onDone: async () => {
+      await finishSignIn();
+    },
+  });
+  const desktopBusy = desktopHandoff.phase === "starting" || desktopHandoff.phase === "waiting";
+  const desktopError = desktopHandoff.phase === "error" ? desktopHandoff.message : null;
+
   // Already signed in in this browser: hand the session back immediately
   // instead of asking the user to sign in again (#157).
   useEffect(() => {
@@ -130,51 +182,10 @@ export function LoginScreen() {
     // `finishSignIn` is recreated every render; the code is the only trigger.
   }, [code, signInWithOidc, navigate]);
 
-  /** Desktop app: open the web login in the system browser and wait for it. */
-  const startDesktopOidc = async () => {
-    setOidcError(null);
-    setOidcBusy(true);
-    try {
-      const start = await native.oidcLoginStart();
-      desktopSession.current = start.sessionId;
-      setDesktopAddress(start.webLoginUrl);
-      const poll = await native.oidcLoginPoll(start.sessionId);
-      desktopSession.current = null;
-      if (poll.status === "claimed" && poll.code) {
-        // The exchange stays the only place a token is issued (#157).
-        await signInWithOidc(poll.code);
-        await finishSignIn();
-      } else if (poll.status === "cancelled") {
-        setOidcError(t("Sign-in cancelled."));
-      } else if (poll.status === "expired") {
-        setOidcError(poll.message ?? t("The sign-in window expired. Start again from Ludex."));
-      } else {
-        setOidcError(
-          poll.message ?? t("The browser sign-in did not finish. Try again or use your server password."),
-        );
-      }
-    } catch (cause) {
-      desktopSession.current = null;
-      setOidcError(errorMessage(cause));
-    } finally {
-      setOidcBusy(false);
-    }
-  };
-
-  const cancelDesktopOidc = async () => {
-    const session = desktopSession.current;
-    if (!session) return;
-    try {
-      await native.oidcLoginCancel(session);
-    } catch {
-      /* the poll also stops on its own timeout */
-    }
-  };
-
   const startOidc = () => {
     setOidcError(null);
     if (isNative()) {
-      void startDesktopOidc();
+      void desktopHandoff.start();
       return;
     }
     if (USING_MOCKS) {
@@ -187,17 +198,17 @@ export function LoginScreen() {
 
   /** "Open web login" fallback: the same page, without the handoff. */
   const openWebLogin = () => {
-    // `desktopAddress` comes back from the server, so it is a redirect target
+    // `webLoginUrl` comes back from the server, so it is a redirect target
     // with an origin allow list: the server it belongs to, or this page. A
     // value pointing anywhere else falls back to the local login page instead
     // of turning the sign-in screen into an open redirect (#266).
     const serverOrigin = api.serverOrigin(window.location.href);
     const url =
-      safeRedirectUrl(desktopAddress, [serverOrigin, window.location.origin], window.location.href) ??
+      safeRedirectUrl(desktopHandoff.webLoginUrl, [serverOrigin, window.location.origin], window.location.href) ??
       assetUrl("/#/login");
     if (!url) return;
     if (isNative()) {
-      void native.openExternalUrl(url).catch((cause) => setOidcError(errorMessage(cause)));
+      void native.openExternalUrl(url).catch((cause) => desktopHandoff.fail(errorMessage(cause)));
     } else {
       window.location.assign(url);
     }
@@ -334,17 +345,17 @@ export function LoginScreen() {
           </p>
         </div>
 
-        {oidcBusy && (
+        {(isNative() ? desktopBusy : oidcBusy) && (
           <p className="flex items-center gap-2 text-label text-ink-2" role="status">
             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
             {isNative() ? t("Waiting for your browser") : t("Completing sign-in…")}
           </p>
         )}
 
-        {oidcError && (
+        {(oidcError || desktopError) && (
           <div className="flex flex-col gap-2 border-l-2 border-danger pl-3">
             <p role="alert" className="text-body text-danger">
-              {oidcError}
+              {desktopError ?? oidcError}
             </p>
             {isNative() && (
               <div className="flex flex-wrap gap-2">
@@ -372,22 +383,22 @@ export function LoginScreen() {
               size="lg"
               className="w-full"
               icon={<KeyRound className="size-4" />}
-              loading={oidcBusy}
+              loading={isNative() ? desktopBusy : oidcBusy}
               onClick={startOidc}
             >
               {t("Sign in with")} {displayName}
             </Button>
-            {isNative() && oidcBusy && (
+            {isNative() && desktopBusy && (
               <div className="flex flex-col gap-2">
                 <p className="text-label leading-relaxed text-ink-3">
                   {t("Finish the sign-in in your browser, then come back here. This window waits up to five minutes.")}
                 </p>
-                <Button variant="quiet" size="sm" className="self-start px-0 text-ink-2" onClick={cancelDesktopOidc}>
+                <Button variant="quiet" size="sm" className="self-start px-0 text-ink-2" onClick={desktopHandoff.cancel}>
                   {t("Cancel sign-in")}
                 </Button>
               </div>
             )}
-            {isNative() && !oidcBusy && !oidcError && (
+            {isNative() && !desktopBusy && !desktopError && !oidcError && (
               <p className="text-label leading-relaxed text-ink-3">
                 {t("Single sign-on opens your browser. Password sign-in still works here.")}
               </p>

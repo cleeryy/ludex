@@ -84,6 +84,7 @@ import type {
   MoveProgress,
   PresenceStatus,
   MoonlightStatus,
+  OidcLoginPage,
   OidcLoginPoll,
   OidcLoginStart,
   OverlayGameState,
@@ -2123,15 +2124,19 @@ export const native = {
   /* --------------------- desktop SSO handoff (#157) ---------------------- */
 
   /**
-   * Opens `{server}/#/login?desktop_state=…` in the system browser. No local
-   * port is opened; the app then polls the claim endpoint.
+   * Opens `{server}/#/login?desktop_state=…` (or `/#/setup` when `page` is
+   * `"setup"`) in the system browser. No local port is opened; the app then
+   * polls the claim endpoint.
    *
    * `serverUrl` signs in to a candidate server the first-run wizard has not
    * saved yet (#175); without it the active settings URL is used.
    */
-  async oidcLoginStart(serverUrl?: string): Promise<OidcLoginStart> {
+  async oidcLoginStart(serverUrl?: string, page?: OidcLoginPage): Promise<OidcLoginStart> {
     if (!isNative()) throw nativeUnavailable();
-    return invoke<OidcLoginStart>("oidc_login_start", serverUrl ? { serverUrl } : {});
+    const args: Record<string, unknown> = {};
+    if (serverUrl) args.serverUrl = serverUrl;
+    if (page) args.page = page;
+    return invoke<OidcLoginStart>("oidc_login_start", args);
   },
 
   /** Waits for the web page to hand the session back (up to ~5 minutes). */

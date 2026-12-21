@@ -1,30 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ExternalLink,
   FolderOpen,
   HardDrive,
   KeyRound,
-  Loader2,
-  RotateCcw,
   Server,
 } from "lucide-react";
 import { api, setApiBase, tokenStore, USING_MOCKS } from "@/lib/api";
+import { useBrowserHandoff } from "@/lib/browser-handoff";
+import { BrowserHandoffPanel } from "@/components/browser-handoff";
 import { readDesktopStateFromSearch, pendingDesktopState, rememberDesktopState } from "@/lib/desktop-handoff";
 import { errorMessage } from "@/lib/http";
 import { DEFAULT_LOCAL_SETTINGS, isNative, native } from "@/lib/native";
-import {
-  setupAuthOptions,
-  setupHandoffBlocker,
-  setupHandoffView,
-  type SetupAuthOption,
-  type SetupHandoffPhase,
-} from "@/lib/setup-auth";
-import type { LocalSettings, SetupStatus } from "@/lib/types";
+import { setupAuthOptions, type SetupAuthOption } from "@/lib/setup-auth";
+import type { LocalSettings, OidcLoginPage, SetupStatus } from "@/lib/types";
 import { useAuth } from "@/state/auth";
 import { AuthLayout } from "@/components/auth-layout";
 import { Button, Field, Input } from "@/components/ui/controls";
@@ -32,7 +25,7 @@ import { cn } from "@/lib/cn";
 import { t, tr } from "@/lib/i18n";
 import { qk } from "@/lib/query-keys";
 
-type Stage = "choose" | "local" | "remote" | "create" | "browser" | "login";
+type Stage = "choose" | "local" | "remote" | "browser";
 
 function normalizeUrl(input: string): string {
   const trimmed = input.trim().replace(/\/$/, "");
@@ -145,14 +138,24 @@ function CreateAdminForm({
       </div>
 
       {desktopHandoff && sso && (
-        <div className="flex flex-col gap-3 border border-line bg-surface p-4">
-          <p className="text-label leading-relaxed text-ink-3">
-            {t("The desktop app opened this page. Sign in with your provider, or create the administrator below; the session returns to the app either way.")}
-          </p>
-          <Button variant="default" size="lg" className="w-full" icon={<KeyRound className="size-4" />} onClick={startOidc}>
-            {sso.label}
-          </Button>
-        </div>
+        <>
+          <div className="flex flex-col gap-3 border border-line bg-surface p-4">
+            <p className="text-label leading-relaxed text-ink-3">
+              {t("The desktop app opened this page. Sign in with your provider, or create the administrator below; the session returns to the app either way.")}
+            </p>
+            <Button variant="default" size="lg" className="w-full" icon={<KeyRound className="size-4" />} onClick={startOidc}>
+              {sso.label}
+            </Button>
+            <p className="text-meta leading-relaxed text-ink-3">
+              {t("The provider must create the first account with the administrator role (an admin group in the provider settings). If it cannot, create the local administrator below, then add SSO accounts from the app.")}
+            </p>
+          </div>
+          <div className="flex items-center gap-3 text-meta text-ink-3" aria-hidden="true">
+            <span className="h-px flex-1 bg-line" />
+            <span>{t("or create a local administrator")}</span>
+            <span className="h-px flex-1 bg-line" />
+          </div>
+        </>
       )}
 
       <div className="flex flex-col gap-4">
@@ -222,9 +225,6 @@ function DesktopWizard() {
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [remoteUrl, setRemoteUrl] = useState("http://");
   const [baseSettings, setBaseSettings] = useState<LocalSettings | null>(null);
-  // #175: a server with no users can still have a provider; setup then runs
-  // through the browser login instead of the in-app form.
-  const [oidcDisplayName, setOidcDisplayName] = useState<string | null>(null);
 
   const [gamesDir, setGamesDir] = useState<string | null>(null);
   const [installDir, setInstallDir] = useState<string | null>(null);
@@ -278,14 +278,10 @@ function DesktopWizard() {
       setApiBase(url);
       const next = await api.setupStatus();
       setStatus(next);
-      // The provider is a public setting; a stale or older server that does not
-      // answer it simply keeps the password-only flow.
-      const config = await api.config().catch(() => null);
-      setOidcDisplayName(config?.features.oidc ? config.oidcDisplayName?.trim() || "SSO" : null);
-      // An existing server signs in through its real web page (SSO or
-      // password); a server with no users offers both the browser setup and
-      // the in-app administrator form (#175).
-      setStage(next.needsSetup ? "create" : "browser");
+      // Every remote server signs in through its real web page: an existing
+      // server opens its login page, a server with no users opens the setup
+      // page where the administrator account is created (#157/#175).
+      setStage("browser");
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -298,24 +294,6 @@ function DesktopWizard() {
     await native.saveSettings({ ...current, mode: "remote", serverUrl: url, token });
   };
 
-  const remoteCreate = async (body: { username: string; password: string; serverName?: string }) => {
-    const url = normalizeUrl(remoteUrl);
-    const result = await api.setup(body);
-    if (!result.token || !result.user) throw new Error(t("The server did not return a session."));
-    await saveRemote(url, result.token);
-    await adoptSession({ serverUrl: url, token: result.token, user: result.user });
-    navigate("/", { replace: true });
-  };
-
-  const remoteLogin = async (body: { username: string; password: string }) => {
-    const url = normalizeUrl(remoteUrl);
-    const result = await api.login(body);
-    if (!result.token || !result.user) throw new Error(t("The server did not return a session."));
-    await saveRemote(url, result.token);
-    await adoptSession({ serverUrl: url, token: result.token, user: result.user });
-    navigate("/", { replace: true });
-  };
-
   const back = () => {
     setError(null);
     setStage(stage === "remote" || stage === "local" ? "choose" : "remote");
@@ -323,6 +301,7 @@ function DesktopWizard() {
 
   if (stage === "browser") {
     const url = normalizeUrl(remoteUrl);
+    const page: OidcLoginPage = status?.needsSetup ? "setup" : "login";
     return (
       <AuthLayout
         statement={t("Connected to your own shelf.")}
@@ -334,63 +313,7 @@ function DesktopWizard() {
           </button>
         }
       >
-        <BrowserSignIn
-          url={url}
-          saveRemote={saveRemote}
-          onCancel={back}
-          onFallback={() => {
-            setError(null);
-            setStage("login");
-          }}
-        />
-      </AuthLayout>
-    );
-  }
-
-  if (stage === "create" || stage === "login") {
-    const options = setupAuthOptions({
-      needsSetup: stage === "create",
-      oidcEnabled: Boolean(oidcDisplayName),
-      displayName: oidcDisplayName,
-    });
-    const sso = options.find((option) => option.method === "sso");
-    return (
-      <AuthLayout
-        statement={t("Connected to your own shelf.")}
-        note={`${status?.serverName ?? t("Server")} at ${normalizeUrl(remoteUrl)}. The account stays on that server.`}
-        footer={
-          <button type="button" onClick={back} className="flex items-center gap-1.5 hover:text-ink">
-            <ArrowLeft className="rtl:-scale-x-100 size-3" />
-            {t("Use another address")}
-          </button>
-        }
-      >
-        <RemoteAuthForm
-          mode={stage}
-          serverName={status?.serverName ?? "Ludex"}
-          onCreate={remoteCreate}
-          onLogin={remoteLogin}
-          sso={
-            sso && stage === "create" ? (
-              <SetupSsoPanel option={sso} url={normalizeUrl(remoteUrl)} saveRemote={saveRemote} />
-            ) : sso ? (
-              <div className="flex flex-col gap-2">
-                <Button
-                  variant="default"
-                  size="lg"
-                  className="w-full"
-                  icon={<KeyRound className="size-4" />}
-                  onClick={() => setStage("browser")}
-                >
-                  {sso.label}
-                </Button>
-                <p className="text-meta leading-relaxed text-ink-3">
-                  {t("If you only have an SSO account, an administrator must create it on this server before you can sign in here.")}
-                </p>
-              </div>
-            ) : null
-          }
-        />
+        <BrowserSignIn url={url} page={page} saveRemote={saveRemote} onCancel={back} />
       </AuthLayout>
     );
   }
@@ -498,256 +421,36 @@ function DesktopWizard() {
   );
 }
 
-/* -------------------- first-run browser sign-in (#175) -------------------- */
+/* --------------------- browser sign-in handoff (#157) --------------------- */
 
 /**
- * One browser handoff attempt (#157), shared by the first-run setup panel and
- * the "connect to an existing server" screen. It opens the browser, polls the
- * claim endpoint and redeems the code through the exchange; `onDone` persists
- * the returned session. Nothing is written before the browser claims it.
- */
-function useBrowserHandoff({
-  url,
-  autoStart = false,
-  fallbackError,
-  onDone,
-}: {
-  /** Candidate server; passed to `oidc_login_start` before settings exist. */
-  url: string;
-  /** The "connect" screen starts immediately; the setup form waits for a click. */
-  autoStart?: boolean;
-  /** Copy used when the poll fails without an actionable server message. */
-  fallbackError: string;
-  onDone: () => Promise<void>;
-}) {
-  const { signInWithOidc } = useAuth();
-  const [phase, setPhase] = useState<SetupHandoffPhase>(autoStart ? "starting" : "idle");
-  const [message, setMessage] = useState<string | null>(null);
-  const [webLoginUrl, setWebLoginUrl] = useState<string | null>(null);
-  // The exact page `oidc_login_start` opened, including `desktop_state`; the
-  // plain `webLoginUrl` cannot hand a session back, so reopening must use this.
-  const [handoffUrl, setHandoffUrl] = useState<string | null>(null);
-
-  const aliveRef = useRef(true);
-  const startedRef = useRef(false);
-  const sessionRef = useRef<string | null>(null);
-  const generationRef = useRef(0);
-
-  const run = async () => {
-    const generation = ++generationRef.current;
-    setPhase("starting");
-    setMessage(null);
-    setWebLoginUrl(null);
-    setHandoffUrl(null);
-    try {
-      const start = await native.oidcLoginStart(url);
-      if (!aliveRef.current || generation !== generationRef.current) {
-        void native.oidcLoginCancel(start.sessionId).catch(() => {});
-        return;
-      }
-      sessionRef.current = start.sessionId;
-      setWebLoginUrl(start.webLoginUrl);
-      setHandoffUrl(`${start.webLoginUrl}?desktop_state=${encodeURIComponent(start.sessionId)}`);
-      setPhase("waiting");
-
-      const poll = await native.oidcLoginPoll(start.sessionId);
-      if (!aliveRef.current || generation !== generationRef.current) return;
-      sessionRef.current = null;
-
-      if (poll.status === "claimed" && poll.code) {
-        // The exchange stays the only place a token is issued (#157).
-        await signInWithOidc(poll.code);
-        await onDone();
-        return;
-      }
-      setPhase("error");
-      if (poll.status === "cancelled") {
-        setMessage(t("Sign-in cancelled."));
-      } else if (poll.status === "expired") {
-        setMessage(poll.message ?? t("The sign-in window expired. Start again from Ludex."));
-      } else {
-        setMessage(poll.message ?? fallbackError);
-      }
-    } catch (cause) {
-      if (!aliveRef.current || generation !== generationRef.current) return;
-      sessionRef.current = null;
-      setPhase("error");
-      // If the browser never opened there is no claim URL; keep a plain web
-      // login target so the "Open web login" fallback still works.
-      setWebLoginUrl((current) => current ?? `${url.replace(/\/$/, "")}/#/login`);
-      const detail = errorMessage(cause);
-      setMessage(detail === t("Something went wrong") ? fallbackError : detail);
-    }
-  };
-
-  useEffect(() => {
-    aliveRef.current = true;
-    // React StrictMode runs the effect twice in development; the handoff must
-    // open one browser page and one poll, so only the first run starts it.
-    if (autoStart && !startedRef.current) {
-      startedRef.current = true;
-      void run();
-    }
-    return () => {
-      aliveRef.current = false;
-      // StrictMode runs setup → cleanup → setup synchronously: cancel only when
-      // no later setup revived the component (real unmount or stage change).
-      queueMicrotask(() => {
-        if (aliveRef.current) return;
-        const session = sessionRef.current;
-        sessionRef.current = null;
-        if (session) void native.oidcLoginCancel(session).catch(() => {});
-      });
-    };
-    // `run` is stable for the lifetime of the panel; retries call it directly.
-  }, []);
-
-  /** Stop the pending poll; the panel stays mounted. */
-  const cancel = () => {
-    generationRef.current += 1;
-    const session = sessionRef.current;
-    sessionRef.current = null;
-    if (session) void native.oidcLoginCancel(session).catch(() => {});
-    setPhase("idle");
-    setMessage(null);
-    setWebLoginUrl(null);
-    setHandoffUrl(null);
-  };
-
-  /** Surface a failure raised outside the poll (for example a refused open). */
-  const fail = (detail: string) => {
-    setPhase("error");
-    setMessage(detail);
-  };
-
-  return { phase, message, webLoginUrl, handoffUrl, start: run, cancel, fail };
-}
-
-/**
- * "Sign in with <provider>" on the first-run setup screen (#175).
- *
- * A server with no users can still have a provider. The handoff runs in the
- * browser (`/setup`, then the provider) and the session comes back here; the
- * local administrator form below stays the way out when the provider cannot
- * create the first, administrator account.
- */
-function SetupSsoPanel({
-  option,
-  url,
-  saveRemote,
-}: {
-  option: SetupAuthOption;
-  url: string;
-  saveRemote: (url: string, token: string) => Promise<void>;
-}) {
-  const { adoptSession } = useAuth();
-  const navigate = useNavigate();
-  const handoff = useBrowserHandoff({
-    url,
-    fallbackError: t("The browser sign-in did not finish. Try again or create the local administrator."),
-    onDone: async () => {
-      const token = tokenStore.get();
-      if (!token) throw new Error(t("The sign-in did not return a session. Try again."));
-      await saveRemote(url, token);
-      await adoptSession({ serverUrl: url, token });
-      navigate("/", { replace: true });
-    },
-  });
-  const view = setupHandoffView({
-    phase: handoff.phase,
-    message: handoff.message,
-    webLoginUrl: handoff.handoffUrl ?? handoff.webLoginUrl,
-  });
-  const blocked = setupHandoffBlocker({
-    native: isNative(),
-    oidcEnabled: true,
-    serverUrl: url,
-    phase: handoff.phase,
-  });
-
-  /** Reopen the claim page, or the plain web login when no URL was received. */
-  const openWebLogin = () => {
-    const target =
-      handoff.handoffUrl ?? handoff.webLoginUrl ?? `${url.replace(/\/$/, "")}/#/login`;
-    void native.openExternalUrl(target).catch((cause) => handoff.fail(errorMessage(cause)));
-  };
-
-  return (
-    <div className="flex flex-col gap-3">
-      <Button
-        variant="primary"
-        size="lg"
-        className="w-full"
-        icon={<KeyRound className="size-4" />}
-        loading={view.progress !== null}
-        disabled={blocked !== null}
-        onClick={() => void handoff.start()}
-      >
-        {option.label}
-      </Button>
-
-      {view.progress && (
-        <p role="status" className="flex items-center gap-2 text-label text-ink-2">
-          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          {view.progress}
-        </p>
-      )}
-
-      {view.error && (
-        <p role="alert" className="border-l-2 border-danger pl-3 text-body text-danger">
-          {view.error}
-        </p>
-      )}
-
-      {(view.canRetry || view.canOpenWebLogin || view.canCancel) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {view.canRetry && (
-            <Button variant="default" size="sm" icon={<RotateCcw className="size-3.5" />} onClick={() => void handoff.start()}>
-              {t("Try again")}
-            </Button>
-          )}
-          {view.canOpenWebLogin && (
-            <Button variant="quiet" size="sm" className="px-0 text-ink-2" icon={<ExternalLink className="size-3.5" />} onClick={openWebLogin}>
-              {t("Open web login")}
-            </Button>
-          )}
-          {view.canCancel && (
-            <Button variant="quiet" size="sm" onClick={handoff.cancel}>
-              {t("Cancel")}
-            </Button>
-          )}
-        </div>
-      )}
-
-      <p className="text-meta leading-relaxed text-ink-3">
-        {t("The provider must create the first account with the administrator role (an admin group in the provider settings). If it cannot, create the local administrator below, then add SSO accounts from the app.")}
-      </p>
-    </div>
-  );
-}
-
-/**
- * Signs in to an existing server through its real web login (#157 handoff).
- * The address is not written to the settings until the browser claims the
- * session; until then the wizard can still go back to another server.
+ * Signs in to a remote server through its real web page (#157 handoff). An
+ * existing server opens its login page; a server with no users opens the setup
+ * page, where the administrator account is created in the browser. The address
+ * is not written to the settings until the browser claims the session; until
+ * then the wizard can still go back to another server.
  */
 function BrowserSignIn({
   url,
+  page,
   saveRemote,
   onCancel,
-  onFallback,
 }: {
   url: string;
+  page: OidcLoginPage;
   saveRemote: (url: string, token: string) => Promise<void>;
   onCancel: () => void;
-  onFallback: () => void;
 }) {
   const { adoptSession } = useAuth();
   const navigate = useNavigate();
   const handoff = useBrowserHandoff({
-    url,
+    serverUrl: url,
+    page,
     autoStart: true,
-    fallbackError: t("The browser sign-in did not finish. Try again or use your server password."),
+    fallbackError:
+      page === "setup"
+        ? t("The browser sign-in did not finish. Try again or create the local administrator.")
+        : t("The browser sign-in did not finish. Try again."),
     onDone: async () => {
       const token = tokenStore.get();
       if (!token) throw new Error(t("The sign-in did not return a session. Try again."));
@@ -757,81 +460,21 @@ function BrowserSignIn({
     },
   });
 
-  /** Stop the pending poll and leave the stage. */
-  const cancel = () => {
-    handoff.cancel();
-    onCancel();
-  };
-
-  /** The page opened in the browser is gone: reopen the same handoff page. */
-  const openAgain = () => {
-    if (!handoff.handoffUrl) return;
-    void native.openExternalUrl(handoff.handoffUrl).catch((cause) => handoff.fail(errorMessage(cause)));
-  };
-
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-display font-semibold leading-none tracking-[-0.03em]">
-          {t("Finish signing in in your browser")}
-        </h1>
-        <p className="measure text-body leading-relaxed text-ink-3">
-          {t("The login page opened in your system browser. This window updates itself when you finish there.")}
-        </p>
-      </div>
-
-      {handoff.phase === "error" && (
-        <div className="flex flex-col gap-2 border-l-2 border-danger pl-3">
-          <p role="alert" className="text-body text-danger">
-            {handoff.message}
-          </p>
-        </div>
-      )}
-
-      <div className="flex flex-col gap-3 border border-line bg-surface p-4">
-        {handoff.phase !== "error" && (
-          <p className="flex items-center gap-2 text-label text-ink-2" role="status">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            {t("Waiting for your browser")}
-          </p>
-        )}
-        <div className="flex flex-col gap-1">
-          <span className="text-meta uppercase tracking-[0.12em] text-ink-3">{t("Server address")}</span>
-          <span className="break-all font-mono text-meta text-ink-2">{url}</span>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {handoff.phase === "error" && (
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={() => void handoff.start()}
-            icon={<RotateCcw className="size-4" />}
-          >
-            {t("Try again")}
-          </Button>
-        )}
-        <Button
-          variant={handoff.phase === "error" ? "default" : "primary"}
-          size="lg"
-          onClick={openAgain}
-          disabled={!handoff.handoffUrl}
-          icon={<ExternalLink className="size-4" />}
-        >
-          {t("Open the browser again")}
-        </Button>
-        <Button variant="quiet" size="lg" onClick={cancel}>
-          {t("Cancel")}
-        </Button>
-      </div>
-
-      <div className="border-t border-line pt-4">
-        <Button variant="quiet" size="sm" className="px-0 text-ink-2" onClick={onFallback}>
-          {t("Sign in here instead")}
-        </Button>
-      </div>
-    </div>
+    <BrowserHandoffPanel
+      handoff={handoff}
+      url={url}
+      title={t("Finish signing in in your browser")}
+      description={
+        page === "setup"
+          ? t("Finish the sign-in in your browser, then come back here. This window waits up to five minutes.")
+          : t("The login page opened in your system browser. This window updates itself when you finish there.")
+      }
+      onCancel={() => {
+        handoff.cancel();
+        onCancel();
+      }}
+    />
   );
 }
 
@@ -897,86 +540,5 @@ function PathPicker({
       </button>
       <p className="text-meta leading-relaxed text-ink-3">{hint}</p>
     </div>
-  );
-}
-
-function RemoteAuthForm({
-  mode,
-  serverName,
-  onCreate,
-  onLogin,
-  sso,
-}: {
-  mode: "create" | "login";
-  serverName: string;
-  onCreate: (body: { username: string; password: string; serverName?: string }) => Promise<void>;
-  onLogin: (body: { username: string; password: string }) => Promise<void>;
-  /** Provider handoff rendered above the password fields (#175). */
-  sso?: React.ReactNode;
-}) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setError(null);
-    if (mode === "create" && password !== confirm) return setError(t("The two passwords do not match."));
-    if (password.length < 8) return setError(t("Use at least eight characters for the password."));
-    setBusy(true);
-    try {
-      if (mode === "create") await onCreate({ username: username.trim(), password, serverName });
-      else await onLogin({ username: username.trim(), password });
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-display font-semibold leading-none tracking-[-0.03em]">
-          {mode === "create" ? t("Create the administrator") : t("Sign in")}
-        </h1>
-        <p className="text-body leading-relaxed text-ink-3">
-          {mode === "create" ? `${serverName} has no users yet.` : `Signing in to ${serverName}.`}
-        </p>
-      </div>
-      {sso && (
-        <div className="flex flex-col gap-4">
-          {sso}
-          <div className="flex items-center gap-3 text-meta text-ink-3" aria-hidden="true">
-            <span className="h-px flex-1 bg-line" />
-            <span>{mode === "create" ? t("or create a local administrator") : t("or use a password")}</span>
-            <span className="h-px flex-1 bg-line" />
-          </div>
-        </div>
-      )}
-      <div className="flex flex-col gap-4">
-        <Field label={t("Username")} htmlFor="remote-username">
-          <Input id="remote-username" autoComplete="username" autoFocus required value={username} onChange={(event) => setUsername(event.target.value)} />
-        </Field>
-        <Field label={t("Password")} htmlFor="remote-password">
-          <Input id="remote-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-        </Field>
-        {mode === "create" && (
-          <Field label={t("Confirm password")} htmlFor="remote-confirm">
-            <Input id="remote-confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(event) => setConfirm(event.target.value)} />
-          </Field>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="border-l-2 border-danger pl-3 text-body text-danger">
-          {error}
-        </p>
-      )}
-      <Button type="submit" variant="primary" size="lg" loading={busy} iconRight={<ArrowRight className="rtl:-scale-x-100 size-4" />}>
-        {mode === "create" ? t("Create administrator") : t("Sign in")}
-      </Button>
-    </form>
   );
 }

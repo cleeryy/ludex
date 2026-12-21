@@ -15,6 +15,10 @@ interface AuthValue {
   bootError: string | null;
   setup: SetupStatus | null;
   nativeFirstRun: boolean;
+  /** Desktop: active server mode from native settings; null in the browser. */
+  serverMode: "local" | "remote" | null;
+  /** Desktop: active server URL from native settings; null in the browser. */
+  serverUrl: string | null;
   /**
    * Keeps `/login` mounted after a successful sign-in while a desktop handoff
    * finishes (#157); the router redirects authenticated users otherwise.
@@ -61,6 +65,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [nativeFirstRun, setNativeFirstRun] = useState(false);
+  const [serverMode, setServerMode] = useState<"local" | "remote" | null>(null);
+  const [serverUrl, setServerUrl] = useState<string | null>(null);
   const [holdLogin, setHoldLogin] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const queryClient = useQueryClient();
@@ -69,6 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setBootError(null);
     setUser(null);
     setToken(tokenStore.get());
+    setServerMode(null);
+    setServerUrl(null);
     setReady(false);
     setAttempt((n) => n + 1);
   }, []);
@@ -83,6 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!isNative()) bootstrapBrowserServer();
         if (isNative()) {
           const settings = await native.getSettings();
+          setServerMode(settings?.mode ?? null);
+          setServerUrl(settings?.serverUrl ?? null);
           if (settings?.serverUrl) setApiBase(settings.serverUrl);
           if (settings?.token) tokenStore.set(settings.token);
           else if (settings?.mode === "remote") tokenStore.clear();
@@ -292,6 +302,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await applyAccountLocale(null);
   }, [queryClient]);
 
+  /**
+   * Desktop: re-read the active server mode and URL after settings changed
+   * (the first-run wizard saves the remote server before adopting its session).
+   */
+  const refreshNativeServer = useCallback(async (fallbackUrl?: string) => {
+    if (!isNative()) return;
+    try {
+      const settings = await native.getSettings();
+      if (settings) {
+        setServerMode(settings.mode ?? null);
+        setServerUrl(settings.serverUrl || fallbackUrl || null);
+      } else if (fallbackUrl) {
+        setServerUrl(fallbackUrl);
+      }
+    } catch {
+      if (fallbackUrl) setServerUrl(fallbackUrl);
+    }
+  }, []);
+
   const adoptSession = useCallback(async ({ serverUrl, token: nextToken, user: nextUser }: { serverUrl: string; token: string; user?: User }) => {
     setApiBase(serverUrl);
     tokenStore.set(nextToken);
@@ -299,6 +328,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Desktop: the native sync engine reads its own copy of the session; a
     // sign-in that only reached the webview store left it on the old token.
     await persistNativeSession(serverUrl, nextToken);
+    // A remote server is saved before its session is adopted; refresh the
+    // active mode/URL so the login screen knows which handoff to run next.
+    await refreshNativeServer(serverUrl);
     if (nextUser) {
       setUser(nextUser);
       await applyAccountLocale(nextUser.locale);
@@ -310,7 +342,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setNativeFirstRun(false);
     setSetup((current) => ({ needsSetup: false, serverName: current?.serverName ?? "Ludex", version: current?.version ?? "0.2.0" }));
     setReady(true);
-  }, [persistNativeSession]);
+  }, [persistNativeSession, refreshNativeServer]);
 
   const refreshUser = useCallback(async () => {
     const me = await api.me();
@@ -349,8 +381,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, token, ready, bootError, setup, nativeFirstRun, holdLogin, setHoldLogin, adoptSession, signIn, completeMfaSignIn, acceptInvitation, signInWithOidc, completeSetup, signOut, refreshUser, updateOnboarding, updateLocale, retryBoot }),
-    [user, token, ready, bootError, setup, nativeFirstRun, holdLogin, adoptSession, signIn, completeMfaSignIn, acceptInvitation, signInWithOidc, completeSetup, signOut, refreshUser, updateOnboarding, updateLocale, retryBoot],
+    () => ({ user, token, ready, bootError, setup, nativeFirstRun, serverMode, serverUrl, holdLogin, setHoldLogin, adoptSession, signIn, completeMfaSignIn, acceptInvitation, signInWithOidc, completeSetup, signOut, refreshUser, updateOnboarding, updateLocale, retryBoot }),
+    [user, token, ready, bootError, setup, nativeFirstRun, serverMode, serverUrl, holdLogin, adoptSession, signIn, completeMfaSignIn, acceptInvitation, signInWithOidc, completeSetup, signOut, refreshUser, updateOnboarding, updateLocale, retryBoot],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
