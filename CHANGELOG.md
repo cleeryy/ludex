@@ -6,6 +6,8 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-21
+
 ### Changed
 
 - Console structure and gates (M7): the Big Picture modules now live under
