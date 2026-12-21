@@ -33,6 +33,7 @@ import {
   UpdatesBody,
 } from "@/components/settings/sections-device";
 import { useDesktopSettings } from "@/components/settings/use-desktop-settings";
+import { AppLockPanel } from "@/components/settings/app-lock-panel";
 import { ConsoleSessionPanel } from "@/components/settings/console-session-panel";
 import { settingsSectionDescription, settingsSectionLabel } from "@/components/settings/settings-copy";
 
@@ -81,6 +82,8 @@ export function SettingsScreen() {
     switch (id) {
       case "account":
         return <AccountBody />;
+      case "app-lock":
+        return <AppLockPanel />;
       case "appearance":
         return <AppearanceBody desktop={desktop} />;
       case "language":

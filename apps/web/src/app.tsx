@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { DESKTOP_STATE_PARAM, pendingDesktopState, readDesktopStateFromSearch } from "@/lib/desktop-handoff";
 import { isNative, native } from "@/lib/native";
 import { useAuth, useIsAdmin, useIsEditor } from "@/state/auth";
+import { AppLockGate } from "@/state/app-lock";
 import { SettingsProvider } from "@/state/settings";
 import { I18nProvider, useI18n } from "@/lib/i18n";
 import { consoleEntryRedirect, useConsoleEntry } from "@/lib/console-entry";
@@ -288,6 +289,7 @@ export function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <AppLockGate fallback={<BootScreen />}>
       <SettingsProvider>
         <ToastProvider>
           <AuthProvider>
@@ -507,6 +509,7 @@ export function App() {
           </AuthProvider>
         </ToastProvider>
       </SettingsProvider>
+      </AppLockGate>
     </QueryClientProvider>
   );
 }

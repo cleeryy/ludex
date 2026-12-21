@@ -16,6 +16,7 @@ import { scoreSearch } from "@/lib/search";
 
 export type SettingsSectionId =
   | "account"
+  | "app-lock"
   | "appearance"
   | "language"
   | "storage"
@@ -42,6 +43,7 @@ export type SettingsSectionTier = "default" | "advanced";
 
 export type SettingsIconName =
   | "account"
+  | "app-lock"
   | "appearance"
   | "language"
   | "storage"
@@ -83,6 +85,16 @@ export const SETTINGS_SECTIONS = [
     tier: "default",
     keywords: ["identity", "email", "password", "login", "profile", "public", "bio", "display name"],
     panels: ["identity", "password", "public-profile"],
+  },
+  {
+    id: "app-lock",
+    labelKey: "App lock",
+    descriptionKey: "Require a PIN to open Ludex on this device, with Touch ID where available.",
+    icon: "app-lock",
+    availability: "native",
+    tier: "default",
+    keywords: ["lock", "pin", "passcode", "screen lock", "touch id", "touchid", "biometric", "fingerprint", "idle", "privacy", "security"],
+    panels: ["app-lock"],
   },
   {
     id: "appearance",
