@@ -158,68 +158,78 @@ the number of linked accounts.
   accounts are linked by verified email without touching the local password.
 - The callback returns a one-time code to the SPA; the JWT is never placed in a
   URL. The code expires after 60 seconds and can be used once.
-- The desktop app signs in through the same web page and receives the session
-  through a one-time handoff code (see below); local/remote password login still
-  works in Tauri, including on servers without SSO.
-- If OIDC is disabled or misconfigured, local login is unaffected.
+- For a remote server the desktop app signs in **only** through the same web
+  page and receives the session through a one-time handoff code (see below).
+  The handoff is provider-independent: password, MFA and OIDC all work, including
+  on servers without SSO. Local mode (embedded server on `127.0.0.1`) accepts
+  the local connection without a browser.
+- If OIDC is disabled or misconfigured, password/MFA web login and the desktop
+  web handoff are unaffected; `/api/auth/oidc/start` and `callback` answer
+  `404 oidc_disabled`.
 
 ## Desktop app (Tauri)
 
 The desktop app does not bind a loopback port and does not register a custom URL
-scheme. **Sign in with `<provider>`** opens the normal web login page in the
-system browser:
+scheme. For a remote server it never shows an in-app password form: it opens the
+normal web login page in the system browser (for an existing server) or the web
+setup page (for a server with no users yet):
 
 ```
 {serverUrl}/#/login?desktop_state=<43-64 char random state>
+{serverUrl}/#/setup?desktop_state=<43-64 char random state>
 ```
 
 1. The page keeps `desktop_state` in `sessionStorage` so it survives the round
-   trip to the provider.
-2. After a successful sign-in (SSO or a local password on that page) it calls
-   `POST /api/auth/desktop-handoff { state }` and shows
+   trip to the provider or a reload.
+2. After a successful sign-in (OIDC, password, MFA, or an already signed-in
+   browser) it calls `POST /api/auth/desktop-handoff { state }` and shows
    *"Return to Ludex; you can close this tab."*. The endpoint requires the
-   web session and the `write` scope and returns only an expiry.
+   web session and the `write` scope and returns only an expiry; it works with
+   or without an OIDC client.
 3. The app polls `POST /api/auth/desktop-handoff/claim { state }` every second
    for up to five minutes. The first successful claim returns
    `{ code, expiresAt }`; every later claim answers `410`.
-4. The app redeems the code through the existing
-   `POST /api/auth/oidc/exchange`, stores the token in the active server
-   profile (OS keychain or the local secret store) and enters the library.
+4. The app redeems the code through `POST /api/auth/oidc/exchange` (no provider
+   gate — any web sign-in can mint a code), stores the token in the active
+   server profile (OS keychain or the local secret store) and enters the
+   library.
 
 ### First run
 
-A fresh desktop install first asks where the library lives. When **Connect to a
-server** reaches a server that already has users, the app goes straight to the
-browser sign-in above, using `oidc_login_start { serverUrl }` so the candidate
-address is not written to the settings before the browser claims the session.
+A fresh desktop install first asks where the library lives. Choosing **Local
+library** starts the embedded server on `127.0.0.1` and keeps the local
+connection without a browser.
 
-When the server has no users yet (`needsSetup`), the wizard offers **Sign in
-with `<provider>`** next to the local administrator form:
+When **Connect to a server** reaches a remote server, the app always opens its
+web page with `oidc_login_start { serverUrl, page }` so the candidate address is
+not written to the settings before the browser claims the session:
 
-- The provider path is the same handoff, started with the candidate address, so
-  nothing is written to the settings before the browser claims the session.
-- The gate reroutes `/#/login` to `/#/setup`; the state travels with it and is
-  kept in `sessionStorage` across the provider redirect, so the setup page can
-  finish the handoff like any other login.
-- The provider must be allowed to create accounts **and** grant the
-  administrator role (an admin group in the provider settings) for the first
-  user. Otherwise the callback fails before a session exists and the local
-  administrator must be created first; the form and its explanation stay on
-  screen.
+- existing users → `page: "login"` opens `/#/login?desktop_state=…`;
+- `needsSetup` → `page: "setup"` opens `/#/setup?desktop_state=…`. The
+  administrator account is created on that page (`POST /api/setup`); the form
+  keeps the state and returns to `/#/login`, where the new session is handed
+  back. When a provider is configured, the setup page also offers **Sign in
+  with `<provider>`** while a desktop state is pending. The provider must be
+  allowed to create accounts **and** grant the administrator role (an admin
+  group in the provider settings) for the first user; otherwise the callback
+  fails before a session exists and the page's local administrator form remains
+  the way out.
 - The browser `/setup` page only shows the provider button while a desktop
   state is pending, so a plain web first run still creates a local
   administrator.
 
 An existing server keeps the explanatory note that an administrator must create
-the account for an SSO-only identity before it can sign in in-app.
+the account for an SSO-only identity before it can sign in.
 
-If the browser cannot be opened, times out, the user cancels or the provider
-rejects the login, the app shows the reason plus **Open web login** (the same
-page without `desktop_state`) and **Try again**. Password sign-in stays
-available in the app.
+If the browser cannot be opened, times out, the user cancels or the login is
+rejected, the app shows the reason with **Open the browser again** (the same
+URL including `desktop_state`) and **Try again**. There is no in-app password
+fallback for a remote server: the browser page is the only sign-in surface.
+Local mode remains local.
 
-The desktop flow needs an OIDC client to be configured, exactly like the
-exchange endpoint it feeds. Servers without SSO keep password login.
+The handoff and exchange no longer need an OIDC client: `start` and `callback`
+still answer `404 oidc_disabled` when the provider is off, while password or
+MFA web sessions can complete the handoff through the same endpoint.
 
 ### Handoff security notes
 

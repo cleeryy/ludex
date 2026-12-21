@@ -64,14 +64,19 @@ router (`LUDEX_RATE_LIMIT_RPS`, burst `LUDEX_RATE_LIMIT_BURST`). Health,
 and discovery never consume a budget. 429s carry `Retry-After`. Set
 `LUDEX_RATE_LIMIT_RPS=0` to disable (the desktop local server does this).
 
-## Desktop SSO handoff (#157)
+## Desktop web handoff (#157)
 
-The Tauri app cannot receive an OIDC redirect, so the web page hands the session
-back through a one-time code instead of a token:
+A remote desktop server signs in only through its web page (local mode keeps
+the embedded loopback connection). The Tauri app cannot receive an OIDC
+redirect, so the web page hands the session back through a one-time code
+instead of a token. The flow is provider-independent: password, MFA and OIDC
+sessions all work, including on servers with no OIDC client:
 
 - **No token in a URL.** The only response that ever contains a JWT is
-  `POST /api/auth/oidc/exchange`; the handoff creation returns `{ expiresAt }`
-  and the claim returns a single-use code.
+  `POST /api/auth/oidc/exchange` (no provider gate); the handoff creation
+  returns `{ expiresAt }` and the claim returns a single-use code. Only
+  `POST /api/auth/oidc/start` and `/callback` remain unavailable without a
+  provider (`404 oidc_disabled`).
 - **State as a capability, never a credential.** `POST
   /api/auth/desktop-handoff` requires an authenticated web session with the
   `write` scope; the 256-bit state only binds that session to the desktop
@@ -95,6 +100,33 @@ back through a one-time code instead of a token:
 The desktop poll runs for at most five minutes, logs only its terminal status,
 and stops immediately on cancel. A browser that cannot be opened produces an
 actionable error with the plain web login URL instead of a dead end.
+
+## Desktop app lock (#393)
+
+The desktop app can require a local PIN (4–8 digits) and, on macOS, Touch ID
+before revealing the library at startup and after inactivity:
+
+- **PIN storage.** Only an Argon2id PHC hash is kept in
+  `{appDataDir}/app_lock.json` (mode 0600, atomic writes); the plaintext PIN is
+  never stored, logged or returned. Failed unlocks are throttled (five failures
+  trigger a 30 s cooldown).
+- **Touch ID.** macOS uses `LocalAuthentication` (`LAContext`,
+  `deviceOwnerAuthenticationWithBiometrics`) with the local fallback button
+  hidden. Cancellation or failure keeps the app locked. Other platforms report
+  `biometricAvailable: false` and use the PIN only.
+- **While locked.** The shell and `AuthProvider` are not mounted, the React
+  Query cache and webview token store are cleared, `get_settings` returns the
+  snapshot with `token: null`,
+  and `save_settings`, `persist_session` and `clear_session` are refused. The
+  backend state is in memory plus the pin hash file; the lock is a privacy
+  screen lock, not disk encryption — someone with filesystem access to the
+  profile can remove `app_lock.json` or read `settings.json`. Use OS account
+  protection for a hard boundary.
+- **Reset.** The lock screen's forgotten-PIN action disables the lock and clears
+  the hash; on a remote server it also clears the native session (token,
+  profile secret, queued uploads), so the next boot goes through the browser
+  web login again. Local mode keeps its local session.
+
 
 ## Share links (#9)
 
@@ -209,7 +241,7 @@ display name when that profile is public.
 - The HTTP trace span records the method and path only, never the query string,
   so download tickets (`?token=...`) do not reach logs. Share passwords travel
   in a JSON body that is never logged.
-- The desktop SSO handoff (#157) never logs its state or its one-time code; the
+- The desktop web handoff (#157) never logs its state or its one-time code; the
   poll loop records the terminal status only, and audit events carry the reason
   (`not_found`, `invalid_state`) without either value.
 - Audit metadata never includes passwords, tokens or webhook secrets. Share

@@ -468,7 +468,7 @@ fn oidc_disabled() -> ApiError {
 
 /// OpenAPI operations served by this module (#237).
 pub(crate) const DOCS: &[RouteDoc] = &[
-    // Desktop SSO handoff (#157)
+    // Desktop web handoff (#157)
     ok(
         body(
             route(

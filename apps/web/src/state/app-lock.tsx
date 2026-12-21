@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { tokenStore } from "@/lib/api";
 import { appLockStatus, DISABLED_APP_LOCK_STATUS, lockApp, type AppLockStatus } from "@/lib/app-lock";
 import { isNative } from "@/lib/native";
 import { LockScreen } from "@/screens/lock";
@@ -75,11 +76,16 @@ function NativeAppLockGate({ children, fallback }: { children: ReactNode; fallba
     };
   }, []);
 
-  // The moment the lock engages, drop every cached server response so nothing
-  // sensitive survives in memory behind the lock screen.
+  // The moment the lock engages, drop every cached server response and the
+  // webview copy of the JWT so nothing sensitive survives in memory behind
+  // the lock screen. Unlocking remounts AuthProvider, which restores the token
+  // from the native settings once get_settings stops withholding it.
   useEffect(() => {
     const locked = Boolean(status?.locked);
-    if (locked && !wasLocked.current) queryClient.clear();
+    if (locked && !wasLocked.current) {
+      queryClient.clear();
+      tokenStore.clear();
+    }
     wasLocked.current = locked;
   }, [status?.locked, queryClient]);
 

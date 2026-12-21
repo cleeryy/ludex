@@ -6,6 +6,29 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Web-only sign-in for self-hosted servers: the desktop app no longer shows a
+  password or administrator-creation form for a remote server. Connecting,
+  first-run setup and any expired session open the server's own page in the
+  system browser (`#/login` or `#/setup` when the server has no users) with
+  `desktop_state`; after sign-in (password, MFA or OIDC) the session returns
+  through the desktop handoff. Local mode keeps its embedded `127.0.0.1`
+  connection without a browser. The handoff and code exchange are now
+  provider-independent, so password/MFA-only servers (and console pairing)
+  complete the same flow; OIDC start/callback still answer `404 oidc_disabled`
+  when SSO is off.
+- Desktop app lock (Settings → App lock): a 4–8 digit PIN, stored only as an
+  Argon2id hash in `{appDataDir}/app_lock.json` (0600), locks the library at
+  startup and after 5/15/30/60 minutes without activity (default 15, or never).
+  Touch ID unlocks on macOS through `LocalAuthentication`; other platforms use
+  the PIN. While locked the shell and auth provider stay unmounted, cached
+  queries are cleared and `get_settings` withholds the JWT. The lock screen
+  offers a forgotten-PIN reset that disables the lock (and signs out a remote
+  session). New commands: `app_lock_status`, `enable_app_lock`,
+  `change_app_lock_pin`, `disable_app_lock`, `set_app_lock_idle_minutes`,
+  `lock_app`, `unlock_app_pin`, `unlock_app_biometric`, `reset_app_lock`.
+
 ## [0.6.3] - 2026-12-21
 
 ### Changed

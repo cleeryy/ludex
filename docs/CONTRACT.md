@@ -368,7 +368,7 @@ interface DesktopDownload {
 | POST | `/api/auth/logout` | 204 (client discards token) |
 | POST | `/api/auth/change-password` | `{ currentPassword, newPassword }` |
 | PUT | `/api/auth/onboarding` | `{ completed?, step? }` → `{ user }`; self-service wizard preference, see *Onboarding (#119)* |
-| POST | `/api/auth/desktop-handoff` | session + `write` scope; `{ state }` → `{ expiresAt }`; binds the calling web session to a desktop sign-in, see *Desktop SSO handoff (#157)* |
+| POST | `/api/auth/desktop-handoff` | session + `write` scope; `{ state }` → `{ expiresAt }`; binds the calling web session to a desktop sign-in, see *Desktop web handoff (#157)* |
 | POST | `/api/auth/desktop-handoff/claim` | public; `{ state }` → `{ code, expiresAt }` **once**; 410 `handoff_unavailable` when unknown, expired or used |
 | POST | `/api/auth/device` | public; `{}` → `{ code, state, expiresAt, intervalSeconds }`; 6-char unambiguous code, 5 min pairing window, 10 creations/IP/min — see *Device pairing (M6-B)* |
 | POST | `/api/auth/device/approve` | session + `write` scope; `{ code }` → `{ expiresAt }`; binds the code's state to the calling account exactly like `desktop-handoff`; 410 `device_unavailable` (unknown/expired/malformed, indistinguishable), 409 `device_state_conflict` (approved for another account), 12 approvals/account/min |
@@ -490,18 +490,26 @@ validated JSON document; genuinely device-specific settings never enter it.
   reset but the app data survives, the web app falls back to this mirror before
   the first server read.
 
+### Desktop web handoff (#157)
 
-
-The desktop app cannot receive an OIDC redirect, so the browser hands the
-session back through a short-lived, state-bound one-time code. No local port is
-opened and no token ever travels in a URL.
+A remote desktop server signs in **only** through its web page; the embedded
+local server (mode `local`, `127.0.0.1`) keeps accepting the local connection
+without a browser. The desktop app cannot receive an OIDC redirect, so the
+browser hands any web session back through a short-lived, state-bound one-time
+code. No local port is opened and no token ever travels in a URL. The web
+sign-in itself can be password, MFA or OIDC: the handoff is provider-independent
+and works on servers with no OIDC client configured.
 
 1. The app generates a 32-byte state (`43` chars base64url or `64` hex) and
-   opens `{serverUrl}/#/login?desktop_state=<state>` in the system browser.
-2. The web app keeps the state in `sessionStorage` across the OIDC redirect.
-3. After a successful sign-in (SSO **or** password) it calls
-   `POST /api/auth/desktop-handoff { state }` once and shows *"Return to Ludex;
-   you can close this tab."*. Without `desktop_state`, nothing changes.
+   opens `{serverUrl}/#/login?desktop_state=<state>` in the system browser
+   (or `{serverUrl}/#/setup?desktop_state=<state>` when the server has no users
+   yet, see *First-run setup (#175)*).
+2. The web app keeps the state in `sessionStorage` across an OIDC redirect and
+   reloads.
+3. After a successful sign-in (password, MFA, OIDC or an already signed-in
+   browser) it calls `POST /api/auth/desktop-handoff { state }` once and shows
+   *"Return to Ludex; you can close this tab."*. Without `desktop_state`,
+   nothing changes.
 4. The app polls `POST /api/auth/desktop-handoff/claim { state }` every second
    for up to five minutes, then redeems the code through
    `POST /api/auth/oidc/exchange` — the only place a JWT is issued.
@@ -520,9 +528,12 @@ interface DesktopHandoffClaim {      // POST /api/auth/desktop-handoff/claim
 - `state` must be 43–128 characters of `A-Z a-z 0-9 - _` and is compared in
   constant time; a state already bound to another account is a `409
   handoff_state_conflict`.
-- Creation requires SSO to be configured, the `write` scope, and is limited to
-  12 handoffs per account per minute (`429 handoff_throttled` +
-  `Retry-After`). Claims are limited to 120 per address per minute.
+- Creation requires an authenticated web session with the `write` scope (any
+  sign-in method; no OIDC provider is required) and is limited to 12 handoffs
+  per account per minute (`429 handoff_throttled` + `Retry-After`). Claims are
+  limited to 120 per address per minute. `POST /api/auth/oidc/exchange` has no
+  provider gate; `/api/auth/oidc/start` and `/api/auth/oidc/callback` still
+  answer `404 oidc_disabled` when OIDC is not configured.
 - Claims answer `410 handoff_unavailable` for unknown, expired and already-used
   states alike: the endpoint never reveals whether a sign-in is pending or for
   whom. The code is removed on claim, so a second claim always fails.
@@ -548,7 +559,8 @@ player types into `#/pair` on an already signed-in browser:
    the redeemable code carries the handoff TTL (120 s), not the pairing window.
 3. The device polls `POST /api/auth/desktop-handoff/claim { state }` every
    `intervalSeconds` (never below 2 s) and redeems the code through
-   `POST /api/auth/oidc/exchange` — the claim/exchange routes are unchanged.
+   `POST /api/auth/oidc/exchange` — the claim/exchange routes are unchanged and
+   need no OIDC provider, so a password-only server can pair a console too.
 
 Invariants mirror the handoff exactly: in-memory store bounded to 1024
 entries, lazy expiry on every access, constant-time comparison, single-use
@@ -561,31 +573,29 @@ tree and M6 adds no dependency).
 
 ### First-run setup (#175)
 
-A server with no users still advertises `features.oidc` through the public
-`GET /api/config`. The desktop wizard reads it after `GET /api/setup/status`
-and offers two ways out when `needsSetup` is true:
+A server with no users is finished from the web, including when a desktop app
+starts the flow. The desktop wizard reads `GET /api/setup/status` and always
+uses the server's real page for a remote server:
 
-- **Sign in with `<provider>`** — the handoff above, started with the candidate
-  `serverUrl` (`oidc_login_start { serverUrl }`) because the address is not in
-  the settings yet. The browser opens `/#/login?desktop_state=…`; the gate
-  reroutes a no-users server to `/#/setup` and keeps the parameter, the setup
-  page stores it in `sessionStorage` and shows the provider button when a
-  desktop state is pending. A provider allowed to create accounts provisions
-  the first user, which clears `needsSetup`; the provider then returns to
-  `/#/login?oidc_code=…`, the page redeems the code and hands the session back
-  exactly as in step 3 above.
-- **Create the administrator** — the in-app form posts `POST /api/setup` and
-  persists the returned token, unchanged.
+- **`needsSetup: true`** — the app opens
+  `{serverUrl}/#/setup?desktop_state=<state>` (`oidc_login_start` with
+  `page: "setup"`). The administrator account is created on the `/setup` page
+  (`POST /api/setup`); the page keeps `desktop_state` and returns to `#/login`,
+  where the fresh session is handed back through
+  `POST /api/auth/desktop-handoff`. When OIDC is configured, the setup page also
+  offers **Sign in with `<provider>`** while a desktop state is pending; the
+  provider must be allowed to create the account and grant the administrator
+  role (an admin group in the provider settings). Otherwise the callback fails
+  before a session exists and the local administrator form on the page remains
+  the way out.
+- **Existing users** — the app opens `{serverUrl}/#/login?desktop_state=<state>`
+  (`page: "login"`) and waits for the same handoff.
 
-The first provisioned account must receive the admin role (the provider's admin
-group); otherwise the local administrator is the only way to finish a first run
-with an administrator. When the provider cannot create accounts,
-`POST /api/auth/oidc/callback` fails before a session exists: the wizard keeps
-the local form visible and explains that a local administrator is still
-required (on a server that already has users, an existing administrator must add
-the account first). The plain browser first run never sees the provider button —
-`/setup` only shows it while a desktop state is pending — so web setup and
-password login are unchanged.
+The Tauri app no longer renders an in-app password or administrator-creation
+form for a remote server: remote sign-in is web-only. Local mode (the embedded
+server on `127.0.0.1`) keeps its local connection and auto-provisioned session
+without opening a browser. A plain browser first run on `#/setup` is unchanged
+and shows the provider button only while a desktop state is pending.
 
 ### Onboarding preferences (#119)
 
@@ -3348,8 +3358,8 @@ interface RemotePlayCleanup {
 
 | Command | Args | Returns |
 |---|---|---|
-| `get_settings` | — | `LocalSettings` |
-| `save_settings` | `{ settings }` | `LocalSettings`; also re-applies the window decorations when `nativeTitleBar` changed (#111) |
+| `get_settings` | — | `LocalSettings`; while the app lock is engaged (`locked: true`) the snapshot is returned with `token: null` so the webview cannot read the JWT |
+| `save_settings` | `{ settings }` | `LocalSettings`; also re-applies the window decorations when `nativeTitleBar` changed (#111). Refused while the app lock is engaged |
 | `set_native_title_bar` | `{ enabled }` | `LocalSettings`; shows the OS title bar (`true`) or Ludex's own (`false`) on the live window and persists it, no restart. No-op decoration change on macOS (#111) |
 | `set_launch_at_login` | `{ enabled }` | `LocalSettings`; writes (`true`) or removes (`false`) the current-user login entry — LaunchAgent, XDG autostart file, `HKCU\…\Run` value — with the `--autostart` argument, then persists `launchAtLogin`. The flag is only stored when the OS call succeeded; disabling also clears `startMinimized`. Applies immediately, never elevates. Per-platform paths and contents: [`STARTUP.md`](STARTUP.md) (#393) |
 | `apply_account_preferences` | `{ document }` | `LocalSettings`; mirrors the synced account document into `settings.json` (`accountTheme`, `accountBigPictureLayout`, `accountLibraryView`, `accountSound`, `accountHaptics`, `accountUpdatePrompt`, `accountUpdateNotifications`). Rejects unknown keys and never touches device paths, bandwidth, overlay settings, tokens or server profiles (#201, #213) |
@@ -3544,21 +3554,43 @@ interface RemotePlayCleanup {
 | `stream_host_pairing_page` | — | `PairingOutcome`; opens `http://127.0.0.1:47990/` in a Ludex window (system browser on failure) with a `browser` mode and the reason. Used when the API has no credentials yet (#291) |
 | `list_servers` | — | `ServerList`; saved servers, active profile and token-storage backend (#24) |
 | `save_server` | `{ id?, label, url, username?, token? }` | `ServerList`; validates and normalises the URL, stores the token in the secret store |
-| `persist_session` | `{ serverUrl, token }` | `LocalSettings`; the single writer for the desktop session. Normalises the URL, creates or updates the matching profile, stores the token under the profile secret and in `settings.token`, and makes that profile active. Called by the web UI after every sign-in so the native cloud-save engine never runs on a stale JWT |
-| `clear_session` | — | `LocalSettings`; the mirror of `persist_session`. Drops `settings.token` and the active profile's secret, keeps the profile row (URL, label, username) so the next sign-in finds the same server, and clears every queued automatic upload so the retry worker cannot send anything after sign-out. Called by the web sign-out in the desktop app |
+| `persist_session` | `{ serverUrl, token }` | `LocalSettings`; the single writer for the desktop session. Normalises the URL, creates or updates the matching profile, stores the token under the profile secret and in `settings.token`, and makes that profile active. Called by the web UI after every sign-in so the native cloud-save engine never runs on a stale JWT. Refused while the app lock is engaged |
+| `clear_session` | — | `LocalSettings`; the mirror of `persist_session`. Drops `settings.token` and the active profile's secret, keeps the profile row (URL, label, username) so the next sign-in finds the same server, and clears every queued automatic upload so the retry worker cannot send anything after sign-out. Called by the web sign-out in the desktop app. Refused while the app lock is engaged |
 | `remove_server` | `{ id }` | `ServerList`; deletes the saved token. When the active profile is removed the first remaining one becomes active |
 | `switch_server` | `{ id }` | `ServerList`; refused while a game runs or an install is active. Swaps the per-profile desktop index |
 | `test_server` | `{ url, token? }` | `ServerTest`; `GET {url}/api/health` with an 8 s timeout. Uses the saved token when omitted |
-| `oidc_login_start` | `{ serverUrl? }` | `{ sessionId, webLoginUrl, expiresAt }`; generates a 32-byte state and opens `{serverUrl}/#/login?desktop_state=…` in the system browser. A browser-open failure is a string error naming the fallback URL (#157). `serverUrl` lets the first-run wizard sign in to a candidate server before it is written to the settings; without it the active settings URL is used (#175) |
+| `oidc_login_start` | `{ serverUrl?, page?: "login" \| "setup" }` | `{ sessionId, webLoginUrl, expiresAt }`; generates a 32-byte state and opens `{serverUrl}/#/login?desktop_state=…`, or `/#/setup?desktop_state=…` when `page` is `"setup"` (default `"login"`; any other value is rejected). A browser-open failure is a string error naming the fallback URL (#157). `serverUrl` lets the first-run wizard sign in to a candidate server before it is written to the settings; without it the active settings URL is used (#175). `webLoginUrl` matches the chosen page |
 | `oidc_login_poll` | `{ sessionId }` | `{ status: "claimed" \| "expired" \| "cancelled" \| "error", code, message }`; polls the claim endpoint every second for up to five minutes, then the webview redeems `code` through the existing exchange. `code` is `null` unless `status` is `claimed`; the app never logs the state or the code (#157) |
 | `oidc_login_cancel` | `{ sessionId }` | Stops an in-flight poll; idempotent, the attempt resolves as `cancelled` (#157) |
 | `open_external_url` | `{ url }` | Opens an `http(s)` address in the system browser (the "Open web login" fallback). Refuses any other scheme (#157) |
+| `app_lock_status` | — | `AppLockStatus { enabled, locked, biometricAvailable, biometricKind, idleMinutes }`; `biometricKind` is `"touchId"` on macOS when available (or `"faceId"` if ever reported), otherwise `null`. Available even while locked |
+| `enable_app_lock` | `{ pin, idleMinutes }` | `AppLockStatus`; requires the app unlocked and the lock currently disabled. Validates a 4–8 digit PIN, hashes it with Argon2id, persists `{appDataDir}/app_lock.json` (0600), clamps `idleMinutes` to 0..=1440 |
+| `change_app_lock_pin` | `{ currentPin, newPin }` | `AppLockStatus`; requires enabled + unlocked, verifies `currentPin`, stores the new Argon2id hash |
+| `disable_app_lock` | `{ currentPin }` | `AppLockStatus`; requires enabled + unlocked, verifies `currentPin`, clears the hash and disables the lock |
+| `set_app_lock_idle_minutes` | `{ idleMinutes }` | `AppLockStatus`; requires enabled + unlocked; 0 = never lock on idle, clamped 0..=1440 |
+| `lock_app` | — | `AppLockStatus`; sets `locked: true` when enabled (no-op otherwise) |
+| `unlock_app_pin` | `{ pin }` | `AppLockStatus` on success (`locked: false`); refuses on wrong PIN with a cooldown after repeated failures (5 attempts → 30 s) |
+| `unlock_app_biometric` | — | `AppLockStatus` on success; macOS Touch ID through `LocalAuthentication` (`LAContext`, `deviceOwnerAuthenticationWithBiometrics`, empty fallback title, 0 reuse duration). Cancellation/failure keeps the lock and returns an actionable string error; non-macOS answers `biometryNotAvailable` |
+| `reset_app_lock` | — | `AppLockStatus`; forgotten-PIN recovery from the lock screen: disables the lock and removes the hash. In `remote` mode it also clears the session like `clear_session` (token, profile secret, queued uploads) so the next boot asks for a browser sign-in again; in `local` mode the local session stays |
 | `diagnostics_status` | — | `{ enabled, installId, appVersion, platform, os, locale, channel, reports, unsent, downloads }`; generates the random install id on first read. `downloads` is the redacted download bundle (#212): `{ jobId, gameId, phase, stream, attempt, offset, bytesTotal, httpStatus, lastError, nextRetryAt, waitingForNetwork }` (at most 10 jobs, no token). Local capture is on, uploading is not (#171) |
 | `set_diagnostics_enabled` | `{ enabled }` | Refreshed status. Enabling only records consent; disabling deletes the local queue and forgets the install id (#171) |
 | `diagnostics_preview` | `{ reportId? }` | `{ reportId, payload }`; the exact JSON body, already redacted. Defaults to the newest report (#171) |
 | `diagnostics_send` | `{ reportId }` | `{ reportId, sent: true }`; refuses with a string error while the toggle is off. There is no automatic send path (#171) |
 | `diagnostics_delete_reports` | — | `null`; clears every report stored on the device (#171) |
 | `diagnostics_record_error` | `{ kind, summary, command?, stack? }` | `null`; called by the web error boundary, unhandled-rejection listener and invoke wrapper. Stored locally only (#171) |
+
+### App lock
+
+The desktop-only local privacy lock is stored outside `settings.json` in
+`{appDataDir}/app_lock.json` (owner-only 0600, atomic writes). No plaintext PIN
+is ever kept: the file stores the Argon2id PHC hash, `enabled` and
+`idleMinutes` (default 15). The lock starts engaged when enabled; the desktop
+UI (Settings → App lock) also locks after `idleMinutes` without activity
+(0 = never; the UI offers 5/15/30/60) and on demand. While locked the web shell
+unmounts the app providers, clears the React Query cache and the webview token
+cache, and shows an opaque full-window unlock screen (PIN field plus Touch ID when available). A forgotten
+PIN can reset the lock from that screen; on a remote server this also signs the
+device out so server access still requires the web login.
 
 **Remote play safety (#179).** The wizard is VPN-first: direct mode is an
 advanced opt-in that shows the exact ports, protocol and lease before the user
@@ -5183,7 +5215,7 @@ request untouched for two minutes is labelled "PC offline".
 | `LUDEX_UPLOAD_MAX_BYTES` | `107374182400` | Largest accepted archive upload |
 | `LUDEX_MIN_FREE_BYTES` | unset | Overrides every root's free-space floor (#290); `0` disables the server-side floor. The embedded local server uses `0` |
 | `LUDEX_UPLOAD_TTL_HOURS` | `24` | Stale upload cleanup age |
-| `LUDEX_DESKTOP_HANDOFF_TTL_SECONDS` | `120` (30–600) | Lifetime of a pending desktop SSO handoff (#157) |
+| `LUDEX_DESKTOP_HANDOFF_TTL_SECONDS` | `120` (30–600) | Lifetime of a pending desktop web handoff (#157) |
 | `LUDEX_DESKTOP_RELEASES_API` | `https://api.github.com/repos/cleeryy/ludex/releases/latest` | GitHub-compatible releases endpoint polled by the public download page (#164); no token |
 | `LUDEX_DESKTOP_RELEASES_PAGE` | `https://github.com/cleeryy/ludex/releases` | Releases page used as the offline fallback link (#164) |
 | `LUDEX_DESKTOP_DOWNLOAD_BASE_URL` | unset | Flat mirror replacing asset URLs (`{base}/{fileName}`), e.g. an internal artifact proxy (#164) |
