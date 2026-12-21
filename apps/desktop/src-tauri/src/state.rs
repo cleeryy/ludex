@@ -351,8 +351,11 @@ pub struct AppState {
     pub space: crate::space::SpaceLedger,
     /// Per-profile tokens (#24): OS keychain, or a local SQLite fallback.
     pub secrets: SecretStore,
-    /// Pending desktop SSO sign-ins (#157), keyed by the generated state.
+    /// Pending desktop web sign-in attempts (#157), keyed by the generated
+    /// state.
     pub oidc_logins: Arc<crate::oidc_login::LoginSessions>,
+    /// App lock (PIN + Touch ID): persisted config and runtime lock state.
+    pub app_lock: crate::app_lock::AppLock,
     /// In-game overlay runtime (#144): open state and native listener status.
     pub overlay: crate::overlay::OverlayRuntime,
     /// Local crash reports and opt-in diagnostics (#171).
@@ -480,6 +483,10 @@ impl AppState {
             Some(crate::diagnostics::store_path(&app_data)),
             crate::diagnostics::local_redaction_context(server_urls),
         );
+        // Loaded before the state is built so a restart with the lock enabled
+        // starts locked. A broken file disables the lock instead of failing
+        // startup.
+        let app_lock = crate::app_lock::AppLock::load(&app_data);
 
         Ok(Self {
             app_data,
@@ -498,6 +505,7 @@ impl AppState {
             space: crate::space::SpaceLedger::new(),
             secrets,
             oidc_logins: Arc::new(crate::oidc_login::LoginSessions::new()),
+            app_lock,
             overlay: crate::overlay::OverlayRuntime::default(),
             diagnostics,
             runtimes: Mutex::new(HashMap::new()),

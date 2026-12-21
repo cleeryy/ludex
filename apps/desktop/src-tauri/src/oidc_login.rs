@@ -1,11 +1,13 @@
-//! Desktop SSO through the web login page (#157).
+//! Desktop web sign-in through the browser (#157).
 //!
 //! The app never opens a local port and never registers a custom URL scheme:
-//! it generates a random state, opens the normal web login page in the system
+//! it generates a random state, opens the normal web sign-in page (or the
+//! first-run `/setup` page when the server has no account yet) in the system
 //! browser and polls the claim endpoint until the page hands the session back.
 //!
 //! ```text
 //! desktop: state = 32 random bytes, open {server}/#/login?desktop_state=<state>
+//!          (or {server}/#/setup?desktop_state=<state>)
 //! browser: signs in (SSO or password), POST /api/auth/desktop-handoff { state }
 //! desktop: POST /api/auth/desktop-handoff/claim { state } -> { code } once
 //! webview: POST /api/auth/oidc/exchange { code } -> token (the only issuer)
@@ -46,19 +48,57 @@ pub fn generate_state() -> String {
     hex::encode(bytes)
 }
 
+/// Page of the web app opened for a desktop sign-in.
+///
+/// `/setup` is the first-run page shown when the server has no account yet;
+/// everything else goes through `/login`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LoginPage {
+    /// The normal sign-in page (`/#/login`).
+    #[default]
+    Login,
+    /// The first-run setup page (`/#/setup`).
+    Setup,
+}
+
+impl LoginPage {
+    /// Parses the optional `page` argument from the webview: `"login"`
+    /// (default when absent or empty) or `"setup"`; anything else is rejected.
+    pub fn parse(raw: Option<&str>) -> Result<Self, String> {
+        match raw.map(str::trim) {
+            None | Some("") => Ok(Self::Login),
+            Some(value) if value.eq_ignore_ascii_case("login") => Ok(Self::Login),
+            Some(value) if value.eq_ignore_ascii_case("setup") => Ok(Self::Setup),
+            Some(other) => Err(format!(
+                "Unknown sign-in page {other:?}; expected \"login\" or \"setup\"."
+            )),
+        }
+    }
+
+    /// Fragment route of the page, without the leading server URL.
+    #[must_use]
+    pub fn route(self) -> &'static str {
+        match self {
+            Self::Login => "/#/login",
+            Self::Setup => "/#/setup",
+        }
+    }
+}
+
 /// URL opened in the system browser for `state`.
 #[must_use]
-pub fn login_url(server_url: &str, state: &str) -> String {
+pub fn login_url(server_url: &str, state: &str, page: LoginPage) -> String {
     format!(
-        "{}/#/login?{STATE_PARAM}={state}",
-        server_url.trim_end_matches('/')
+        "{}{}?{STATE_PARAM}={state}",
+        server_url.trim_end_matches('/'),
+        page.route()
     )
 }
 
-/// URL of the plain web login, without any handoff (the UI fallback).
+/// URL of the plain web sign-in page, without any handoff (the UI fallback).
 #[must_use]
-pub fn web_login_url(server_url: &str) -> String {
-    format!("{}/#/login", server_url.trim_end_matches('/'))
+pub fn web_login_url(server_url: &str, page: LoginPage) -> String {
+    format!("{}{}", server_url.trim_end_matches('/'), page.route())
 }
 
 /// One in-flight desktop sign-in.
@@ -243,19 +283,21 @@ impl PollOptions {
     }
 }
 
-/// Starts a desktop sign-in.
+/// Starts a desktop web sign-in.
 ///
-/// `open` receives the URL to show in the system browser; the command wires the
-/// Tauri opener plugin, tests inject a stub. A failure to open the browser is
-/// reported with the web login URL so the user still has a way in, and leaves
-/// no pending attempt behind.
+/// `page` selects `/#/login` or `/#/setup`; `open` receives the URL to show
+/// in the system browser; the command wires the Tauri opener plugin, tests
+/// inject a stub. A failure to open the browser is reported with the plain web
+/// sign-in URL so the user still has a way in, and leaves no pending attempt
+/// behind.
 pub fn start_with_opener(
     sessions: &LoginSessions,
     server_url: &str,
+    page: LoginPage,
     open: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<OidcLoginStart, String> {
     let server_url = profiles::normalize_url(server_url)
-        .map_err(|_| "Connect to a Ludex server before signing in with SSO.".to_string())?;
+        .map_err(|_| "Connect to a Ludex server before signing in through the web.".to_string())?;
     let state = generate_state();
     // The server owns the real handoff TTL; this deadline only tells the UI
     // when the app itself stops waiting.
@@ -263,22 +305,22 @@ pub fn start_with_opener(
         + chrono::Duration::from_std(POLL_TIMEOUT).unwrap_or_default())
     .to_rfc3339();
 
-    open(&login_url(&server_url, &state)).map_err(|error| {
+    open(&login_url(&server_url, &state, page)).map_err(|error| {
         // Bind the error explicitly: the implicit `{error}` capture is easy to
         // miss when reading the message, and the explicit argument keeps the
         // variable a real use (#266).
         format!(
             "Could not open your browser: {error}. Open {fallback} instead.",
             error = error,
-            fallback = web_login_url(&server_url)
+            fallback = web_login_url(&server_url, page)
         )
     })?;
 
     sessions.insert(&state, &server_url)?;
-    tracing::info!(server = %server_url, "desktop SSO started in the system browser");
+    tracing::info!(server = %server_url, page = page.route(), "desktop web sign-in started in the system browser");
     Ok(OidcLoginStart {
         session_id: state,
-        web_login_url: web_login_url(&server_url),
+        web_login_url: web_login_url(&server_url, page),
         expires_at,
     })
 }
@@ -300,20 +342,20 @@ pub async fn poll_handoff(
 
     loop {
         if cancelled.load(Ordering::SeqCst) {
-            tracing::debug!("desktop SSO cancelled by the user");
+            tracing::debug!("desktop web sign-in cancelled by the user");
             return OidcLoginPoll::terminal(OidcLoginStatus::Cancelled, "Sign-in cancelled.");
         }
 
         match claim_once(http, server_url, state, options.request_timeout).await {
             Ok(Some(code)) => {
-                tracing::debug!("desktop SSO handoff claimed");
+                tracing::debug!("desktop web sign-in handoff claimed");
                 return OidcLoginPoll::claimed(code);
             }
             Ok(None) => failures = 0,
             Err(message) => {
                 failures += 1;
                 if failures >= options.max_network_failures {
-                    tracing::warn!(error = %message, "desktop SSO could not reach the server");
+                    tracing::warn!(error = %message, "desktop web sign-in could not reach the server");
                     return OidcLoginPoll::terminal(
                         OidcLoginStatus::Error,
                         format!("The sign-in could not be completed: {message}"),
@@ -324,7 +366,7 @@ pub async fn poll_handoff(
 
         let now = Instant::now();
         if now >= deadline {
-            tracing::debug!("desktop SSO window expired");
+            tracing::debug!("desktop web sign-in window expired");
             return OidcLoginPoll::terminal(
                 OidcLoginStatus::Expired,
                 "The sign-in window expired. Start again from Ludex.",
@@ -428,26 +470,62 @@ mod tests {
 
     #[test]
     fn login_urls_carry_the_state_only_in_the_fragment_route() {
-        let url = login_url("https://ludex.example.com/", STATE);
+        let url = login_url("https://ludex.example.com/", STATE, LoginPage::Login);
         assert_eq!(
             url,
             format!("https://ludex.example.com/#/login?desktop_state={STATE}")
         );
         assert_eq!(
-            web_login_url("https://ludex.example.com/"),
+            web_login_url("https://ludex.example.com/", LoginPage::Login),
             "https://ludex.example.com/#/login"
         );
-        assert!(!web_login_url("https://ludex.example.com").contains(STATE_PARAM));
+        assert!(
+            !web_login_url("https://ludex.example.com", LoginPage::Login).contains(STATE_PARAM)
+        );
+    }
+
+    #[test]
+    fn setup_urls_target_the_first_run_page() {
+        let url = login_url("https://ludex.example.com/", STATE, LoginPage::Setup);
+        assert_eq!(
+            url,
+            format!("https://ludex.example.com/#/setup?desktop_state={STATE}")
+        );
+        assert_eq!(
+            web_login_url("https://ludex.example.com/", LoginPage::Setup),
+            "https://ludex.example.com/#/setup"
+        );
+    }
+
+    #[test]
+    fn the_page_parameter_defaults_to_login_and_rejects_unknown_pages() {
+        assert_eq!(LoginPage::parse(None).unwrap(), LoginPage::Login);
+        assert_eq!(LoginPage::parse(Some("")).unwrap(), LoginPage::Login);
+        assert_eq!(LoginPage::parse(Some("login")).unwrap(), LoginPage::Login);
+        assert_eq!(LoginPage::parse(Some("LOGIN")).unwrap(), LoginPage::Login);
+        assert_eq!(LoginPage::parse(Some("setup")).unwrap(), LoginPage::Setup);
+        assert_eq!(LoginPage::parse(Some(" Setup ")).unwrap(), LoginPage::Setup);
+        let error = LoginPage::parse(Some("admin")).expect_err("unknown page");
+        assert!(error.contains("Unknown sign-in page"), "{error}");
+        assert!(
+            error.contains("login") && error.contains("setup"),
+            "{error}"
+        );
     }
 
     #[test]
     fn start_opens_the_browser_and_registers_the_attempt() {
         let sessions = LoginSessions::new();
         let opened = Mutex::new(Vec::new());
-        let start = start_with_opener(&sessions, "https://ludex.example.com/", |url| {
-            opened.lock().unwrap().push(url.to_string());
-            Ok(())
-        })
+        let start = start_with_opener(
+            &sessions,
+            "https://ludex.example.com/",
+            LoginPage::Login,
+            |url| {
+                opened.lock().unwrap().push(url.to_string());
+                Ok(())
+            },
+        )
         .expect("start");
 
         assert_eq!(start.session_id.len(), 64);
@@ -456,15 +534,56 @@ mod tests {
         assert_eq!(sessions.len(), 1);
         let opened = opened.lock().unwrap();
         assert_eq!(opened.len(), 1);
+        assert!(opened[0].contains("/#/login?"));
         assert!(opened[0].contains(&format!("desktop_state={}", start.session_id)));
+    }
+
+    #[test]
+    fn start_on_setup_opens_the_setup_page_and_reports_it_as_fallback() {
+        let sessions = LoginSessions::new();
+        let opened = Mutex::new(Vec::new());
+        let start = start_with_opener(
+            &sessions,
+            "https://ludex.example.com/",
+            LoginPage::Setup,
+            |url| {
+                opened.lock().unwrap().push(url.to_string());
+                Ok(())
+            },
+        )
+        .expect("start");
+
+        assert_eq!(start.web_login_url, "https://ludex.example.com/#/setup");
+        assert_eq!(start.session_id.len(), 64);
+        let opened = opened.lock().unwrap();
+        assert_eq!(opened.len(), 1);
+        assert!(opened[0].contains("/#/setup?"));
+        assert!(opened[0].contains(&format!("desktop_state={}", start.session_id)));
+
+        let sessions = LoginSessions::new();
+        let error = start_with_opener(
+            &sessions,
+            "https://ludex.example.com",
+            LoginPage::Setup,
+            |_| Err("no browser found".to_string()),
+        )
+        .expect_err("browser failure");
+        assert!(
+            error.contains("https://ludex.example.com/#/setup"),
+            "{error}"
+        );
+        assert!(sessions.is_empty());
     }
 
     #[test]
     fn a_browser_that_cannot_open_is_reported_without_a_pending_attempt() {
         let sessions = LoginSessions::new();
-        let error = start_with_opener(&sessions, "https://ludex.example.com", |_| {
-            Err("no browser found".to_string())
-        })
+        let error = start_with_opener(
+            &sessions,
+            "https://ludex.example.com",
+            LoginPage::Login,
+            |_| Err("no browser found".to_string()),
+        )
         .expect_err("browser failure");
         assert!(error.contains("Could not open your browser"), "{error}");
         assert!(
@@ -477,7 +596,8 @@ mod tests {
     #[test]
     fn an_unconfigured_server_is_rejected_before_opening_anything() {
         let sessions = LoginSessions::new();
-        let error = start_with_opener(&sessions, "  ", |_| Ok(())).expect_err("no server");
+        let error = start_with_opener(&sessions, "  ", LoginPage::Login, |_| Ok(()))
+            .expect_err("no server");
         assert!(error.contains("Connect to a Ludex server"), "{error}");
         assert!(sessions.is_empty());
     }
@@ -485,7 +605,13 @@ mod tests {
     #[test]
     fn cancelling_flags_the_pending_attempt() {
         let sessions = LoginSessions::new();
-        let start = start_with_opener(&sessions, "https://ludex.example.com", |_| Ok(())).unwrap();
+        let start = start_with_opener(
+            &sessions,
+            "https://ludex.example.com",
+            LoginPage::Login,
+            |_| Ok(()),
+        )
+        .unwrap();
         sessions.cancel(&start.session_id);
         let attempt = sessions.get(&start.session_id).expect("attempt");
         assert!(attempt.is_cancelled());

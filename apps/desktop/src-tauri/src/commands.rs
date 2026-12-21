@@ -61,9 +61,28 @@ pub struct DiskUsage {
     pub free_bytes: u64,
 }
 
+/// Settings snapshot for the webview. While the app lock is engaged the JWT
+/// is withheld so a locked window never sees the session token.
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<LocalSettings, String> {
-    Ok(state.settings_snapshot())
+    Ok(redact_locked_settings(
+        state.inner(),
+        state.settings_snapshot(),
+    ))
+}
+
+/// Fails with the app lock message while the desktop session is locked.
+fn ensure_app_unlocked(state: &AppState) -> Result<(), String> {
+    state.app_lock.ensure_unlocked()
+}
+
+/// Drops the JWT from a settings value returned to the webview while the app
+/// is locked; a no-op when unlocked.
+fn redact_locked_settings(state: &AppState, mut settings: LocalSettings) -> LocalSettings {
+    if state.app_lock.is_locked() {
+        settings.token = None;
+    }
+    settings
 }
 
 /// The suspend inhibitor's live state (#288): reasons, count and grace window.
@@ -79,6 +98,7 @@ pub fn save_settings(
     state: State<'_, AppState>,
     settings: Value,
 ) -> Result<LocalSettings, String> {
+    ensure_app_unlocked(state.inner())?;
     if !settings.is_object() {
         return Err("Settings must be a JSON object.".to_string());
     }
@@ -163,7 +183,7 @@ pub fn save_settings(
     // queued install start right away instead of at the next completion.
     install::dispatch(&app);
 
-    Ok(saved)
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /// Launch Ludex when the user signs in to this computer (#393).
@@ -180,7 +200,8 @@ pub fn set_launch_at_login(
     enabled: bool,
 ) -> Result<LocalSettings, String> {
     crate::autostart::apply_launch_at_login(&app, enabled)?;
-    state.update_settings(|settings| settings.launch_at_login = enabled)
+    let saved = state.update_settings(|settings| settings.launch_at_login = enabled)?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /// Switch between the custom title bar and the native one (#111).
@@ -196,7 +217,7 @@ pub fn set_native_title_bar(
     let next = state.update_settings(|settings| settings.native_title_bar = enabled)?;
     chrome::apply(&app, next.native_title_bar);
     window_policy::emit(&app);
-    Ok(next)
+    Ok(redact_locked_settings(state.inner(), next))
 }
 
 #[tauri::command]
@@ -2457,7 +2478,8 @@ pub async fn add_gamevault_root(app: AppHandle, path: String) -> Result<LocalSet
         return Err(format!("{key} is already a GameVault folder."));
     }
     settings.gamevault_roots.push(key);
-    state.persist_settings(settings)
+    let saved = state.persist_settings(settings)?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /// Remove a GameVault root from the ordered local list (#134).
@@ -2475,7 +2497,8 @@ pub async fn remove_gamevault_root(app: AppHandle, path: String) -> Result<Local
     if settings.gamevault_roots.len() == before {
         return Err(format!("{key} is not a configured GameVault folder."));
     }
-    state.persist_settings(settings)
+    let saved = state.persist_settings(settings)?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /// Replace the GameVault root order (#134). The set must be the same; unknown
@@ -2515,7 +2538,8 @@ pub async fn reorder_gamevault_roots(
         }
     }
     settings.gamevault_roots = ordered;
-    state.persist_settings(settings)
+    let saved = state.persist_settings(settings)?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /// Propose GameVault roots found on this machine, read-only (#134).
@@ -4812,10 +4836,11 @@ pub fn set_config_sync_defaults(
     language: String,
     player_name: String,
 ) -> Result<LocalSettings, String> {
-    state.update_settings(|settings| {
+    let saved = state.update_settings(|settings| {
         settings.ui_language = language.trim().to_string();
         settings.player_name = player_name.trim().to_string();
-    })
+    })?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /* ---------------------- Account preference mirror (#201) ----------------- */
@@ -4880,7 +4905,7 @@ pub fn apply_account_preferences(
         }
     }
 
-    state.update_settings(|settings| {
+    let saved = state.update_settings(|settings| {
         if let Some(selection) = selection {
             settings.account_theme = selection;
         }
@@ -4907,7 +4932,8 @@ pub fn apply_account_preferences(
         if let Some(haptics) = haptics {
             settings.account_haptics = Some(haptics);
         }
-    })
+    })?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 fn account_section<'a>(
@@ -5546,6 +5572,7 @@ pub fn persist_session(
     server_url: String,
     token: String,
 ) -> Result<LocalSettings, String> {
+    ensure_app_unlocked(state.inner())?;
     let mut next = state.settings_snapshot();
     profiles::persist_session(
         &mut next,
@@ -5554,7 +5581,8 @@ pub fn persist_session(
         &token,
         &crate::util::now_rfc3339(),
     )?;
-    state.persist_settings(next)
+    let saved = state.persist_settings(next)?;
+    Ok(redact_locked_settings(state.inner(), saved))
 }
 
 /// Sign out on the desktop side.
@@ -5565,6 +5593,15 @@ pub fn persist_session(
 /// worker cannot send anything with the session that was just dropped.
 #[tauri::command]
 pub fn clear_session(state: State<'_, AppState>) -> Result<LocalSettings, String> {
+    ensure_app_unlocked(state.inner())?;
+    let saved = clear_session_now(state.inner())?;
+    Ok(redact_locked_settings(state.inner(), saved))
+}
+
+/// Shared body of [`clear_session`] and the remote-mode `reset_app_lock`:
+/// drops `settings.token`, the active profile secret and every queued cloud
+/// upload. The caller enforces the app lock.
+pub(crate) fn clear_session_now(state: &AppState) -> Result<LocalSettings, String> {
     let mut next = state.settings_snapshot();
     profiles::clear_session(&mut next, &state.secrets)?;
     let saved = state.persist_settings(next)?;
@@ -5727,28 +5764,32 @@ pub async fn test_server(
     Ok(profiles::test_connection(&state.http, &url, stored.as_deref()).await)
 }
 
-/* ------------------------- desktop SSO (#157) --------------------------- */
+/* --------------------- desktop web sign-in (#157) ---------------------- */
 
-/// Start an SSO sign-in through the system browser (#157).
+/// Start a web sign-in through the system browser (#157).
 ///
-/// Generates the random state, opens `{server}/#/login?desktop_state=…` with
-/// the opener plugin and registers the attempt for `oidc_login_poll`. No local
+/// Generates the random state, opens `{server}/#/login?desktop_state=…` (or
+/// `{server}/#/setup?desktop_state=…` when `page` is `"setup"`) with the
+/// opener plugin and registers the attempt for `oidc_login_poll`. No local
 /// port is opened and no token is involved yet.
 ///
 /// `server_url` lets the first-run wizard hand off to a candidate server before
 /// it is written to the settings (#175); without it the active settings URL is
-/// used. `start_with_opener` normalises and validates either one.
+/// used. `page` defaults to `"login"`; any value other than `"login"` or
+/// `"setup"` is rejected. `start_with_opener` normalises and validates the URL.
 #[tauri::command]
 pub fn oidc_login_start(
     app: AppHandle,
     state: State<'_, AppState>,
     server_url: Option<String>,
+    page: Option<String>,
 ) -> Result<crate::oidc_login::OidcLoginStart, String> {
+    let page = crate::oidc_login::LoginPage::parse(page.as_deref())?;
     let settings = state.settings_snapshot();
     let server_url = crate::util::non_empty(server_url.as_deref())
         .map(str::to_string)
         .unwrap_or(settings.server_url);
-    crate::oidc_login::start_with_opener(&state.oidc_logins, &server_url, |url| {
+    crate::oidc_login::start_with_opener(&state.oidc_logins, &server_url, page, |url| {
         app.opener()
             .open_url(url.to_string(), None::<&str>)
             .map_err(|error| error.to_string())
@@ -5774,7 +5815,7 @@ pub async fn oidc_login_poll(
     .await
 }
 
-/// Stop polling for a desktop SSO sign-in (#157). Idempotent.
+/// Stop polling for a desktop web sign-in (#157). Idempotent.
 #[tauri::command]
 pub fn oidc_login_cancel(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
     state.oidc_logins.cancel(&session_id);
