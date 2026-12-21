@@ -1,8 +1,8 @@
 //! Device pairing with a six-character code (M6-B).
 //!
-//! A TV, a console or any other device without a keyboard cannot drive the SSO
-//! redirect, so it pairs through a short code the user types on a device that
-//! can:
+//! A TV, a console or any other device without a keyboard cannot drive a
+//! browser sign-in flow, so it pairs through a short code the user types on a
+//! device that can:
 //!
 //! 1. the device calls `POST /api/auth/device` and receives a six-character
 //!    `code`, an opaque `state` and a poll interval;

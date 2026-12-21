@@ -349,7 +349,7 @@ async fn claim_handoff(
 /// Unauthenticated by design: the device has no session yet. The response
 /// carries the six-character code and the opaque poll state, never a token. The
 /// code is approved by a signed-in account on another device and redeemed
-/// through the existing handoff claim and OIDC exchange.
+/// through the handoff claim and the sign-in exchange.
 async fn create_device_code(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -364,9 +364,9 @@ async fn create_device_code(
         .with_retry_after(wait));
     }
 
-    // No SSO gate here (M6 brief): create/approve are provider-independent
-    // store operations; only the final exchange requires a provider, exactly
-    // like the handoff claim it reuses.
+    // No SSO gate here (M6 brief): create/approve and the exchange are
+    // provider-independent; a password or MFA web session can approve a
+    // device without a configured provider.
     let created = state.auth.device_codes.create()?;
 
     // The code and the state are credentials: the audit row carries the

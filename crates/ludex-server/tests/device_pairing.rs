@@ -187,6 +187,38 @@ async fn the_full_flow_redeems_a_token_once_through_the_exchange() {
 }
 
 #[tokio::test]
+async fn the_full_flow_works_without_a_provider() {
+    // The desktop handoff and the exchange no longer need SSO: a password web
+    // session can approve a console on a provider-less server.
+    let server = TestServer::start().await;
+    let (token, user) = server.setup().await;
+    let (status, created) = create_code(&server).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let code = assert_pairing_code(&created);
+    let state = created["state"].as_str().expect("state").to_string();
+
+    let (status, approved) = approve(&server, Some(&token), &code).await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+
+    let (status, claimed) = claim(&server, &state).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let exchange_code = claimed["code"].as_str().expect("code").to_string();
+
+    let (status, exchanged) = server
+        .post(
+            "/api/auth/oidc/exchange",
+            None,
+            Some(json!({ "code": exchange_code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{exchanged}");
+    assert_eq!(exchanged["user"]["id"], user["id"]);
+    let device_token = exchanged["token"].as_str().expect("token");
+    let (status, games) = server.get("/api/games?limit=1", Some(device_token)).await;
+    assert_eq!(status, StatusCode::OK, "{games}");
+}
+
+#[tokio::test]
 async fn repeated_approval_is_idempotent_but_the_claim_stays_single_use() {
     let server = pairing_server().await;
     let (token, _) = server.setup().await;
@@ -288,8 +320,7 @@ async fn approvals_are_rate_limited_per_account() {
 
 #[tokio::test]
 async fn pairing_creation_needs_no_provider() {
-    // M6 brief: create/approve are provider-independent; only the final
-    // exchange requires SSO (covered by the handoff suite).
+    // M6 brief: create/approve and exchange are provider-independent.
     let server = TestServer::start().await;
     let (status, body) = create_code(&server).await;
     assert_eq!(status, StatusCode::OK, "{body}");
