@@ -1,8 +1,9 @@
-//! Desktop SSO handoff (#157): create, one-time claim and exchange.
+//! Desktop web handoff (#157): create, one-time claim and exchange.
 //!
 //! The desktop app never opens a local port: the web page attaches its session
-//! to a random state, the desktop claims it once, and the JWT only ever comes
-//! from the existing `/api/auth/oidc/exchange` code redemption.
+//! (password, MFA or SSO) to a random state, the desktop claims it once, and
+//! the JWT only ever comes from the existing `/api/auth/oidc/exchange` code
+//! redemption.
 
 mod common;
 
@@ -20,7 +21,14 @@ fn with_oidc(config: &mut ludex_server::Config) {
     config.oidc_client_id = Some("ludex-client".to_string());
 }
 
+/// Server without any SSO provider: the handoff must work from a plain web
+/// session (password or MFA).
 async fn handoff_server() -> TestServer {
+    TestServer::start().await
+}
+
+/// Server with SSO configured: the provider must not change the handoff.
+async fn sso_handoff_server() -> TestServer {
     TestServer::start_with(with_oidc).await
 }
 
@@ -148,7 +156,6 @@ async fn only_the_exact_state_can_claim_a_handoff() {
 #[tokio::test]
 async fn an_expired_handoff_cannot_be_claimed() {
     let server = TestServer::start_with(|config| {
-        with_oidc(config);
         config.desktop_handoff_ttl = Duration::from_millis(150);
     })
     .await;
@@ -215,7 +222,6 @@ async fn the_state_must_look_like_high_entropy_randomness() {
 #[tokio::test]
 async fn handoff_claims_are_rate_limited_per_address() {
     let server = TestServer::start_with(|config| {
-        with_oidc(config);
         config.handoff_claim_limit = 3;
     })
     .await;
@@ -240,7 +246,6 @@ async fn handoff_claims_are_rate_limited_per_address() {
 #[tokio::test]
 async fn handoff_creation_is_rate_limited_per_account() {
     let server = TestServer::start_with(|config| {
-        with_oidc(config);
         config.handoff_create_limit = 2;
     })
     .await;
@@ -260,12 +265,98 @@ async fn handoff_creation_is_rate_limited_per_account() {
 }
 
 #[tokio::test]
-async fn handoff_requires_sso_like_the_exchange_it_feeds() {
-    let server = TestServer::start().await;
-    let (token, _) = server.setup().await;
-    let (status, error) = create_handoff(&server, &token, &random_state()).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
-    assert_eq!(error["error"]["code"], "oidc_disabled");
+async fn password_web_session_can_complete_the_handoff_without_sso() {
+    let server = handoff_server().await;
+    let (status, config) = server.get("/api/config", None).await;
+    assert_eq!(status, StatusCode::OK, "{config}");
+    assert_eq!(config["features"]["oidc"], false, "{config}");
+
+    let (_admin, user) = server.setup().await;
+    // The web session is a plain password login: no provider is involved.
+    let (status, login) = server.login("admin", common::ADMIN_PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    let web_token = login["token"]
+        .as_str()
+        .expect("web session token")
+        .to_string();
+
+    let state = random_state();
+    let (status, created) = create_handoff(&server, &web_token, &state).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert!(created["expiresAt"].as_str().is_some(), "{created}");
+    assert_no_token(&created, "handoff creation");
+
+    let (status, claimed) = claim_handoff(&server, &state).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let code = claimed["code"].as_str().expect("code").to_string();
+    assert_no_token(&claimed, "handoff claim");
+
+    let (status, exchanged) = server
+        .post(
+            "/api/auth/oidc/exchange",
+            None,
+            Some(json!({ "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{exchanged}");
+    let desktop_token = exchanged["token"]
+        .as_str()
+        .expect("desktop token")
+        .to_string();
+    assert!(!desktop_token.is_empty());
+    assert_ne!(desktop_token, web_token);
+    assert_eq!(exchanged["user"]["id"], user["id"]);
+
+    // The redeemed JWT is a real desktop session.
+    let (status, me) = server.get("/api/auth/me", Some(&desktop_token)).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["user"]["id"], user["id"]);
+
+    // The code stays single use.
+    let (status, error) = server
+        .post(
+            "/api/auth/oidc/exchange",
+            None,
+            Some(json!({ "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_oidc_code");
+}
+
+#[tokio::test]
+async fn handoff_still_works_when_sso_is_configured() {
+    let server = sso_handoff_server().await;
+    let (status, config) = server.get("/api/config", None).await;
+    assert_eq!(status, StatusCode::OK, "{config}");
+    assert_eq!(config["features"]["oidc"], true, "{config}");
+
+    let (_admin, user) = server.setup().await;
+    let (status, login) = server.login("admin", common::ADMIN_PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    let web_token = login["token"].as_str().expect("web session token");
+    let state = random_state();
+
+    let (status, created) = create_handoff(&server, web_token, &state).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert_no_token(&created, "handoff creation");
+
+    let (status, claimed) = claim_handoff(&server, &state).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let code = claimed["code"].as_str().expect("code");
+
+    let (status, exchanged) = server
+        .post(
+            "/api/auth/oidc/exchange",
+            None,
+            Some(json!({ "code": code })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{exchanged}");
+    let desktop_token = exchanged["token"].as_str().expect("desktop token");
+    let (status, me) = server.get("/api/auth/me", Some(desktop_token)).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["user"]["id"], user["id"]);
 }
 
 #[tokio::test]

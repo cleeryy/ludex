@@ -1,19 +1,20 @@
-//! Desktop SSO handoff (#157).
+//! Desktop web handoff (#157).
 //!
 //! The desktop app cannot receive an OIDC redirect (no loopback listener, no
 //! deep links), so the browser hands the session back through a short-lived
-//! one-time code:
+//! one-time code. The flow is provider-independent: any authenticated web
+//! session works (password, MFA or SSO), and the same `state`/code rules apply:
 //!
 //! 1. the desktop generates a random `state`, opens
 //!    `{server}/#/login?desktop_state=<state>` in the system browser and starts
 //!    polling the claim endpoint;
-//! 2. the web page signs the user in (SSO or password) and, while
+//! 2. the web page signs the user in (password, MFA or SSO) and, while
 //!    authenticated, calls `POST /api/auth/desktop-handoff { state }`;
 //! 3. the server stores `{ user_id, code }` under that state for two minutes
 //!    and returns only the expiry;
 //! 4. the desktop claims the state once and receives `{ code }`, then redeems
-//!    it through the existing `POST /api/auth/oidc/exchange` — the only place a
-//!    JWT is ever issued.
+//!    it through `POST /api/auth/oidc/exchange` — the only place a JWT is ever
+//!    issued.
 //!
 //! Nothing is persisted: a restart drops every pending handoff. Neither the
 //! state nor the code is ever logged, and no response of this module contains a
@@ -31,7 +32,8 @@ use crate::error::ApiError;
 
 /// Default lifetime of a pending desktop handoff.
 pub const DEFAULT_TTL: Duration = Duration::from_secs(120);
-/// Lifetime of a one-time code minted by the web OIDC callback.
+/// Lifetime of a one-time code minted by the web login (OIDC callback or
+/// desktop handoff).
 pub const EXCHANGE_CODE_TTL: Duration = Duration::from_secs(60);
 /// Maximum pending handoff entries kept in memory.
 pub const MAX_HANDOFFS: usize = 1024;
@@ -94,8 +96,8 @@ struct ExchangeCode {
 /// In-memory store of one-time login exchange codes.
 ///
 /// Shared by the web OIDC callback (`oidc_code` in the SPA URL) and the desktop
-/// handoff. Codes are single use, short lived and compared in constant time;
-/// redeeming one is the only step that issues a JWT.
+/// handoff (any web sign-in method). Codes are single use, short lived and
+/// compared in constant time; redeeming one is the only step that issues a JWT.
 #[derive(Default)]
 pub struct ExchangeCodes {
     codes: Mutex<Vec<ExchangeCode>>,
@@ -161,7 +163,7 @@ struct Handoff {
 pub struct ClaimedHandoff {
     /// One-time code to redeem at `POST /api/auth/oidc/exchange`.
     pub code: String,
-    /// Account that completed the web login.
+    /// Account that completed the web login (password, MFA or SSO).
     pub user_id: i64,
     /// When the code stops working.
     pub expires_at: Instant,

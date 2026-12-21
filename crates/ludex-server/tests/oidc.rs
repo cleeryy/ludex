@@ -716,15 +716,20 @@ async fn oidc_disabled_routes_return_404() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(error["error"]["code"], "oidc_disabled");
 
-    let (status, error) = server
-        .post(
-            "/api/auth/oidc/exchange",
-            None,
-            Some(json!({"code": "anything"})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    let response = server.callback("code", "state").await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let error: Value = response.json().await.expect("callback error body");
     assert_eq!(error["error"]["code"], "oidc_disabled");
+
+    // The exchange also redeems desktop web handoff codes (password, MFA or
+    // SSO), so without a provider it is mounted and validates the code itself.
+    let (status, error) = server.exchange("   ").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_request");
+
+    let (status, error) = server.exchange("anything").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{error}");
+    assert_eq!(error["error"]["code"], "invalid_oidc_code");
 
     let (status, config) = server.get("/api/config", None).await;
     assert_eq!(status, StatusCode::OK);

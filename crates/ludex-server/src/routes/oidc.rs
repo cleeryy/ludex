@@ -1,5 +1,7 @@
 //! Public OIDC routes: start, callback and one-time code exchange, plus the
-//! desktop handoff used by the Tauri app (#157).
+//! desktop handoff used by the Tauri app (#157). The exchange redeems any web
+//! sign-in code, so it stays available when OIDC is not configured; `start`
+//! and `callback` still answer `404 oidc_disabled` without a provider.
 
 use std::net::SocketAddr;
 
@@ -178,21 +180,20 @@ async fn exchange(
     State(state): State<AppState>,
     JsonBody(request): JsonBody<OidcExchangeRequest>,
 ) -> Result<Response, ApiError> {
-    // Redeeming a code only exists for SSO sessions; keep answering exactly as
-    // before when the provider is not configured.
-    state.oidc_client().await.ok_or_else(oidc_disabled)?;
+    // Redeems a one-time code from the OIDC callback or the desktop handoff.
+    // No provider is required: a password or MFA web session can produce one.
     let code = request.code.trim();
     if code.is_empty() {
         return Err(ApiError::bad_request(
             "invalid_request",
-            "Missing SSO exchange code",
+            "Missing sign-in exchange code",
         ));
     }
     let user_id = state.auth.exchange_codes.take(code).ok_or_else(|| {
         ApiError::new(
             StatusCode::UNAUTHORIZED,
             "invalid_oidc_code",
-            "The SSO code is invalid, expired or already used",
+            "The sign-in code is invalid, expired or already used",
         )
     })?;
 
@@ -212,7 +213,7 @@ async fn exchange(
         ApiError::new(
             StatusCode::UNAUTHORIZED,
             "invalid_oidc_code",
-            "The SSO account is no longer available",
+            "The sign-in account is no longer available",
         )
     })?;
     if row.activated == 0 {
@@ -246,7 +247,8 @@ async fn exchange(
 /// The desktop app generated `state` and is polling the claim endpoint. This
 /// endpoint binds the caller's account to that state and returns only the
 /// expiry: the code travels exclusively through the claim response, and no JWT
-/// ever appears in a URL, a log line or this payload.
+/// ever appears in a URL, a log line or this payload. Any authenticated web
+/// session qualifies (password, MFA or SSO), so no provider is required.
 async fn desktop_handoff(
     State(state): State<AppState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -263,11 +265,6 @@ async fn desktop_handoff(
         .with_retry_after(wait));
     }
     desktop_handoff::validate_state(&request.state)?;
-
-    // The handoff only exists to bring an SSO session to the desktop. Without a
-    // provider there is nothing to hand off, and the exchange would refuse the
-    // code anyway (same 404 as before).
-    state.oidc_client().await.ok_or_else(oidc_disabled)?;
 
     let ttl = state.auth.desktop_handoffs.ttl();
     let code = state.auth.exchange_codes.issue(user.id, ttl)?;
