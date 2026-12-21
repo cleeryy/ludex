@@ -45,7 +45,7 @@ serde_json = "1"
 # public key the updater already uses) and declarative per-game profiles (#300,
 # one TOML document per game, with the unknown keys preserved so a newer profile
 # round-trips through an older build).
-toml = "0.8"
+toml = "1.2"
 encoding_rs = "0.8"
 # The Ludusavi manifest is YAML (#107). The manifest is never bundled: Ludex
 # only reads a copy the user installed themselves.
