@@ -15,8 +15,8 @@
  *   node e2e/console-screenshots.mjs --skip-build  # reuse apps/web/dist
  *   node e2e/console-screenshots.mjs --only 1080   # one resolution
  *
- * Visual gate (#303): Stage and Wall are compared against the approved
- * baselines instead of being overwritten. The gate is tolerant of font
+ * Visual gate (#303): every view in `GATED_VIEWS` is compared against the
+ * approved baselines instead of being overwritten. The gate is tolerant of font
  * rasterisation and palette-quantisation noise (see `GATE_TOLERANCE`) and
  * fails on anything larger than that, which is what a layout regression is.
  *
@@ -119,10 +119,10 @@ const VIEWS = [
 ];
 
 /**
- * The gated views (#303). Stage and Wall are the two compositions a player
- * actually browses; List/Settings/Power carry release-specific content (the
- * version in the Settings footer) and stay capture-only, approved by a human
- * through #265. A gate that fails on every version bump stops being read.
+ * The gated views (#303). Every console view that has a baseline in
+ * `docs/assets/screenshots/console/` is compared; there is no capture-only
+ * view left. Keep this list in sync with `VIEWS` and the committed baselines —
+ * a view missing here is silently written, not checked.
  */
 const GATED_VIEWS = [
   "stage",
@@ -491,7 +491,7 @@ try {
 
   log(
     compareOnly
-      ? "== visual gate: Stage/Wall vs the approved baselines =="
+      ? "== visual gate: every gated view vs the approved baselines =="
       : update
         ? "== visual update: writing the approved baselines =="
         : "== capture: writing every view and the manifest ==",

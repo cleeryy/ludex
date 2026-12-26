@@ -182,13 +182,12 @@ crops) were regenerated and verified with Chromium 158 headless:
     and launch flows (`09-console-perf.spec.ts` and server-seeded `10` flows)
     remain gated on a host with `cargo` / Rust server (`scripts/e2e.sh`).
 
-The gate is **not wired into the PR jobs**. Two reasons, both documented rather
-than hidden: the demo build overwrites `apps/web/dist` with a different adapter
-than the E2E job needs, and GitHub's runner image is not the machine the
-baselines were approved on — font rasterisation there is a different renderer,
-so a failure would say "different fonts", not "different layout". Run it on the
-dogfood/TV host or a dedicated job with a pinned image; the command above is the
-whole protocol.
+The gate **runs in CI**: the `visual-gate` job in `.github/workflows/ci.yml`
+calls the command above at 720p and 1080p (overscan crop included) on every
+pull request and every push to `main`, and uploads the
+`console-visual-gate` diffs as an artifact on failure. The 720 px normalisation
+and the 0.5 % threshold are what make it portable — font rasterisation on the
+runner is sub-pixel noise at that scale.
 
 A failed frame writes a red-on-grey diff to
 `e2e/test-results/console-visual-gate/<frame>.diff.png`; the terminal lists the
@@ -200,7 +199,7 @@ ratio and pixel count per frame.
    not a regression the gate just caught.
 2. Run `LUDEX_VISUAL_UPDATE=1 node e2e/console-screenshots.mjs` (no
    `--skip-build`: the script must rebuild the demo adapter, or the baselines
-   would come from the real server build). It rewrites all five views at three
+   would come from the real server build). It rewrites every view at three
    resolutions, the overscan crops and `manifest.json` with the new commit and
    timestamp.
 3. Review the changed PNGs in the PR diff. A baseline update without a visible
@@ -210,10 +209,12 @@ ratio and pixel count per frame.
 5. Note the re-approval and its reason in the PR body. `node
    scripts/check-assets.mjs` enforces the 300 KB per-image budget.
 
-List, Settings and Power stay capture-only: the Settings footer prints the
-release version, so a gate over it would fail on every version bump for a
-reason that is content, not layout. Stage/Wall are the two compositions a
-player browses; they are the pixel gate.
+Every console view with a baseline is gated (`GATED_VIEWS` in
+`e2e/console-screenshots.mjs`): Stage, Wall, List, Settings, Power, Library,
+Game, Downloads, Notifications, Pairing, First-run, Search and Offline — 13
+views at three TV resolutions plus their 5 % overscan crops. There is no
+capture-only view left; adding a view to `VIEWS` means adding it to
+`GATED_VIEWS` and regenerating its baselines in the same PR.
 
 ## Performance probe
 
@@ -262,8 +263,7 @@ is one source of truth:
   renderer's JS heap by the probe — a lower bound. The `ludex.exe` commit size
   at 1080p and 4K is the real measurement and lives in
   [NATIVE-CHECKLIST.md](NATIVE-CHECKLIST.md).
-- The visual gate covers Stage and Wall only. List, Settings and Power are
-  approved by a human through #265; the Settings footer carries the release
-  version, so pixel-gating it would fail on every version bump.
+- The visual gate compares all 13 console views, in Chromium only, at 720p and
+  1080p plus the 5 % overscan crop — the CI job does not run the 4K baselines.
 - The native bridge proves the native *branches*, not a process spawn, a real
   archive or an OS sleep. Those remain the hardware checklist's job.
