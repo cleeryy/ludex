@@ -1686,7 +1686,7 @@ pub async fn apply_prerequisites(
     }
 
     let emit = |phase: &str, index: usize, total: usize, step: Option<&str>, message: String| {
-        let percent = (total > 0).then(|| index as f64 / total as f64 * 100.0);
+        let percent = (total > 0).then_some(index as f64 / total as f64 * 100.0);
         let _ = app.emit(
             "launch://plan-progress",
             PlanProgress {

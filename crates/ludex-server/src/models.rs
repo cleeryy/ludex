@@ -1575,61 +1575,6 @@ where
     Option::<T>::deserialize(deserializer).map(Some)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn update_game_distinguishes_null_from_absent() {
-        let update: UpdateGameRequest =
-            serde_json::from_str(r#"{"description": null, "rating": 42.5}"#).expect("json");
-        assert_eq!(update.description, Some(None));
-        assert_eq!(update.rating, Some(Some(42.5)));
-        assert!(update.release_date.is_none());
-        assert!(update.title.is_none());
-    }
-
-    #[test]
-    fn update_user_distinguishes_null_email() {
-        let update: UpdateUserRequest = serde_json::from_str(r#"{"email": null}"#).expect("json");
-        assert_eq!(update.email, Some(None));
-        let update: UpdateUserRequest = serde_json::from_str("{}").expect("json");
-        assert!(update.email.is_none());
-        assert!(update.username.is_none());
-        assert!(update.password.is_none());
-    }
-
-    #[test]
-    fn update_user_accepts_identity_fields() {
-        let update: UpdateUserRequest =
-            serde_json::from_str(r#"{"username": "mara", "password": "password123"}"#)
-                .expect("json");
-        assert_eq!(update.username.as_deref(), Some("mara"));
-        assert_eq!(update.password.as_deref(), Some("password123"));
-    }
-
-    #[test]
-    fn user_source_serialises_lowercase() {
-        assert_eq!(
-            serde_json::to_string(&UserSource::Local).expect("json"),
-            "\"local\""
-        );
-        assert_eq!(
-            serde_json::to_string(&UserSource::Oidc).expect("json"),
-            "\"oidc\""
-        );
-        assert_eq!(UserSource::Oidc.as_str(), "oidc");
-    }
-
-    #[test]
-    fn scan_status_serialises_camel_case() {
-        let status = ScanStatus::default();
-        let json = serde_json::to_string(&status).expect("json");
-        assert!(json.contains("\"metadataPending\":0"), "{json}");
-        assert!(json.contains("\"startedAt\":null"), "{json}");
-    }
-}
-
 /// Row of the `auth_sessions` table.
 #[derive(Debug, sqlx::FromRow)]
 pub struct AuthSessionRow {
@@ -1957,4 +1902,59 @@ pub struct UpdateWebhookRequest {
     /// Rotate the signing secret and return the new value once.
     #[serde(default)]
     pub rotate_secret: Option<bool>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_game_distinguishes_null_from_absent() {
+        let update: UpdateGameRequest =
+            serde_json::from_str(r#"{"description": null, "rating": 42.5}"#).expect("json");
+        assert_eq!(update.description, Some(None));
+        assert_eq!(update.rating, Some(Some(42.5)));
+        assert!(update.release_date.is_none());
+        assert!(update.title.is_none());
+    }
+
+    #[test]
+    fn update_user_distinguishes_null_email() {
+        let update: UpdateUserRequest = serde_json::from_str(r#"{"email": null}"#).expect("json");
+        assert_eq!(update.email, Some(None));
+        let update: UpdateUserRequest = serde_json::from_str("{}").expect("json");
+        assert!(update.email.is_none());
+        assert!(update.username.is_none());
+        assert!(update.password.is_none());
+    }
+
+    #[test]
+    fn update_user_accepts_identity_fields() {
+        let update: UpdateUserRequest =
+            serde_json::from_str(r#"{"username": "mara", "password": "password123"}"#)
+                .expect("json");
+        assert_eq!(update.username.as_deref(), Some("mara"));
+        assert_eq!(update.password.as_deref(), Some("password123"));
+    }
+
+    #[test]
+    fn user_source_serialises_lowercase() {
+        assert_eq!(
+            serde_json::to_string(&UserSource::Local).expect("json"),
+            "\"local\""
+        );
+        assert_eq!(
+            serde_json::to_string(&UserSource::Oidc).expect("json"),
+            "\"oidc\""
+        );
+        assert_eq!(UserSource::Oidc.as_str(), "oidc");
+    }
+
+    #[test]
+    fn scan_status_serialises_camel_case() {
+        let status = ScanStatus::default();
+        let json = serde_json::to_string(&status).expect("json");
+        assert!(json.contains("\"metadataPending\":0"), "{json}");
+        assert!(json.contains("\"startedAt\":null"), "{json}");
+    }
 }
