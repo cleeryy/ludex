@@ -6,6 +6,31 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- **Controller: the d-pad and the triggers work in the desktop app.** Some web
+  views (WebKitGTK above all) report a pad without its d-pad or with triggers
+  stuck at zero. The desktop app now reads the pad itself and publishes it to
+  its own windows in the standard layout (`pad://state`); the web side merges
+  it with what the browser reports. In Console mode the d-pad always has its
+  directions, whatever the saved profile, and the triggers act as the bumpers
+  on screens that have nothing to page. On Windows the listener uses XInput,
+  which keeps reading the pad while a game has the focus.
+- **Console: the launch plate stays until the game is really on screen.** It
+  used to close as soon as the launch command returned. It now waits for the
+  game window to take the focus (or for the Ludex window to be covered), says
+  "Waiting for the game to appear" meanwhile, and can be dismissed with B when
+  a launch is slow. The window lookup follows the whole process tree, so a
+  game started through a launcher or a wrapper is found too.
+- **In-game overlay on Windows, Linux and macOS.** The overlay opened from
+  Console mode was counted as open but never drawn; it is now shown there too.
+  The floating window is driven by the desktop app's reading of the pad, so it
+  no longer depends on the compositor giving it the keyboard focus. Linux: the
+  window takes the focus once it is mapped and follows a change of monitor.
+  Windows: opening the overlay from Settings no longer freezes the app. macOS:
+  the floating window and the controller gesture (LB+RB+Start) are enabled,
+  above fullscreen applications where the system allows it.
+
 ## [0.7.0] - 2026-12-29
 
 ### Changed

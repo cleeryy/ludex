@@ -22,6 +22,7 @@ use tauri::{AppHandle, Manager};
 use crate::overlay::detector::{
     axis_active, DetectorConfig, Gesture, GestureDetector, PadButton, PadEvent, DEFAULT_DEADZONE,
 };
+use crate::overlay::pad_feed::PadFeed;
 use crate::overlay::{self, OverlayController, OverlayListenerStatus};
 use crate::state::AppState;
 
@@ -151,9 +152,14 @@ fn run_events(app: &AppHandle, mut gilrs: Gilrs) {
     let mut last_status_publish = Instant::now() - STATUS_REFRESH;
     let mut active_pad: Option<usize> = None;
     let mut active_at: Option<Instant> = None;
+    // The same readings, in the standard layout, for Ludex's own web views.
+    let mut feed = PadFeed::default();
 
     loop {
-        let event = gilrs.next_event_blocking(Some(POLL_TIMEOUT));
+        let event = gilrs.next_event_blocking(Some(feed.wait_hint(POLL_TIMEOUT)));
+        // An idle wake-up still re-evaluates who may act on the pad: the focus
+        // can move between windows without any controller event.
+        feed.mark_dirty();
         if let Some(event) = event {
             let now_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             let pad = usize::from(event.id);
@@ -222,6 +228,8 @@ fn run_events(app: &AppHandle, mut gilrs: Gilrs) {
                 _ => {}
             }
         }
+
+        feed.flush(app, &gilrs);
 
         if last_config_check.elapsed() >= CONFIG_REFRESH {
             last_config_check = Instant::now();

@@ -3,6 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useGamepad } from "@/lib/gamepad";
 import type { ActionSource, GamepadAction } from "@/lib/gamepad-core";
+import { applyNativePadFrame, resetNativePads, setNativeWindowBlurred } from "@/lib/native-pad";
 
 /**
  * The polling loop itself, with a pad-shaped object behind the real Gamepad
@@ -62,6 +63,7 @@ beforeEach(() => {
   vi.spyOn(performance, "now").mockImplementation(() => now);
 });
 afterEach(() => {
+  resetNativePads();
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -146,5 +148,66 @@ describe("gamepad loop", () => {
     tick();
     tick();
     expect(calls).toEqual([{ action: "confirm", repeated: false }]);
+  });
+
+  it("navigates with a d-pad only the desktop app can read", () => {
+    // The web view reports the pad without its d-pad (WebKitGTK and a hat).
+    const { pad } = makePad();
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+    const calls: Call[] = [];
+    render(<Probe onAction={(action, _source, repeated) => calls.push({ action, repeated })} />);
+    tick();
+    const buttons = Array.from({ length: 17 }, () => 0);
+    buttons[13] = 1;
+    applyNativePadFrame({ target: "main", pads: [{ index: 0, id: "Native", buttons, axes: [0, 0, 0, 0] }] }, "main");
+    tick();
+    expect(calls).toEqual([{ action: "down", repeated: false }]);
+  });
+
+  it("presses once when the browser and the desktop app both see the button", () => {
+    const { pad, set } = makePad();
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+    const calls: Call[] = [];
+    render(<Probe onAction={(action, _source, repeated) => calls.push({ action, repeated })} />);
+    tick();
+    const buttons = Array.from({ length: 17 }, () => 0);
+    buttons[0] = 1;
+    set(0, true);
+    applyNativePadFrame({ target: "main", pads: [{ index: 0, id: "Native", buttons, axes: [0, 0, 0, 0] }] }, "main");
+    tick();
+    tick();
+    // One side lets go a frame before the other: still the same press.
+    set(0, false);
+    tick();
+    tick();
+    expect(calls).toEqual([{ action: "confirm", repeated: false }]);
+  });
+
+  it("stands down while another window has the focus, and ignores what is held on return", () => {
+    const { pad, set } = makePad();
+    Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+    const calls: Call[] = [];
+    render(<Probe onAction={(action, _source, repeated) => calls.push({ action, repeated })} />);
+    tick();
+    // A game has the focus: the pad is being used to play.
+    setNativeWindowBlurred(true);
+    set(0, true);
+    tick();
+    set(0, false);
+    tick();
+    set(1, true);
+    tick();
+    expect(calls).toEqual([]);
+
+    // Back in Ludex with B still down from the game: not a press here.
+    setNativeWindowBlurred(false);
+    tick();
+    tick();
+    expect(calls).toEqual([]);
+    set(1, false);
+    tick();
+    set(1, true);
+    tick();
+    expect(calls).toEqual([{ action: "back", repeated: false }]);
   });
 });

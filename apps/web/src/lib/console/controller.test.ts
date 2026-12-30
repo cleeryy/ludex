@@ -102,6 +102,29 @@ describe("Big Picture defaults on top of a profile", () => {
     expect(profile.mappings.button6).toBe("confirm");
   });
 
+  it("gives the d-pad its directions when the profile only steers with the stick", () => {
+    // A profile saved without the d-pad cluster: the resolver calls it
+    // navigable (the stick has directions) and adds nothing.
+    const base = presetProfile("xbox");
+    const mappings = Object.fromEntries(
+      Object.entries(base.mappings).filter(([input]) => !["button12", "button13", "button14", "button15"].includes(input)),
+    );
+    const profile = withBigPictureDefaults({ ...base, mappings });
+    expect(profile.mappings.button12).toBe("up");
+    expect(profile.mappings.button13).toBe("down");
+    expect(profile.mappings.button14).toBe("left");
+    expect(profile.mappings.button15).toBe("right");
+    // The stick is untouched.
+    expect(profile.mappings["axis0-"]).toBe("left");
+  });
+
+  it("leaves a d-pad button that was given another job alone", () => {
+    const base = presetProfile("xbox");
+    const profile = withBigPictureDefaults({ ...base, mappings: { ...base.mappings, button12: "menu" as const } });
+    expect(profile.mappings.button12).toBe("menu");
+    expect(profile.mappings.button13).toBe("down");
+  });
+
   it("does not mutate the stored profile", () => {
     const source = presetProfile("xbox");
     const before = JSON.stringify(source.mappings);

@@ -126,12 +126,34 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
   "block2",
 ] }
 block2 = "0.6"
+# In-game overlay on macOS: which application is in front (to hand the focus
+# back when the overlay closes) and the overlay window's level and Spaces
+# behaviour. Already in the lock graph through tao; only the classes used are
+# enabled.
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "libc",
+  "NSResponder",
+  "NSWindow",
+  "NSRunningApplication",
+  "NSWorkspace",
+] }
 
-# Native global gamepad listener (#144). `gilrs` reads controllers directly so
-# the overlay can open while a game owns the focus; it never injects into the
-# game. Linux builds link libudev (build dependency: libudev-dev).
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# Native gamepad listener (#144). `gilrs` reads controllers directly, so the
+# overlay can open while a game owns the focus and Ludex's own web views get
+# the whole pad (a web view can miss the d-pad and the triggers); it never
+# injects into the game. Linux builds link libudev (build dependency:
+# libudev-dev); macOS reads through IOKit.
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 gilrs = "0.11"
+
+# Windows: the default backend (Windows.Gaming.Input) only reports a pad while
+# a window of this process has the focus, which is exactly when the in-game
+# overlay is not needed. XInput is read regardless of focus. The cost: pads
+# that are not XInput devices (a DualSense without Steam Input or a wrapper)
+# are not seen by the listener; the web view still reads them while focused.
+[target.'cfg(target_os = "windows")'.dependencies]
+gilrs = { version = "0.11", default-features = false, features = ["xinput"] }
 
 # Virtual gamepad (#315): the uinput device is written and the physical pad
 # read through raw open/ioctl/poll/read. `libc` is already in the lock graph

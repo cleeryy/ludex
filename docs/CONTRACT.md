@@ -3651,7 +3651,8 @@ Events:
 - `game://exited` → `{ sessionId, gameId, minutesPlayed, secondsPlayed, source, exitCode, immediateExit }` (#129 adds `source`; #187 adds the root process `exitCode` as an unsigned 32-bit value — NTSTATUS bits are preserved — and `immediateExit`, true when the process tree ended within 5 s; the shell shows a danger toast with the code in hex; #191 invalidates the game page's `game_session` poll on it)
 - `launch://plan-progress` → `{ gameId, phase, stepId, index, total, percent, message }` (#297: the prerequisite recipe of an automatic launch; `phase` is `prerequisites`, `done` or `failed`, `message` is human text and never a winetricks verb)
 - `launch://plan-failed` → `{ gameId, sessionId, planSentence, rules, failure }` (#297: emitted from the #298 recovery failure arm when the session ran an automatic plan, so there is exactly one classifier and one counter update. `failure` is `{ kind: "no-first-frame" | "fatal-exit", exitCode, seconds, budgetSecs, hint }`; `kind` is `fatal-exit` when the recovery fatal-code check matched, `budgetSecs` is the 30 s recovery budget. The failure is also stored as `lastFailure` with the plan; #298 owns the revert)
-- `game://focus` → `{ gameId, sessionId, focused, window, reason }` (#219: the launch focus attempt ended. `focused: false` means the game runs but its window was not brought forward, with `reason` `noWindow` or `focusRefused`; the shell warns the player and points at the game page's Resume/Force close actions. Never emitted when the game exited before its window appeared, and never on macOS, where focus on launch is a documented no-op)
+- `game://focus` → `{ gameId, sessionId, focused, window, reason }` (#219: the launch focus attempt ended. `focused: false` means the game runs but its window was not brought forward, with `reason` `noWindow` or `focusRefused`; the shell warns the player and points at the game page's Resume/Force close actions. Never emitted when the game exited before its window appeared, and never on macOS, where focus on launch is a documented no-op. The Console's launch plate stays up until this event, or until the main window has been out of focus for 1.2 s, or until `game://exited`)
+- `pad://state` → `{ target, pads: [{ index, id, buttons, axes }] }` (every controller in the W3C standard layout, read by the desktop app itself; `target` is `"overlay"`, `"main"` or `""`. See "Controller feed" under the in-game overlay)
 - `audio://notice` → `{ gameId, kind, requested, used }` (#289: the saved sink was gone and the launch fell back to the profile default. `kind` is `gameSinkMissing`, `defaultSinkMissing` or `noSink`; emitted at most once per reason per launch, never when `pactl` is missing)
 - `game://recovery` → `{ gameId, title, reverted, fromHash, toHash, message }` (#298: the second consecutive failure with the same launch profile reverted the game to the last plan that worked. The options are already written back, so the next Play uses them; `message` is the one-sentence notice. Emitted once per revert, never on the first failure, never after a deliberate stop, and never when no working plan is known yet)
 - `install://manifest-progress` → `{ gameId, filesDone, filesTotal, bytesDone, bytesTotal, message }` (#129)
@@ -4016,10 +4017,14 @@ the manifest and never streams.
 
 Launching a game must bring its window to the foreground instead of leaving the
 player on Ludex. After the process spawns, a worker thread polls every 250 ms
-for up to 30 s for a top-level window owned by the launched PID only (never
-another process), picks the first visible non-minimised window (`ShowWindow`
-restores a minimised one) and focuses it with the same primitives as Resume
-(`window_focus.rs`, shared by `launch.rs` and `resume.rs`):
+for up to 30 s for a top-level window owned by the launched process or one of
+its descendants (a launcher's child, a Proton or UMU tree; never a process
+outside that tree, at most 24 descendants, newest first, re-read every
+second), picks the first visible non-minimised window (`ShowWindow` restores a
+minimised one) and focuses it with the same primitives as Resume
+(`window_focus.rs`, shared by `launch.rs` and `resume.rs`). For the first 5 s
+only a window that is already visible counts, so a hidden helper window is
+never shown and reported as the game:
 
 - **Windows**: `AllowSetForegroundWindow(pid)` right after the spawn, so the
   game may take the foreground itself; the focus ladder then tries
@@ -5667,11 +5672,34 @@ type OverlaySettingsPatch = Partial<Pick<OverlayStatus,
   is focused. Phase 2 adds a native, OS-level gamepad listener (`gilrs`) in a
   background thread: a double Guide/Home/PS press inside 400 ms toggles the
   overlay, a single press is never swallowed, and the LB+RB+Start chord is the
-  fallback for pads whose Guide button is not exposed (Windows XInput/WGI do not
-  expose it). `trigger: "chord"` disables the Guide gesture so Steam/OS keeps
-  it; `trigger: "keyboard"` disables both pad gestures. Hot-plug, controller id
-  and a 0.25 deadzone for activity reporting are handled by the listener.
-  Each controller reports `battery`/`charging` when the host exposes it.
+  fallback for pads whose Guide button is not exposed (Windows XInput does not
+  expose it and macOS keeps it for its own Game overlay). `trigger: "chord"`
+  disables the Guide gesture so Steam/OS keeps it; `trigger: "keyboard"`
+  disables both pad gestures. Hot-plug, controller id and a 0.25 deadzone for
+  activity reporting are handled by the listener. Each controller reports
+  `battery`/`charging` when the host exposes it. Backends: evdev on Linux,
+  IOKit on macOS, and **XInput** on Windows. The default Windows backend
+  (Windows.Gaming.Input) only reports a pad while a window of the process has
+  the focus, which is exactly when the in-game overlay is not needed; XInput is
+  read regardless of focus. The cost is that a pad which is not an XInput
+  device (a DualSense without Steam Input or a wrapper) is not seen by the
+  listener on Windows; the web view still reads it while Ludex is focused.
+- **Controller feed (`pad://state`).** The same thread publishes every
+  controller in the W3C standard layout (17 buttons, 4 axes, sticks pointing
+  down and right) as `{ target, pads: [{ index, id, buttons, axes }] }`. A hat
+  reported as two axes becomes d-pad buttons 12-15 and a trigger reported as an
+  axis becomes button 6/7. `target` names the one window allowed to act on the
+  pad: `"overlay"` while the floating overlay is open, otherwise `"main"` while
+  the main window has the system focus, otherwise `""` (the pad is being used
+  to play; no pad is described). Frames are levels, coalesced to one per 8 ms
+  and de-duplicated; losing the focus is published at once. The web lays them
+  over its own Gamepad API reading (`lib/native-pad.ts`): a button either side
+  sees is pressed once, a pad the web view does not report at all is still
+  usable, and the pad loop stands down while another window is addressed. This
+  is what makes the d-pad and the triggers work in a web view that drops them
+  (WebKitGTK forwards only the buttons it can name for a pad the system has no
+  mapping for), and what lets the floating overlay be driven with the pad even
+  when the compositor never gives it the focus.
 - **Trigger deliverability (#190).** `triggerStatus` resolves the configured
   setting into the gesture that can actually fire. On Windows `doubleHome` is
   demoted to `effective: "chord"` with `noteCode: "guide-unsupported-windows"`:
@@ -5679,15 +5707,29 @@ type OverlaySettingsPatch = Partial<Pick<OverlayStatus,
   do nothing. `effective: "none"` means no pad gesture can fire
   (`trigger: "keyboard"`, no controller, listener unavailable, or an
   unsupported platform) and the settings panel points at the keyboard shortcut.
+  macOS behaves like Windows here: `doubleHome` resolves to the chord.
 - **Window.** When a game owns the focus, `open_overlay` creates the `overlay`
-  webview window on demand: transparent (Windows/Linux), always-on-top,
-  undecorated, focusable, skipped from the taskbar, sized to cover the monitor
-  the main window is on, shown/unminimized and focused with one retry; the
-  topmost flag is re-asserted on every open because some window managers drop it
-  after a hide. When the main window is focused the same panel is drawn in-app.
-  `close_overlay` hides the window and restores focus: the captured foreground
-  HWND on Windows; `xdotool` on X11 when installed (Wayland delegates to the
-  compositor); otherwise no other window is focused while a game is running.
+  webview window on demand: transparent (Windows/Linux; opaque on macOS, where
+  transparency needs the private API Ludex does not enable), always-on-top,
+  undecorated, focusable, skipped from the taskbar, visible on every
+  workspace, sized to cover the monitor the main window is on,
+  shown/unminimized and focused; the topmost flag is re-asserted on every open
+  because some window managers drop it after a hide. The focus is requested
+  again once the window is really on screen (GTK drops a focus request for a
+  window that is not mapped yet), for up to 1.5 s on a helper thread. On macOS
+  the window is also raised to the screen-saver level and declared a
+  fullscreen auxiliary that joins every Space, so it can sit above another
+  application's fullscreen window. `open_overlay` and `close_overlay` are async
+  commands: creating a webview window from a synchronous command deadlocks on
+  Windows. The window is excluded from the saved window state. When the main
+  window is focused the same panel is drawn in-app; both shells mount the
+  in-app host (the desktop shell and the Console), and it reports its own
+  close back so the desktop app never counts an overlay as open that nothing
+  shows. `close_overlay` hides the window and restores focus: the captured
+  foreground HWND on Windows; `xdotool` on X11 when installed (Wayland
+  delegates to the compositor); on macOS the application that was in front
+  (`NSRunningApplication.activate`, never Ludex itself); otherwise no other
+  window is focused while a game is running.
 - **Listener lifecycle (#190).** The listener thread is a supervisor: it always
   starts at boot, independently of later settings loads, and retries a failed
   `Gilrs::new()` with a capped backoff (1, 2, 4, 8, 16, then 30 s) instead of
@@ -5731,11 +5773,13 @@ type OverlaySettingsPatch = Partial<Pick<OverlayStatus,
 - **Electron/web overlay windows.** The `overlay` label is declared in
   `capabilities/default.json`; the web entry is `index.html?overlay=1`, which
   mounts a router-free provider tree instead of the main app shell.
-- **Manual validation (Windows).** CI cannot press a controller or launch an
-  exclusive-fullscreen game. Before a release, on a Windows PC: connect an Xbox
-  pad, launch a borderless game from Ludex, press LB+RB+Start (and the double
-  Guide gesture on Linux) and confirm the floating window appears above the
-  game and focus returns on close; repeat with the trigger set to `keyboard`
+- **Manual validation (Windows, Linux, macOS).** CI cannot press a controller
+  or launch an exclusive-fullscreen game, and the macOS and Windows code paths
+  are only compiled, never run, by the test suite. Before a release, on each
+  system: connect an Xbox pad, launch a borderless game from Ludex (also from
+  Console mode), press LB+RB+Start (and the double Guide gesture on Linux) and
+  confirm the floating window appears above the game, answers the d-pad and
+  B, and that focus returns on close; repeat with the trigger set to `keyboard`
   and with no pad connected to confirm the checklist explains each case; set the
   game to exclusive fullscreen and confirm the panel shows the actionable
   message instead of failing silently. Keep the log excerpt (trigger buttons,

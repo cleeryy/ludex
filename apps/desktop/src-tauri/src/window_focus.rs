@@ -26,11 +26,25 @@
 //!   used: it activates an application bundle, and for a bare executable it can
 //!   start a second instance.
 //!
+//! **Which processes are looked at.** The PID Ludex spawned is often not the
+//! process that draws: a launcher starts the real executable, and under Proton
+//! or UMU the game is several wrappers down. The lookup therefore starts with
+//! the spawned PID and then walks its descendants ([`launch_pids`]), newest
+//! first. Nothing outside that tree is ever brought forward.
+//!
+//! **Which window counts.** While a launch is being watched, only a window that
+//! is already visible counts for the first seconds ([`VISIBLE_ONLY_ATTEMPTS`]):
+//! games create hidden helper windows long before they draw, and showing one of
+//! those would report a game that is not on screen yet. Past that grace period
+//! a hidden or minimised window is shown, as before.
+//!
 //! A focus failure never fails a launch. The launcher logs the outcome and tells
 //! the shell through `game://focus`, which points at the Resume/Force close
 //! actions that already exist (#191).
 
 use std::time::{Duration, Instant};
+
+use crate::process_tree::{subtree_pids, ProcessInfo, ProcessSampler};
 
 /// A top-level window owned by a game's PID.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +66,39 @@ pub fn choose_window(candidates: &[WindowCandidate]) -> Option<&WindowCandidate>
         .find(|window| window.visible && !window.minimized)
         .or_else(|| candidates.iter().find(|window| window.visible))
         .or_else(|| candidates.first())
+}
+
+/// Drops what must not be shown yet: during the grace period of a launch, a
+/// window the game has not made visible itself.
+pub fn usable_candidates(
+    mut candidates: Vec<WindowCandidate>,
+    visible_only: bool,
+) -> Vec<WindowCandidate> {
+    if visible_only {
+        candidates.retain(|window| window.visible && !window.minimized);
+    }
+    candidates
+}
+
+/// Descendants looked at per lookup. A Proton tree is around twenty processes;
+/// the cap keeps a runaway tree from turning a lookup into a scan.
+pub const MAX_TREE_PIDS: usize = 24;
+
+/// The processes whose windows belong to a launch: the spawned PID first, then
+/// its descendants, newest (highest PID) first, since the game is started last.
+///
+/// A root that already exited has no subtree in the snapshot; the root is still
+/// returned so the caller's lookup simply finds nothing.
+pub fn launch_pids(snapshot: &[ProcessInfo], root: u32) -> Vec<u32> {
+    let mut pids = vec![root];
+    pids.extend(
+        subtree_pids(snapshot, root)
+            .into_iter()
+            .rev()
+            .filter(|pid| *pid != root)
+            .take(MAX_TREE_PIDS),
+    );
+    pids
 }
 
 /// How one focus request ended.
@@ -167,13 +214,59 @@ pub fn focus_supported() -> bool {
     cfg!(not(target_os = "macos"))
 }
 
+/// Attempts during which only an already visible window counts (5 s).
+pub const VISIBLE_ONLY_ATTEMPTS: u32 = 20;
+
+/// The descendants are re-read every this many attempts (1 s): reading the
+/// process table is not free, and a new wrapper does not appear every 250 ms.
+pub const TREE_REFRESH_ATTEMPTS: u32 = 4;
+
+/// What one attempt of a watched launch looks at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttemptPlan {
+    /// Re-read the process tree before looking.
+    pub refresh_tree: bool,
+    /// Look at the descendants too, not only the spawned PID.
+    pub include_descendants: bool,
+    /// Ignore windows the game has not shown itself.
+    pub visible_only: bool,
+}
+
+/// The plan for attempt `index` (0-based) of a watched launch.
+pub fn attempt_plan(index: u32) -> AttemptPlan {
+    let tree_turn = index.is_multiple_of(TREE_REFRESH_ATTEMPTS);
+    AttemptPlan {
+        refresh_tree: tree_turn,
+        include_descendants: tree_turn,
+        visible_only: index < VISIBLE_ONLY_ATTEMPTS,
+    }
+}
+
 /// Wait for the game's window and focus it. Blocking: call from a worker thread,
 /// never from the launch command or the UI thread.
 pub fn wait_and_focus(pid: u32) -> (FocusOutcome, Duration) {
     let started = Instant::now();
+    let mut sampler = ProcessSampler::new();
+    let mut pids = vec![pid];
+    let mut index = 0u32;
     let outcome = wait_for_window(
         focus_attempts(LAUNCH_FOCUS_BUDGET, LAUNCH_FOCUS_INTERVAL),
-        || lookup_and_focus(pid),
+        || {
+            let plan = attempt_plan(index);
+            index = index.saturating_add(1);
+            if plan.refresh_tree {
+                pids = launch_pids(&sampler.snapshot(), pid);
+            }
+            let scope = if plan.include_descendants {
+                &pids[..]
+            } else {
+                &pids[..1]
+            };
+            focus_with(
+                || usable_candidates(lookup_candidates(scope), plan.visible_only),
+                focus_window,
+            )
+        },
         || std::thread::sleep(LAUNCH_FOCUS_INTERVAL),
     );
     (outcome, started.elapsed())
@@ -203,7 +296,7 @@ pub fn grant_foreground(pid: u32) {
 }
 
 #[cfg(windows)]
-fn lookup_candidates(pid: u32) -> Vec<WindowCandidate> {
+fn lookup_candidates(pids: &[u32]) -> Vec<WindowCandidate> {
     use windows::core::BOOL;
     use windows::Win32::Foundation::{HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -211,9 +304,10 @@ fn lookup_candidates(pid: u32) -> Vec<WindowCandidate> {
         GWL_EXSTYLE, WS_EX_TOOLWINDOW,
     };
 
-    struct Search {
-        pid: u32,
-        windows: Vec<WindowCandidate>,
+    struct Search<'a> {
+        pids: &'a [u32],
+        /// One list per PID, so the spawned process keeps the first say.
+        windows: Vec<(usize, WindowCandidate)>,
     }
 
     unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
@@ -223,28 +317,37 @@ fn lookup_candidates(pid: u32) -> Vec<WindowCandidate> {
         let mut owner = 0u32;
         // SAFETY: `hwnd` comes from the system enumerator.
         unsafe { GetWindowThreadProcessId(hwnd, Some(&mut owner)) };
-        if owner == search.pid {
+        if let Some(rank) = search.pids.iter().position(|pid| *pid == owner) {
             // SAFETY: the window handle is live for the duration of the call.
             let tool =
                 unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } & WS_EX_TOOLWINDOW.0 as i32 != 0;
             if !tool {
-                search.windows.push(WindowCandidate {
-                    id: (hwnd.0 as isize).to_string(),
-                    visible: unsafe { IsWindowVisible(hwnd) }.as_bool(),
-                    minimized: unsafe { IsIconic(hwnd) }.as_bool(),
-                });
+                search.windows.push((
+                    rank,
+                    WindowCandidate {
+                        id: (hwnd.0 as isize).to_string(),
+                        visible: unsafe { IsWindowVisible(hwnd) }.as_bool(),
+                        minimized: unsafe { IsIconic(hwnd) }.as_bool(),
+                    },
+                ));
             }
         }
         BOOL(1)
     }
 
     let mut search = Search {
-        pid,
+        pids,
         windows: Vec::new(),
     };
     // SAFETY: the pointer stays valid until `EnumWindows` returns.
     let _ = unsafe { EnumWindows(Some(collect), LPARAM(&mut search as *mut Search as isize)) };
-    search.windows
+    // Stable: windows of one process stay in the system's z-order.
+    search.windows.sort_by_key(|(rank, _)| *rank);
+    search
+        .windows
+        .into_iter()
+        .map(|(_, window)| window)
+        .collect()
 }
 
 #[cfg(windows)]
@@ -327,26 +430,51 @@ fn attach_and_focus(hwnd: windows::Win32::Foundation::HWND) -> bool {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn lookup_candidates(pid: u32) -> Vec<WindowCandidate> {
-    let pid = pid.to_string();
-    let Some(all) = xdotool(&["search", "--pid", &pid]) else {
-        tracing::debug!("xdotool could not list the game windows");
-        return Vec::new();
-    };
-    let mapped: Vec<String> = xdotool(&["search", "--onlyvisible", "--pid", &pid])
-        .map(|output| output.lines().map(str::trim).map(str::to_string).collect())
-        .unwrap_or_default();
-    all.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .map(|id| WindowCandidate {
-            id: id.to_string(),
-            visible: mapped.iter().any(|mapped_id| mapped_id.as_str() == id),
-            // An unmapped X11 window is either iconified or hidden; `windowmap`
-            // restores both, so it is treated as minimised.
-            minimized: !mapped.iter().any(|mapped_id| mapped_id.as_str() == id),
-        })
-        .collect()
+fn lookup_candidates(pids: &[u32]) -> Vec<WindowCandidate> {
+    let mut candidates = Vec::new();
+    for (rank, pid) in pids.iter().enumerate() {
+        let pid = pid.to_string();
+        let mapped: Vec<String> = xdotool(&["search", "--onlyvisible", "--pid", &pid])
+            .map(|output| {
+                output
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Hidden windows are only worth a second call for the spawned process:
+        // a wrapper's or a Wine service's unmapped window is never the game.
+        let all = if rank == 0 {
+            match xdotool(&["search", "--pid", &pid]) {
+                Some(all) => all,
+                None => {
+                    tracing::debug!("xdotool could not list the game windows");
+                    String::new()
+                }
+            }
+        } else {
+            mapped.join("\n")
+        };
+        candidates.extend(
+            all.lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(|id| {
+                    let visible = mapped.iter().any(|mapped_id| mapped_id.as_str() == id);
+                    WindowCandidate {
+                        id: id.to_string(),
+                        visible,
+                        // An unmapped X11 window is either iconified or hidden;
+                        // `windowmap` restores both, so it is treated as
+                        // minimised.
+                        minimized: !visible,
+                    }
+                }),
+        );
+    }
+    candidates
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -370,7 +498,7 @@ fn xdotool(args: &[&str]) -> Option<String> {
 
 /// macOS: no window-by-PID lookup exists here (see the module docs).
 #[cfg(target_os = "macos")]
-fn lookup_candidates(_pid: u32) -> Vec<WindowCandidate> {
+fn lookup_candidates(_pids: &[u32]) -> Vec<WindowCandidate> {
     Vec::new()
 }
 
@@ -379,9 +507,18 @@ fn focus_window(_id: &str) -> bool {
     false
 }
 
-/// Look up the PID's window and focus it, in one step.
+/// Look up the window of a running game and focus it, in one step: the spawned
+/// process first, then its descendants (a launcher's child, a Proton tree).
 pub fn lookup_and_focus(pid: u32) -> FocusOutcome {
-    focus_with(|| lookup_candidates(pid), focus_window)
+    let outcome = focus_with(|| lookup_candidates(&[pid]), focus_window);
+    if outcome != FocusOutcome::NoWindow {
+        return outcome;
+    }
+    let pids = launch_pids(&ProcessSampler::new().snapshot(), pid);
+    if pids.len() < 2 {
+        return outcome;
+    }
+    focus_with(|| lookup_candidates(&pids[1..]), focus_window)
 }
 
 /* ---------------------------------- tests -------------------------------- */
@@ -594,6 +731,79 @@ mod tests {
             }
         );
         assert_eq!(attempts.get(), 1);
+    }
+
+    /* ------------------------------ launch tree ----------------------------- */
+
+    fn process(pid: u32, parent: Option<u32>) -> ProcessInfo {
+        ProcessInfo { pid, parent }
+    }
+
+    #[test]
+    fn the_spawned_process_is_looked_at_first_then_the_newest_descendants() {
+        // umu-run (100) -> proton (140) -> wineserver (150), game.exe (180);
+        // an unrelated process (90) and Ludex itself (10) are never included.
+        let snapshot = vec![
+            process(10, None),
+            process(90, Some(10)),
+            process(100, Some(10)),
+            process(140, Some(100)),
+            process(150, Some(140)),
+            process(180, Some(140)),
+        ];
+        assert_eq!(launch_pids(&snapshot, 100), vec![100, 180, 150, 140]);
+    }
+
+    #[test]
+    fn a_root_that_already_exited_is_still_the_only_candidate() {
+        let snapshot = vec![process(10, None), process(180, Some(100))];
+        assert_eq!(launch_pids(&snapshot, 100), vec![100]);
+    }
+
+    #[test]
+    fn a_runaway_tree_is_capped() {
+        let mut snapshot = vec![process(100, None)];
+        snapshot.extend((0..200).map(|index| process(1_000 + index, Some(100))));
+        let pids = launch_pids(&snapshot, 100);
+        assert_eq!(pids.len(), MAX_TREE_PIDS + 1);
+        assert_eq!(pids[0], 100);
+        assert_eq!(pids[1], 1_199, "the newest descendant comes first");
+    }
+
+    #[test]
+    fn a_hidden_helper_window_is_not_the_game_during_the_grace_period() {
+        let candidates = vec![window("helper", false, false), window("tray", true, true)];
+        // Early in a launch: nothing to show yet, so the wait goes on.
+        assert!(usable_candidates(candidates.clone(), true).is_empty());
+        let outcome = focus_with(|| usable_candidates(candidates.clone(), true), |_| true);
+        assert_eq!(outcome, FocusOutcome::NoWindow);
+        // Past it (and for Resume): the old behaviour, a hidden window is shown.
+        assert_eq!(usable_candidates(candidates.clone(), false).len(), 2);
+        let outcome = focus_with(|| usable_candidates(candidates, false), |_| true);
+        assert_eq!(outcome, focused("tray"));
+    }
+
+    #[test]
+    fn a_visible_window_counts_at_once() {
+        let candidates = vec![window("helper", false, false), window("game", true, false)];
+        let outcome = focus_with(|| usable_candidates(candidates, true), |_| true);
+        assert_eq!(outcome, focused("game"));
+    }
+
+    #[test]
+    fn the_attempt_plan_covers_the_tree_and_then_accepts_hidden_windows() {
+        let first = attempt_plan(0);
+        assert!(first.refresh_tree && first.include_descendants && first.visible_only);
+        // Between tree turns only the spawned process is polled.
+        let second = attempt_plan(1);
+        assert!(!second.refresh_tree && !second.include_descendants);
+        assert!(attempt_plan(TREE_REFRESH_ATTEMPTS).include_descendants);
+        assert!(attempt_plan(VISIBLE_ONLY_ATTEMPTS - 1).visible_only);
+        assert!(!attempt_plan(VISIBLE_ONLY_ATTEMPTS).visible_only);
+        // The grace period is a small part of the budget.
+        assert!(
+            VISIBLE_ONLY_ATTEMPTS < focus_attempts(LAUNCH_FOCUS_BUDGET, LAUNCH_FOCUS_INTERVAL) / 2
+        );
     }
 
     /* ---------------------------- platform limits --------------------------- */

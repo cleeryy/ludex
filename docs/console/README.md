@@ -98,7 +98,7 @@ browser history never fights the pad.
 | B | Esc, Backspace | Back / close |
 | X, Y | X, Y | Contextual shortcut; Y is Search unless a screen claims it |
 | LB / RB | Q / E | Previous / next tab on tab screens; a pushed screen may use them |
-| LT / RT | PageUp / PageDown | Page jump |
+| LT / RT | PageUp / PageDown | Page jump where the screen has one (Library grid, download queue); anywhere else they act as LB / RB, so a trigger is never dead |
 | Start / Guide | Tab, F1 | Power menu |
 
 The legend at the bottom is not written by hand: each scope publishes its

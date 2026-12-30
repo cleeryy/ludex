@@ -1,5 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { padFingerprint, type PadIdentity } from "@/lib/controller-identity";
+import type { PadLike } from "@/lib/gamepad-core";
+import { connectedPads } from "@/lib/native-pad";
 import {
   EMPTY_CONTROLLER_DEVICES,
   controllerDevices,
@@ -55,7 +57,7 @@ export function axisSamplesFor(fingerprint: string): number[][] {
   return samples.get(fingerprint) ?? [];
 }
 
-function batteryOf(pad: Gamepad): { battery: number | null; charging: boolean } {
+function batteryOf(pad: PadLike): { battery: number | null; charging: boolean } {
   // Not part of the Gamepad API yet; a few WebViews and Tauri builds expose it.
   const raw = (pad as unknown as { battery?: { level?: unknown; charging?: unknown } }).battery;
   if (!raw || typeof raw !== "object") return { battery: null, charging: false };
@@ -68,16 +70,9 @@ function batteryOf(pad: Gamepad): { battery: number | null; charging: boolean } 
 
 /** Snapshot of the pads the browser currently exposes, ordered by index. */
 export function readConnectedPads(): ConnectedPad[] {
-  if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return [];
-  let raw: Array<Gamepad | null>;
-  try {
-    raw = Array.from(navigator.getGamepads() ?? []);
-  } catch {
-    // Some WebViews throw in an insecure context; that is "no pad".
-    return [];
-  }
-  return raw
-    .filter((pad): pad is Gamepad => Boolean(pad && pad.connected))
+  // The desktop app's reading is laid over the browser's, so a pad the web
+  // view reports only in part (or not at all) is listed as what it really is.
+  return connectedPads()
     .sort((left, right) => left.index - right.index)
     .map((pad) => {
       const identity = padFingerprint(pad.id, undefined, { mapping: pad.mapping });

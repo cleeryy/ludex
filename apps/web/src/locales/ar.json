@@ -262,5 +262,6 @@
   "{count} games": "{count} ألعاب",
   "{count} installed": "{count} مثبتة",
   "{count} minutes": "{count} دقائق",
-  "{count}+ players": "{count}+ لاعبين"
+  "{count}+ players": "{count}+ لاعبين",
+  "Waiting for the game to appear": "في انتظار ظهور اللعبة"
 }

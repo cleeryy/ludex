@@ -30,7 +30,7 @@ import {
   type MoveHandler,
 } from "../core/focus";
 import { nextScopeOrder, publishHints, type Hint } from "../core/legend";
-import { inputForAction, inputForKey, type ConsoleInput, type PadKey } from "../core/pad";
+import { inputForAction, inputForKey, keyOnSurface, type ConsoleInput, type PadKey } from "../core/pad";
 import type { Direction } from "../core/spatial";
 
 /* --------------------------------------------------------------------------
@@ -135,14 +135,15 @@ export function FocusScope({
       else consoleApi?.nav.back();
       return;
     }
-    const own = shortcuts?.[input.key];
+    const key = keyOnSurface(input.key, shortcuts) as Exclude<PadKey, "a" | "b">;
+    const own = shortcuts?.[key];
     if (own) {
       if (repeated && !own.repeat) return;
       own.run();
       return;
     }
     if (!inheritShortcuts || repeated) return;
-    consoleApi?.globalShortcut(input.key)?.();
+    consoleApi?.globalShortcut(key)?.();
   };
 
   const handleRef = useRef(handle);

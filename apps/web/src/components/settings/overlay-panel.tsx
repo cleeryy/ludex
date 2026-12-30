@@ -565,7 +565,7 @@ function overlayCheckLabel(check: OverlayCheck): string {
     case "trigger-unavailable":
       return t("The controller listener is not running.");
     case "listener-unsupported":
-      return t("Controller triggers need Windows or Linux. Use the keyboard shortcut.");
+      return t("Controller triggers are not available on this platform. Use the keyboard shortcut.");
     case "controller-connected":
       return t("A controller is connected.");
     case "no-controller":

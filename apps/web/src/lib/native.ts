@@ -869,6 +869,28 @@ export const native = {
     }
   },
 
+  /**
+   * The controllers as the desktop app reads them, in the standard layout.
+   * A web view can miss the d-pad and the triggers of a pad it has no mapping
+   * for, and a window without focus may see no pad at all; `lib/native-pad.ts`
+   * lays these frames over what the browser reports.
+   */
+  onNativePadState(
+    handler: (frame: {
+      target: string;
+      pads: { index: number; id: string; buttons: number[]; axes: number[] }[];
+    }) => void,
+  ): Promise<() => void> {
+    return listen("pad://state", handler);
+  },
+
+  /** Follow the system focus of this window (true when it has it). */
+  async onWindowFocusChanged(handler: (focused: boolean) => void): Promise<() => void> {
+    if (!isNative()) return () => {};
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    return getCurrentWindow().onFocusChanged((event) => handler(event.payload));
+  },
+
   /** Follow `window://state`: console promotion and settings changes (#269). */
   onWindowState(handler: (policy: WindowPolicy) => void): Promise<() => void> {
     return listen<WindowPolicy>("window://state", handler);

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useDocumentTitle } from "@/lib/document-title";
-import { errorMessage } from "@/lib/http";
-import { useLaunchGame } from "@/lib/hooks";
 import { t } from "@/lib/i18n";
 import { useInput } from "@/lib/input/input-provider";
 import { uiSound } from "@/lib/ui-sound";
@@ -16,9 +14,10 @@ import { useConsoleAudio } from "@/lib/console/use-console-audio";
 import { useBigPicturePrefs } from "@/lib/console/use-controller-prefs";
 import { useConsoleRoom } from "@/lib/console/use-console-room";
 import { useConsoleSession } from "@/lib/console/use-console-session";
+import { OverlayHost } from "@/components/overlay/overlay-host";
 import { useToast } from "@/state/toasts";
 import { soundEnabled, soundReduced } from "@/theme/console-room";
-import { ConsoleProvider, ScreenActiveProvider, type ConsoleApi, type ConsoleNav, type LaunchTarget } from "../core/context";
+import { ConsoleProvider, ScreenActiveProvider, type ConsoleApi, type ConsoleNav } from "../core/context";
 import { dialogs } from "../core/dialogs";
 import { reveal } from "../core/focus";
 import {
@@ -38,16 +37,11 @@ import { DialogHost } from "../ui/dialogs";
 import { Legend } from "../ui/glyph";
 import { ConsoleToasts } from "../ui/toasts";
 import { Backdrop, backdropStore } from "./backdrop";
-import {
-  LAUNCH_CEILING_MS,
-  LAUNCH_FAIL_HOLD_MS,
-  LAUNCH_MIN_HOLD_MS,
-  LaunchPlate,
-  type LaunchState,
-} from "./launch-plate";
+import { LaunchPlate } from "./launch-plate";
 import { PowerMenu } from "./power-menu";
 import { getHomePrefs } from "../data/settings-home";
 import { useConsoleNativeEvents, useInstallCues, useLibraryRefreshOnReturn } from "./use-console-events";
+import { useConsoleLaunch } from "./use-console-launch";
 import { useConsoleTheme, useGlyphFamilySync } from "./use-console-theme";
 import { VolumeOsd } from "./volume-osd";
 
@@ -187,48 +181,8 @@ export function ConsoleShell({ renderScreen }: ConsoleShellProps) {
 
   /* -------------------------------- launch ------------------------------- */
 
-  const launchMutation = useLaunchGame({ silent: true });
-  const [launchState, setLaunchState] = useState<LaunchState | null>(null);
   const { setRunningGame } = session;
-  const launchGame = launchMutation.mutateAsync;
-
-  const launch = useCallback(
-    (game: LaunchTarget, executable?: string | null) => {
-      const openedAt = performance.now();
-      setLaunchState({ game, status: "launching", detail: null });
-      uiSound.play("launch");
-      const closeFor = (id: number) => setLaunchState((current) => (current && current.game.id === id ? null : current));
-      void launchGame({ id: game.id, title: game.title, executable: executable ?? null })
-        .then((result) => {
-          setRunningGame({ sessionId: result.sessionId, gameId: game.id, title: game.title });
-          const wait = LAUNCH_MIN_HOLD_MS - (performance.now() - openedAt);
-          window.setTimeout(() => closeFor(game.id), Math.max(0, wait));
-        })
-        .catch((cause: unknown) => {
-          uiSound.play("error");
-          setLaunchState((current) =>
-            current && current.game.id === game.id ? { ...current, status: "failed", detail: errorMessage(cause) } : current,
-          );
-          window.setTimeout(() => {
-            setLaunchState((current) =>
-              current && current.game.id === game.id && current.status === "failed" ? null : current,
-            );
-          }, LAUNCH_FAIL_HOLD_MS);
-        });
-    },
-    [launchGame, setRunningGame],
-  );
-
-  useEffect(() => {
-    if (!launchState || launchState.status !== "launching") return;
-    const id = launchState.game.id;
-    const timer = window.setTimeout(() => {
-      setLaunchState((current) =>
-        current && current.game.id === id && current.status === "launching" ? { ...current, status: "slow" } : current,
-      );
-    }, LAUNCH_CEILING_MS);
-    return () => window.clearTimeout(timer);
-  }, [launchState]);
+  const { state: launchState, launch, dismiss: dismissLaunch } = useConsoleLaunch(setRunningGame);
 
   /* ------------------------------- the API ------------------------------- */
 
@@ -335,12 +289,18 @@ export function ConsoleShell({ renderScreen }: ConsoleShellProps) {
           })}
         </div>
         {powerOpen && <PowerMenu onClose={() => setPowerOpen(false)} />}
-        {launchState && <LaunchPlate state={launchState} onDismiss={() => setLaunchState(null)} />}
+        {launchState && <LaunchPlate state={launchState} onDismiss={dismissLaunch} />}
         <DialogHost />
         <ConsoleToasts />
         <VolumeOsd osd={audio.osd} />
         <Legend />
       </div>
+      {/* The in-game overlay, when its gesture is made while the Console
+          itself has the focus. Over a game it is a window of its own; here it
+          is drawn in place, and without it the desktop app would count an
+          overlay as open that nothing drew. Outside the Console root so the
+          Console's own scale and `inert` do not apply to it. */}
+      <OverlayHost preview={false} />
     </ConsoleProvider>
   );
 }

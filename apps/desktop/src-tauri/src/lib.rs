@@ -194,12 +194,25 @@ pub fn run() {
                     tauri_plugin_window_state::StateFlags::all()
                         - tauri_plugin_window_state::StateFlags::VISIBLE,
                 )
+                // The floating overlay is placed over the game's monitor on
+                // every open; a remembered size or position would fight that.
+                .with_denylist(&[overlay::OVERLAY_LABEL])
                 .build(),
         )
         // Registered even without a signing key: the plugin refuses to install
         // and `crate::update::app::check_now` reports the missing key explicitly.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
+            // The controller feed goes to the main window only while it has
+            // the system focus, so playing a game never navigates Ludex.
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+            if let WindowEvent::Focused(focused) = event {
+                overlay::pad_feed::note_window_focus(
+                    window.app_handle(),
+                    window.label(),
+                    *focused,
+                );
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 // Close-to-tray (#15) hides the main window instead of quitting;

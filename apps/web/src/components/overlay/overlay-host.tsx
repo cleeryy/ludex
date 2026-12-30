@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { isNative, native } from "@/lib/native";
 import { isOverlayShortcut } from "@/lib/overlay";
@@ -13,8 +13,12 @@ import { OverlayScreen } from "@/components/overlay/overlay-screen";
  * unavailable. The backend decides the presentation: it emits `overlay://open`
  * only when the main window is focused, and otherwise uses the floating
  * window.
+ *
+ * Both shells mount it: the desktop one (`AppShell`) and the Console. A shell
+ * without it would leave the desktop app believing an overlay is open that
+ * nothing ever drew.
  */
-export function OverlayHost() {
+export function OverlayHost({ preview = true }: { preview?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -58,6 +62,9 @@ export function OverlayHost() {
       // While the panel is open its own focus trap owns Tab; the global
       // shortcut only opens and closes it from the app underneath.
       if (event.target instanceof HTMLElement && event.target.closest("[data-overlay-mode]")) return;
+      // The Console has no use for a layout preview in a browser, and its
+      // keyboard users need Shift+Tab to walk the focus backwards.
+      if (!open && !isNative() && !preview) return;
       event.preventDefault();
       if (open) {
         close();
@@ -84,13 +91,17 @@ export function OverlayHost() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [close, open]);
+  }, [close, open, preview]);
 
   // A route change while the overlay is open means the game launched from the
-  // Library tab; the overlay closes before the new screen takes focus.
+  // Library tab; the overlay closes before the new screen takes focus. The
+  // desktop app is told too: it counts the overlay as open until then, and the
+  // next press of the gesture would close an overlay nobody sees.
+  const openRef = useRef(open);
+  openRef.current = open;
   useEffect(() => {
-    setOpen(false);
-  }, [location.pathname]);
+    if (openRef.current) close();
+  }, [close, location.pathname]);
 
   if (!open) return null;
   return <OverlayScreen mode="in-app" onClose={() => setOpen(false)} />;

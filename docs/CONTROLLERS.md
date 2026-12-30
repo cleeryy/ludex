@@ -231,6 +231,37 @@ controller warning: The virtual gamepad is enabled for this game but unavailable
 - A launcher URI (`steam://…`) has no local executable to wrap; the switch only
   applies to games Ludex starts itself.
 
+## Ludex's own interface: the pad is read twice
+
+Everything above is about what the *game* sees. Ludex's own screens (the
+library, Console mode, the in-game overlay) are web views, and a web view does
+not always hand a pad over whole:
+
+- WebKitGTK (Linux) forwards only the buttons and axes it can name. On a pad
+  the system has no mapping for, the sticks and the face buttons arrive while
+  the d-pad (a hat) and the analog triggers never do.
+- A web view reports a pad only to a window it considers active. The floating
+  overlay is drawn over a game that may never give the focus away.
+
+So the desktop app also reads the pads itself, on the thread that already
+listens for the overlay gesture (`gilrs`: evdev on Linux, XInput on Windows,
+IOKit on macOS), and publishes them in the W3C standard layout as `pad://state`
+(`src/overlay/pad_feed.rs`). Each frame names the one window that may act on
+it: the overlay window while it is open, the main window while it has the
+system focus, nobody while a game is being played. The web lays that reading
+over its own (`apps/web/src/lib/native-pad.ts`):
+
+- both are levels, never events, so a button both sides see is one press;
+- a hat or a trigger that the driver reports as an axis becomes the d-pad
+  buttons 12-15 and the trigger buttons 6/7;
+- a pad the web view does not report at all is listed and usable;
+- while another window is addressed, or the main window is out of focus, the
+  pad loop stands down, and whatever is still held when the pad comes back is
+  ignored until it is released.
+
+Nothing is injected and nothing is grabbed: the game reads the pad exactly as
+before.
+
 ## Limits
 
 - The diagnostics read `/proc` and `/dev`; udev properties such as

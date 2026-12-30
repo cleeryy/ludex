@@ -36,6 +36,21 @@ export function inputForAction(action: GamepadAction, source: ActionSource | nul
   }
 }
 
+/**
+ * The key a press stands for on a given surface.
+ *
+ * The triggers page a list where there is one (the Library grid, a queue). A
+ * surface that says nothing about them would leave both triggers dead, which
+ * reads as a broken pad: there they act as the bumpers next to them. A surface
+ * that names either trigger, even to switch it off for the focused row, keeps
+ * them for itself.
+ */
+export function keyOnSurface(key: PadKey, shortcuts: Partial<Record<PadKey, unknown>> | null | undefined): PadKey {
+  if (key !== "lt" && key !== "rt") return key;
+  if (shortcuts && ("lt" in shortcuts || "rt" in shortcuts)) return key;
+  return key === "lt" ? "lb" : "rb";
+}
+
 const KEYBOARD: Record<string, ConsoleInput> = {
   ArrowLeft: { kind: "move", direction: "left" },
   ArrowRight: { kind: "move", direction: "right" },

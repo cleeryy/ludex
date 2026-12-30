@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { inputForAction, inputForKey, padKeyLabel, padKeyShape } from "./pad";
+import { inputForAction, inputForKey, keyOnSurface, padKeyLabel, padKeyShape } from "./pad";
 
 const button = (index: number) => ({ kind: "button" as const, index });
 
@@ -20,6 +20,20 @@ describe("pad vocabulary", () => {
     expect(inputForAction("prevTab", button(6))).toEqual({ kind: "key", key: "lt" });
     expect(inputForAction("nextTab", button(5))).toEqual({ kind: "key", key: "rb" });
     expect(inputForAction("nextTab", button(7))).toEqual({ kind: "key", key: "rt" });
+  });
+
+  it("never leaves the triggers dead: they page a list, or act as the bumpers", () => {
+    // A surface that says nothing about the triggers (Home, a game page).
+    expect(keyOnSurface("lt", undefined)).toBe("lb");
+    expect(keyOnSurface("rt", {})).toBe("rb");
+    expect(keyOnSurface("rt", { x: { run: () => undefined } })).toBe("rb");
+    // A surface that pages with them keeps them.
+    expect(keyOnSurface("rt", { lt: { run: () => undefined }, rt: { run: () => undefined } })).toBe("rt");
+    // So does one that switched them off for the focused row: a queue whose
+    // first job cannot move up must not change tab on LT.
+    expect(keyOnSurface("lt", { lt: null, rt: { run: () => undefined } })).toBe("lt");
+    // Every other key is itself.
+    for (const key of ["a", "b", "x", "y", "lb", "rb", "start"] as const) expect(keyOnSurface(key, undefined)).toBe(key);
   });
 
   it("mirrors the pad on the keyboard", () => {

@@ -19,6 +19,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -29,8 +30,10 @@ use crate::state::AppState;
 
 pub mod detector;
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 mod global_listener;
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
+pub mod pad_feed;
 
 /// Window label of the floating overlay. Also listed in `capabilities/default.json`.
 pub const OVERLAY_LABEL: &str = "overlay";
@@ -85,17 +88,18 @@ impl OverlayPlatform {
 
     /// A second always-on-top window can be drawn above the game (#144 phase 2).
     pub const fn supports_floating_window(self) -> bool {
-        matches!(self, Self::Windows | Self::Linux)
+        matches!(self, Self::Windows | Self::Linux | Self::MacOs)
     }
 
     /// `gilrs` can read controllers while another window (the game) owns the
-    /// keyboard/mouse focus.
+    /// keyboard/mouse focus: XInput on Windows, evdev on Linux, IOKit on macOS.
     pub const fn supports_global_listener(self) -> bool {
-        matches!(self, Self::Windows | Self::Linux)
+        matches!(self, Self::Windows | Self::Linux | Self::MacOs)
     }
 
-    /// The Guide/Home/PS button reaches the process. Windows XInput/WGI never
-    /// reports it, which is why the LB+RB+Start chord is the fallback there.
+    /// The Guide/Home/PS button reaches the process. Windows XInput never
+    /// reports it and macOS keeps it for its own Game overlay, which is why the
+    /// LB+RB+Start chord is the gesture that always works there.
     pub const fn supports_guide_button(self) -> bool {
         matches!(self, Self::Linux)
     }
@@ -354,8 +358,9 @@ pub struct OverlaySettingsPatch {
 type FocusToken = isize;
 #[cfg(all(unix, not(target_os = "macos")))]
 type FocusToken = u64;
+/// macOS: the process id of the application that was in front.
 #[cfg(target_os = "macos")]
-type FocusToken = ();
+type FocusToken = i32;
 
 /// Runtime state shared between the commands, the web UI and the listener thread.
 pub struct OverlayRuntime {
@@ -530,7 +535,7 @@ pub fn ensure_listener(app: &AppHandle) {
                 running: false,
                 platform: platform.as_str().to_string(),
                 reason: Some(
-                    "The global controller listener is only available on Windows and Linux. Use Shift+Tab while Ludex is focused."
+                    "The global controller listener is not available on this platform. Use Shift+Tab while Ludex is focused."
                         .to_string(),
                 ),
                 controllers: Vec::new(),
@@ -545,7 +550,7 @@ pub fn ensure_listener(app: &AppHandle) {
     if state.overlay.listener_running() {
         return;
     }
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     global_listener::start(app.clone());
 }
 
@@ -843,8 +848,10 @@ pub const fn platform_note() -> &'static str {
         "Borderless or windowed fullscreen is required: an exclusive-fullscreen game usually hides the overlay. Windows does not expose the Guide button through XInput/WGI, so the LB+RB+Start chord is the fallback. No injection or process hook is used."
     } else if cfg!(target_os = "linux") {
         "Borderless or windowed fullscreen is required: an exclusive-fullscreen game usually hides the overlay. Restoring focus to an X11 game needs xdotool; on Wayland the compositor decides whether the window stays on top and where focus returns. No injection or process hook is used."
+    } else if cfg!(target_os = "macos") {
+        "Windowed or borderless games are covered; a game in its own fullscreen Space may keep the overlay behind it. macOS keeps the Home button for itself, so LB+RB+Start is the controller gesture. The overlay panel is opaque on macOS. No injection or process hook is used."
     } else {
-        "The floating overlay over a game and the global controller listener are available on Windows and Linux. Shift+Tab works while Ludex is focused."
+        "The floating overlay over a game and the global controller listener are available on Windows, Linux and macOS. Shift+Tab works while Ludex is focused."
     }
 }
 
@@ -1287,10 +1294,18 @@ fn show_overlay_window(app: &AppHandle) -> WindowOutcome {
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
-            .resizable(false)
+            // GTK ignores a resize on a window that is not resizable, so the
+            // overlay could never follow a change of monitor or resolution
+            // there. Without decorations there is no border to drag anyway.
+            .resizable(cfg!(target_os = "linux"))
             .visible(false)
             .shadow(false)
-            .focused(false)
+            // The overlay is opened to be used: it must be able to take the
+            // keyboard. Created "unfocused", a GTK window refuses the focus
+            // until its first frame is drawn, which is exactly when it is asked.
+            .focused(true)
+            // A game on another workspace or Space is still covered.
+            .visible_on_all_workspaces(true)
             .inner_size(1280.0, 800.0);
             // Transparent windows need macOS private API, which Ludex does not
             // enable; the overlay is still usable there with an opaque panel.
@@ -1323,6 +1338,8 @@ fn show_overlay_window(app: &AppHandle) -> WindowOutcome {
     // again, so re-assert it on every open instead of only at creation.
     let _ = window.set_always_on_top(true);
     let _ = window.set_skip_taskbar(true);
+    #[cfg(target_os = "macos")]
+    raise_above_fullscreen_apps(&window);
     if let Err(error) = window.set_focus() {
         tracing::warn!(error = %error, "could not focus the overlay window; retrying once");
         if let Err(error) = window.set_focus() {
@@ -1330,9 +1347,98 @@ fn show_overlay_window(app: &AppHandle) -> WindowOutcome {
             return outcome;
         }
     }
+    focus_once_visible(&window);
 
-    outcome.visible = window.is_visible().unwrap_or(false);
+    // `show()` is a request: on GTK the window is mapped a moment later. The
+    // request was accepted, so the window counts as shown.
+    outcome.visible = true;
     outcome
+}
+
+/// How long the overlay window is given to appear before the focus request is
+/// abandoned, and how often it is checked.
+const FOCUS_RETRY_BUDGET: Duration = Duration::from_millis(1_500);
+const FOCUS_RETRY_INTERVAL: Duration = Duration::from_millis(40);
+
+/// Ask for the focus again once the window is really on screen.
+///
+/// A focus request made right after `show()` is lost on GTK: the window is not
+/// mapped yet, and the toolkit drops a focus request for a window that is not
+/// visible. The first request above covers Windows and macOS; this one covers
+/// the window that appears a few frames later. Done on its own thread, so the
+/// caller (the controller listener, a command) never waits for the compositor.
+///
+/// The focus is only for the keyboard and the mouse. The controller does not
+/// depend on it: the listener feeds the overlay window directly
+/// (`overlay/pad_feed.rs`), because a compositor may refuse to take the focus
+/// away from a game.
+fn focus_once_visible(window: &tauri::WebviewWindow) {
+    let window = window.clone();
+    let spawned = std::thread::Builder::new()
+        .name("ludex-overlay-focus".to_string())
+        .spawn(move || {
+            let attempts = focus_retry_attempts(FOCUS_RETRY_BUDGET, FOCUS_RETRY_INTERVAL);
+            for _ in 0..attempts {
+                std::thread::sleep(FOCUS_RETRY_INTERVAL);
+                match (window.is_visible(), window.is_focused()) {
+                    (Ok(true), Ok(true)) => return,
+                    (Ok(true), _) => {
+                        let _ = window.set_focus();
+                    }
+                    // Hidden again (closed at once) or gone: nothing to focus.
+                    (Err(_), _) => return,
+                    _ => {}
+                }
+            }
+        });
+    if let Err(error) = spawned {
+        tracing::debug!(error = %error, "could not start the overlay focus retry");
+    }
+}
+
+/// How many focus checks fit in the budget, always at least one.
+fn focus_retry_attempts(budget: Duration, interval: Duration) -> u32 {
+    if interval.is_zero() {
+        return 1;
+    }
+    u32::try_from(budget.as_millis() / interval.as_millis())
+        .unwrap_or(u32::MAX)
+        .max(1)
+}
+
+/// macOS: let the overlay window sit above another application's fullscreen
+/// window and follow the player to every Space.
+///
+/// `always_on_top` is the floating level, which a fullscreen game is above, and
+/// a window that does not declare itself a fullscreen auxiliary is never drawn
+/// in another application's fullscreen Space. AppKit must be called on the
+/// main thread.
+#[cfg(target_os = "macos")]
+fn raise_above_fullscreen_apps(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSScreenSaverWindowLevel, NSWindow, NSWindowCollectionBehavior};
+
+    let handle = window.clone();
+    let scheduled = window.run_on_main_thread(move || {
+        let Ok(pointer) = handle.ns_window() else {
+            return;
+        };
+        if pointer.is_null() {
+            return;
+        }
+        // SAFETY: Tauri hands out the live `NSWindow` of this window, and this
+        // closure runs on the main thread, where AppKit may be used.
+        let ns_window: &NSWindow = unsafe { &*(pointer as *const NSWindow) };
+        ns_window.setCollectionBehavior(
+            NSWindowCollectionBehavior::CanJoinAllSpaces
+                | NSWindowCollectionBehavior::FullScreenAuxiliary
+                | NSWindowCollectionBehavior::Stationary
+                | NSWindowCollectionBehavior::IgnoresCycle,
+        );
+        ns_window.setLevel(NSScreenSaverWindowLevel);
+    });
+    if let Err(error) = scheduled {
+        tracing::debug!(error = %error, "could not raise the overlay window above fullscreen apps");
+    }
 }
 
 /// Center of the foreground window, in physical pixels (#228).
@@ -1546,9 +1652,23 @@ fn capture_foreground(_app: &AppHandle) -> Option<FocusToken> {
     String::from_utf8_lossy(&output.stdout).trim().parse().ok()
 }
 
+/// macOS has no window handle to keep, but it does say which application is in
+/// front. Ludex itself is never captured: handing the focus "back" to Ludex
+/// would bring the main window over the game.
 #[cfg(target_os = "macos")]
 fn capture_foreground(_app: &AppHandle) -> Option<FocusToken> {
-    None
+    use objc2_app_kit::NSWorkspace;
+
+    let front = NSWorkspace::sharedWorkspace().frontmostApplication()?;
+    let pid = front.processIdentifier();
+    let own = i32::try_from(std::process::id()).ok()?;
+    macos_focus_token(pid, own)
+}
+
+/// The application to hand the focus back to, when there is one.
+#[cfg(any(target_os = "macos", test))]
+fn macos_focus_token(front_pid: i32, own_pid: i32) -> Option<i32> {
+    (front_pid > 0 && front_pid != own_pid).then_some(front_pid)
 }
 
 #[cfg(windows)]
@@ -1591,8 +1711,22 @@ fn restore_foreground(app: &AppHandle, state: &AppState) {
 
 #[cfg(target_os = "macos")]
 fn restore_foreground(app: &AppHandle, state: &AppState) {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+
     let captured = state.overlay.take_focus_token();
     let plan = focus_return_plan(captured.is_some(), running_game(state).is_some());
+    if let Some(pid) = captured {
+        // Best effort: an application that exited in between is simply not
+        // found, and macOS may decline the activation.
+        let restored = NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
+            .map(|application| {
+                application.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
+            })
+            .unwrap_or(false);
+        if !restored {
+            tracing::debug!(pid, "macOS did not hand the focus back to the game");
+        }
+    }
     if plan == FocusReturn::MainWindow {
         crate::tray::show_window(app);
     }
@@ -1721,13 +1855,17 @@ pub fn set_overlay_settings(
     update_settings(&app, settings)
 }
 
-#[tauri::command]
+/// Async on purpose: a synchronous command runs on the main thread, and
+/// creating a webview window from there deadlocks on Windows (the window is
+/// built by the very event loop the command is blocking). The Settings
+/// "Preview" button froze the app that way.
+#[tauri::command(async)]
 pub fn open_overlay(app: AppHandle, force_window: Option<bool>) -> Result<OverlayStatus, String> {
     let force = force_window.unwrap_or(false);
     open_with(&app, if force { "test" } else { "manual" }, force)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn close_overlay(app: AppHandle) -> Result<OverlayStatus, String> {
     close(&app, "manual")
 }
@@ -1946,31 +2084,82 @@ mod tests {
             no_listener.note_code.as_deref(),
             Some("listener-unavailable")
         );
-        let mac = trigger_support(OverlayTrigger::Chord, OverlayPlatform::MacOs, false, 1);
-        assert!(!mac.deliverable);
-        assert_eq!(mac.note_code.as_deref(), Some("listener-unsupported"));
+        // macOS reads pads through IOKit: the chord fires, and the Home button,
+        // which macOS keeps for itself, falls back to the chord like on Windows.
+        let mac = trigger_support(OverlayTrigger::Chord, OverlayPlatform::MacOs, true, 1);
+        assert!(mac.deliverable);
+        assert_eq!(mac.effective, "chord");
+        assert!(mac.note_code.is_none());
+        let mac_home = trigger_support(OverlayTrigger::DoubleHome, OverlayPlatform::MacOs, true, 1);
+        assert!(mac_home.deliverable);
+        assert_eq!(mac_home.effective, "chord");
+        assert_eq!(
+            mac_home.note_code.as_deref(),
+            Some("guide-unsupported-windows")
+        );
+        // A platform with no listener at all says so.
+        let other = trigger_support(OverlayTrigger::Chord, OverlayPlatform::Other, false, 1);
+        assert!(!other.deliverable);
+        assert_eq!(other.note_code.as_deref(), Some("listener-unsupported"));
     }
 
     #[test]
     fn the_capability_matrix_matches_the_platform() {
         assert!(OverlayPlatform::Windows.supports_floating_window());
         assert!(OverlayPlatform::Linux.supports_floating_window());
-        assert!(!OverlayPlatform::MacOs.supports_floating_window());
+        assert!(OverlayPlatform::MacOs.supports_floating_window());
+        assert!(!OverlayPlatform::Other.supports_floating_window());
 
         assert!(OverlayPlatform::Windows.supports_global_listener());
         assert!(OverlayPlatform::Linux.supports_global_listener());
-        assert!(!OverlayPlatform::MacOs.supports_global_listener());
+        assert!(OverlayPlatform::MacOs.supports_global_listener());
+        assert!(!OverlayPlatform::Other.supports_global_listener());
 
-        // XInput/WGI does not expose Guide; evdev does.
+        // XInput does not expose Guide and macOS keeps it; evdev delivers it.
         assert!(!OverlayPlatform::Windows.supports_guide_button());
         assert!(OverlayPlatform::Linux.supports_guide_button());
+        assert!(!OverlayPlatform::MacOs.supports_guide_button());
 
         let current = capabilities();
         assert_eq!(current.platform, OverlayPlatform::current().as_str());
         assert_eq!(
             current.global_listener,
-            cfg!(any(target_os = "windows", target_os = "linux"))
+            cfg!(any(
+                target_os = "windows",
+                target_os = "linux",
+                target_os = "macos"
+            ))
         );
+        assert_eq!(current.floating_window, current.global_listener);
+    }
+
+    #[test]
+    fn macos_hands_the_focus_back_to_the_game_never_to_ludex() {
+        // The game was in front: it gets the focus back when the overlay closes.
+        assert_eq!(macos_focus_token(4_210, 900), Some(4_210));
+        // Ludex itself was in front: nothing to restore (the in-app overlay).
+        assert_eq!(macos_focus_token(900, 900), None);
+        // No frontmost application reported.
+        assert_eq!(macos_focus_token(-1, 900), None);
+        assert_eq!(macos_focus_token(0, 900), None);
+    }
+
+    #[test]
+    fn the_focus_retry_is_bounded() {
+        assert_eq!(
+            focus_retry_attempts(Duration::from_millis(1_500), Duration::from_millis(40)),
+            37
+        );
+        assert_eq!(
+            focus_retry_attempts(Duration::ZERO, Duration::from_millis(40)),
+            1
+        );
+        assert_eq!(
+            focus_retry_attempts(Duration::from_secs(1), Duration::ZERO),
+            1
+        );
+        // The window is given at least a second to appear.
+        assert!(FOCUS_RETRY_BUDGET >= Duration::from_secs(1));
     }
 
     #[test]
@@ -2092,9 +2281,10 @@ mod tests {
         assert_eq!(diagnosis.summary, "game-fullscreen");
         assert!(!diagnosis.over_game);
 
-        // No floating window (macOS).
+        // No floating window and no listener (a platform Ludex has no
+        // backend for).
         let no_window = OverlayDiagnosisInput {
-            platform: OverlayPlatform::MacOs,
+            platform: OverlayPlatform::Other,
             listener_available: false,
             floating_window: false,
             ..healthy_input()

@@ -139,6 +139,22 @@ export function OverlayScreen({ mode, onClose }: OverlayScreenProps) {
     return () => cancelAnimationFrame(frame);
   }, []);
 
+  // The floating window is hidden, never destroyed: the same component lives
+  // through every open. Each open must start clean, or the panel comes back
+  // on the tab it was left on, with "press again to exit the game" still
+  // armed from the last time.
+  const shown = mode === "window" && status.open;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  useEffect(() => {
+    if (!shown) return;
+    setConfirmExit(false);
+    setError(null);
+    setTab(defaultOverlayTab(statusRef.current));
+    const frame = requestAnimationFrame(() => focusTargets(rootRef.current)?.[0]?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [shown]);
+
   const close = useCallback(() => {
     if (isNative()) void native.closeOverlay().catch(() => undefined);
     onClose();

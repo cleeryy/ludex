@@ -58,6 +58,13 @@ export const START_BUTTON = 9;
 export const GUIDE_BUTTONS = [16, 17] as const;
 /** Analog triggers double as page jumps when they are not remapped. */
 export const TRIGGER_BUTTONS = [6, 7] as const;
+/** The d-pad cluster of a standard-mapped pad, in up/down/left/right order. */
+export const DPAD_BUTTONS = [
+  [12, "up"],
+  [13, "down"],
+  [14, "left"],
+  [15, "right"],
+] as const;
 
 /**
  * The stored profile is the account/game profile (#51): Big Picture only adds
@@ -66,6 +73,11 @@ export const TRIGGER_BUTTONS = [6, 7] as const;
  * is what keeps remapping from breaking navigation: the same logical actions
  * (left/right/up/down/confirm/back/menu/downloads/prevTab/nextTab) drive the
  * screen whatever physical button produced them.
+ *
+ * The d-pad is filled in the same way. A profile whose directions live on the
+ * stick alone is "navigable" for the resolver, which then adds nothing, and
+ * the arrows of the pad did nothing at all in the Console. A d-pad button
+ * that is bound to nothing has no other meaning to protect.
  */
 export function withBigPictureDefaults(profile: ControllerProfile): ControllerProfile {
   const mappings: Record<string, ControllerAction | string> = { ...profile.mappings };
@@ -76,6 +88,7 @@ export function withBigPictureDefaults(profile: ControllerProfile): ControllerPr
   for (const index of GUIDE_BUTTONS) ensure(`button${index}`, "menu");
   ensure(`button${TRIGGER_BUTTONS[0]}`, "prevTab");
   ensure(`button${TRIGGER_BUTTONS[1]}`, "nextTab");
+  for (const [index, direction] of DPAD_BUTTONS) ensure(`button${index}`, direction);
   return { ...profile, mappings };
 }
 

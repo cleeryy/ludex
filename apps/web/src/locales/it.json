@@ -585,7 +585,7 @@
   "Controller profile imported": "Profilo del controller importato",
   "Controller profile reset": "Reimpostazione del profilo del controller",
   "Controller profile saved": "Profilo del controller salvato",
-  "Controller triggers need Windows or Linux. Use the keyboard shortcut.": "I gesti del controller richiedono Windows o Linux. Usa la scorciatoia da tastiera.",
+  "Controller triggers are not available on this platform. Use the keyboard shortcut.": "I gesti del controller non sono disponibili su questa piattaforma. Usa la scorciatoia da tastiera.",
   "Controllers": "Controllori",
   "Controllers and Console mode": "Controller e modalità Console",
   "Copied": "Copiato",
@@ -4047,5 +4047,6 @@
   "Or sign in with an account": "Oppure accedi con un account",
   "Pair with a code instead": "Associa con un codice",
   "Set the size and the safe area for this screen. You can change them later in Settings.": "Imposta dimensione e area sicura per questo schermo. Puoi cambiarle poi nelle Impostazioni.",
-  "Sign in with this code.": "Accedi con questo codice."
+  "Sign in with this code.": "Accedi con questo codice.",
+  "Waiting for the game to appear": "In attesa che il gioco appaia"
 }

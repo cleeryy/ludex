@@ -700,6 +700,8 @@ everything the catalog does not recognise.
 | `overlay://open` / `overlay://close` | main window: show/hide the in-app overlay (#144) |
 | `overlay://settings` | live `OverlayStatus` for the open overlay and the settings panel |
 | `overlay://navigate` | path the main window must open (Big Picture from the overlay) |
+| `pad://state` | `{ target, pads }`: every controller in the standard layout, addressed to the one window that may act on it (`overlay`, `main` or nobody) |
+| `game://focus` | `{ gameId, sessionId, focused, window, reason }`: the game's window was brought forward, or could not be |
 | `ui://launch` | `gameId` from the tray's Recent games |
 | `update://available` | `UpdateStatus` |
 | `update://progress` | `{ downloaded, total, percent }` |
@@ -737,8 +739,10 @@ window drawn above a borderless or windowed-fullscreen game.
   mouse focus. A double Guide/Home/PS press inside 400 ms toggles the overlay; a
   single press is ignored so the OS/Steam menu keeps working. The **LB+RB+Start**
   chord is the fallback for pads whose Guide button is not exposed (Windows
-  XInput/WGI does not expose it, so on Windows `doubleHome` is reported as
-  `effective: "chord"` and the panel says so instead of doing nothing). Hot-plug,
+  XInput does not expose it and macOS keeps it, so there `doubleHome` is
+  reported as `effective: "chord"` and the panel says so instead of doing
+  nothing). The listener runs on Windows (XInput, read regardless of focus),
+  Linux (evdev) and macOS (IOKit). Hot-plug,
   controller ids and a 0.25 deadzone for the activity indicator are handled by
   the listener; a pad that connects with the chord held starts from a clean
   detector. The thread always starts at boot and retries a failed `gilrs` init
@@ -746,12 +750,23 @@ window drawn above a borderless or windowed-fullscreen game.
   Set `overlayTrigger` to `chord` to leave Guide entirely to Steam, or
   `keyboard` to disable both pad gestures.
 - **Window.** When a game owns the focus, `open_overlay` creates the `overlay`
-  webview on demand: transparent (Windows/Linux), always-on-top, undecorated,
-  focusable, skipped from the taskbar, covering the monitor the main window is
-  on, shown/unminimized and focused with one retry (the topmost flag is
-  re-asserted on every open). Closing hides it and restores focus to the window
-  captured before opening (Windows HWND; X11 through `xdotool` when installed).
-  When Ludex itself is focused the panel is drawn in-app instead.
+  webview on demand: transparent (Windows/Linux, opaque on macOS),
+  always-on-top, undecorated, focusable, skipped from the taskbar, on every
+  workspace, covering the monitor the main window is on, shown/unminimized and
+  focused, with the focus requested again once the window is really on screen
+  (the topmost flag is re-asserted on every open). On macOS it is raised above
+  other applications' fullscreen windows. Closing hides it and restores focus
+  to what was in front before opening (Windows HWND; X11 through `xdotool`
+  when installed; the frontmost application on macOS). When Ludex itself is
+  focused the panel is drawn in-app instead, in the desktop shell and in
+  Console mode alike.
+- **Pad input.** The overlay does not depend on the web view's Gamepad API or
+  on having the focus: the listener thread publishes every controller in the
+  standard layout (`pad://state`, `src/overlay/pad_feed.rs`) and addresses it
+  to the overlay window while it is open, to the main window while it is
+  focused, and to nobody while a game is being played. The same feed gives the
+  main window the d-pad and the triggers of a pad whose web view reading is
+  incomplete.
 - **Content.** Current game and playtime, Resume/Exit, Library quick launch,
   Downloads progress (installs keep running), achievements of the running game,
   controller status/battery and a Big Picture link. Gamepad-first navigation
@@ -780,9 +795,14 @@ window drawn above a borderless or windowed-fullscreen game.
   separate borderless from exclusive, so both are reported as `fullscreen` and
   the panel asks you to switch to borderless or windowed fullscreen. The overlay
   still tries: the hint is advisory.
-- **Windows Guide button.** XInput and Windows.Gaming.Input do not expose the
-  Guide button, so double-Home works only with drivers that do (for example
-  some DualSense/Steam configurations); use the chord otherwise.
+- **Windows Guide button.** XInput does not expose the Guide button; use the
+  chord. Only XInput devices are seen by the listener on Windows: a DualSense
+  needs Steam Input or a wrapper to open the overlay over a game.
+- **macOS.** The overlay panel is opaque (no transparent window without the
+  private API), the Home button belongs to macOS (use the chord), and a game
+  in its own fullscreen Space may still keep the overlay behind it: prefer a
+  windowed or borderless mode. The macOS path is compiled in CI but has not
+  been exercised on hardware by the test suite.
 - **Linux permissions.** `/dev/input/event*` must be readable: add the user to
   the `input` group or install a udev rule. Wayland compositors may ignore
   focus restoration; the overlay still closes and the compositor decides which
@@ -792,7 +812,8 @@ window drawn above a borderless or windowed-fullscreen game.
   game when needed.
 - **Manual matrix still required.** The automated tests cover the detector with
   a fake pad, settings round-trip and the web state/focus helpers. A physical
-  Xbox pad, DualSense and Steam Deck must still be checked on Windows and Linux:
+  Xbox pad, DualSense and Steam Deck must still be checked on Windows, Linux
+  and macOS:
   single vs double Home, the chord, hot-plug, overlay over borderless
   fullscreen, focus/input return to the game, downloads continuing and no input
   leaking to the game while the overlay is closed.
