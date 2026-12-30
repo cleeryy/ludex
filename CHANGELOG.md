@@ -6,6 +6,8 @@ All notable changes to Ludex are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-30
+
 ### Fixed
 
 - **Controller: the d-pad and the triggers work in the desktop app.** Some web
